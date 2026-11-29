@@ -1,0 +1,7 @@
+# Code owners for the Kelete Filling Station repository.
+#
+# Every pull request to `main` requires an approving review from the users
+# listed here. For the whole repo that means @siraksol94-creator (admin) must
+# sign off before any merge. Keep this file updated as the team grows.
+
+* @siraksol94-creator
