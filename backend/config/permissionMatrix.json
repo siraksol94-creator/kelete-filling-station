@@ -38,7 +38,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 449,
+ "endpoint_count": 450,
  "endpoints": [
   {
    "method": "GET",
@@ -5494,6 +5494,20 @@
    ]
   },
   {
+   "method": "GET",
+   "path": "/suppliers/:p/statement",
+   "perms": [
+    "Suppliers",
+    "Suppliers:Add",
+    "Suppliers:Delete",
+    "Suppliers:Edit",
+    "Suppliers:View"
+   ],
+   "screens": [
+    "suppliers-customers/suppliers"
+   ]
+  },
+  {
    "method": "DELETE",
    "path": "/suppliers/:p",
    "perms": [
@@ -5543,7 +5557,9 @@
     "(menu bar / layout)",
     "/",
     "accounting/credit-notes",
+    "fuel/credit-sales",
     "fuel/deliveries",
+    "fuel/onecard-sales",
     "stock/empty-returns",
     "stock/grn",
     "suppliers-customers/suppliers"

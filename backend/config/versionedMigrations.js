@@ -298,4 +298,45 @@ module.exports = [
       if (!cols.includes('linked_ap_payment_sync_id')) db.exec('ALTER TABLE shift_credit_sales ADD COLUMN linked_ap_payment_sync_id TEXT');
     },
   },
+  {
+    version: 16,
+    name: 'grn_cost_currency',
+    // Account Payables reads grn.cost_currency (v1.10.79), but the schema never
+    // created it: only the one-off backfill script did, on the databases it was
+    // run on. On a new till the AP page failed with "no such column". Additive;
+    // NULL counts as Kwacha everywhere it is read.
+    up(db) {
+      const cols = db.prepare('PRAGMA table_info(grn)').all().map(c => c.name);
+      if (!cols.length) return;
+      if (!cols.includes('cost_currency')) db.exec('ALTER TABLE grn ADD COLUMN cost_currency TEXT');
+    },
+  },
+  {
+    version: 17,
+    name: 'category_sold_at',
+    // Where a category's items are sold: 'fuel' (fuel stations), 'shop'
+    // (shops) or 'both'. HQ Purchase uses it to offer only the branches an
+    // item belongs to. Additive; existing categories stay NULL, which is
+    // read as 'both', so nothing that works today is narrowed.
+    up(db) {
+      const cols = db.prepare('PRAGMA table_info(categories)').all().map(c => c.name);
+      if (!cols.length) return;
+      if (!cols.includes('sold_at')) db.exec('ALTER TABLE categories ADD COLUMN sold_at TEXT');
+    },
+  },
+  {
+    version: 18,
+    name: 'supplier_details',
+    // Suppliers screen rebuild: what the supplier supplies ('fuel' | 'shop' |
+    // 'both'; NULL = not set yet, treated as both), bank details and payment
+    // terms. tpin already exists on most databases (added by the legacy list
+    // for ZRA purchases); added here too in case it is missing. Additive.
+    up(db) {
+      const cols = db.prepare('PRAGMA table_info(suppliers)').all().map(c => c.name);
+      if (!cols.length) return;
+      for (const [c, t] of [['supplies', 'TEXT'], ['tpin', 'TEXT'], ['bank_name', 'TEXT'], ['bank_account', 'TEXT'], ['payment_terms', 'TEXT']]) {
+        if (!cols.includes(c)) db.exec(`ALTER TABLE suppliers ADD COLUMN ${c} ${t}`);
+      }
+    },
+  },
 ];

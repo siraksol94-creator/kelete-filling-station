@@ -132,7 +132,7 @@ proves the originals didn't change. Read `summary.md`.
 | Line in summary.md | Go | Stop / decide |
 |---|---|---|
 | `integrity` | `ok` | Anything else: **stop**. Take a fresh snapshot; if it's still not ok, investigate before anything else |
-| `Upgrade rehearsal on a scratch copy` | `ok — version N → 13` | `FAILED`: **stop**. Send me the migration number and error; that database would not upgrade |
+| `Upgrade rehearsal on a scratch copy` | `ok — version N → 16` | `FAILED`: **stop**. Send me the migration number and error; that database would not upgrade |
 | `Duplicate sync_ids` | absent | Present: **stop** and review. Sync would treat two records as one |
 | `Fuel codes held as separate records in more than one database` | `0` | `> 0`: decision **G4** before the tills are upgraded |
 | `Fleet merge review` | Any | `need a decision > 0` is fine. You resolve these in the merge screen after go-live (section 9) |
@@ -271,6 +271,17 @@ automatically at start-up, once, each in its own transaction.
 | 55 | UX-17 | One theme: slate greys, one mono font, K12.00 / −K12.00 on every screen, $ → K on GRN/SIV/Receivables prints, in-app boxes on Sales Report, Cash Receipt, POS and HQ screens | — |
 | 56 | Fix | Sales Report: over-collected split by currency (USD · FRA · K) back on tri-currency branches; nothing changes on Kelete's K-only book | — |
 | 57 | Docs | `HANDOVER.md`: overview for the person deploying and continuing the work | — |
+| 58 | Theme | Brand colours from red to forecourt gold (frontend only). | — |
+| 59 | Business type | business_settings.business_type; sidebar groups by type. | 14 |
+| 60 | 1Card | A 1Card ticket names the fuel-card supplier and posts an ap_payments offset. | 15 |
+| 61 | Repair | Tests, permission list and release list brought up to date after the owner's commits | — |
+| 62 | Money | 1Card offsets out of the Cash Book; fuel deliveries in Account Payables and Suppliers; AP opens on new tills | 16 |
+| 63 | Branch types | HQ never fuel; fuel station = Fuel + Sales + Store; shop = Sales + Store; dashboards and HQ Overview by type; fuel teal, shop violet | — |
+| 64 | Categories | Every category says where it is sold; items need a category; fuel ticket products out of Item Details | 17 |
+| 65 | HQ Purchase | One kind of branch per purchase; first item decides; mixing refused with the reason | — |
+| 66 | Sales Report | Fuel credit tickets out of Sales Report and shop profit; fuel ticket products out of POS, Sales Inventory, Bin Card | — |
+| 67 | HQ and settings | HQ has no till (no POS shortcut); K not $ in System Settings | — |
+| 68 | Suppliers | One list with filters; supplies, TPIN, bank, terms, active; statement; fuel-only pickers for 1Card and deliveries | 18 |
 
 Before tagging, on the test machine:
 
@@ -295,7 +306,7 @@ folder.
    MASTER_DB_PATH=~/kelete-rehearsal/master.db DB_PATH=~/kelete-rehearsal/kelete.db \
    TENANTS_DIR=~/kelete-rehearsal/tenants node server-tenant.js
    ```
-   Every database should log `[migrate] … applied 1 … 13` (or only the
+   Every database should log `[migrate] … applied 1 … 16` (or only the
    missing ones), with no `FAILED`.
 3. Build the frontend (`cd frontend && npm ci && npm run build`) and open it
    against port 5399, logged in as your own Administrator. Check, without
@@ -370,7 +381,7 @@ through.
    - `pm2 logs <name> --lines 300 | grep -E "\[migrate\]|FAILED|refuse"`: each
      database applied its migrations, and there's no `FAILED`
    - as Administrator: `GET /api/system/schema-status` for each branch shows
-     version 13
+     version 18
    - log in as Administrator, a supervisor and a cashier, and open each one's
      usual screens
    - `pm2 logs | grep "WOULD DENY"`: lines for legitimate work go on the list
