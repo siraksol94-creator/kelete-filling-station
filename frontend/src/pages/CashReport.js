@@ -297,10 +297,13 @@ const CashReport = () => {
 
     // v1.8.68 — per-order over-collection rows for the panel.
     try {
-      const startLocal = `${d} 00:00:00`;
-      const endLocal   = `${d} 23:59:59`;
-      const fromUtcS = toSqliteUTC(startLocal);
-      const toUtcS   = toSqliteUTC(endLocal);
+      // Same local-day → UTC bounds as fetchDaily. toSqliteUTC used to be
+      // called here without being defined in this function (it only lived
+      // inside fetchDaily), so the over-collected rows always came back empty.
+      const p = (n) => String(n).padStart(2, '0');
+      const toSqliteUTC = (dt) => `${dt.getUTCFullYear()}-${p(dt.getUTCMonth() + 1)}-${p(dt.getUTCDate())} ${p(dt.getUTCHours())}:${p(dt.getUTCMinutes())}:${p(dt.getUTCSeconds())}`;
+      const fromUtcS = toSqliteUTC(new Date(`${d}T00:00:00`));
+      const toUtcS   = toSqliteUTC(new Date(`${d}T23:59:59`));
       const opqs = `date=${d}&cashier_id=${cid || 0}&from_utc=${encodeURIComponent(fromUtcS)}&to_utc=${encodeURIComponent(toUtcS)}`;
       const opRes = await fetch(`${API_BASE}/cash-reports/overpaid?${opqs}`, {
         headers: { 'Authorization': `Bearer ${getToken()}` }
