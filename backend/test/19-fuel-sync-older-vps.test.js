@@ -16,7 +16,9 @@ const syncLog = async () => (await till.api('GET', '/__test/synclog')).text;
 
 before(async () => {
   // the till gets its own temp folder, so its sync log holds only its own lines
-  pair = await startPair({ tenant: 'T-OLDVPS', vpsEnv: { KELETE_FUEL_SYNC: 'off' }, tillEnv: { TMPDIR: makeTempDir('kelete-oldvps-till') } });
+  // os.tmpdir() reads TMPDIR on Linux/macOS but TEMP/TMP on Windows — set all three.
+  const tillTmp = makeTempDir('kelete-oldvps-till');
+  pair = await startPair({ tenant: 'T-OLDVPS', vpsEnv: { KELETE_FUEL_SYNC: 'off' }, tillEnv: { TMPDIR: tillTmp, TEMP: tillTmp, TMP: tillTmp } });
   ({ vps, till } = pair);
   ok(await till.api('POST', '/api/fuel-grades', { body: { code: 'OULP', name: 'Petrol', selling_price: 25, cost_price: 20 } }), 'grade');
   ok(await till.api('POST', '/api/customers', { body: { name: 'Old VPS Haulage', type: 'Credit', phone: '', email: '', address: '', tpin: '', credit_limit: 0, payment_terms_days: 30, credit_status: 'Active' } }), 'customer');

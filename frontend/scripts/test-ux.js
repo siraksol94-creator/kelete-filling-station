@@ -26,9 +26,16 @@ const files = [];
 if (!files.length) { console.error('no tests found under frontend/tests'); process.exit(1); }
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'kelete-ux-tests-'));
+// Windows: Node 18.20.2+/20.12.2+ refuses to run a .cmd file without a shell
+// (spawn EINVAL), so run npm's own npx script with this Node instead.
+function npxCommand() {
+  if (process.platform !== 'win32') return ['npx'];
+  const cli = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js');
+  return fs.existsSync(cli) ? [process.execPath, cli] : ['npx.cmd'];
+}
 const esbuild = process.env.ESBUILD_BIN
   ? [process.env.ESBUILD_BIN]
-  : [process.platform === 'win32' ? 'npx.cmd' : 'npx', '--yes', `esbuild@${ESBUILD_VERSION}`];
+  : [...npxCommand(), '--yes', `esbuild@${ESBUILD_VERSION}`];
 try {
   const bundles = files.map((f) => {
     const dest = path.join(out, path.relative(TESTS, f).replace(/[\\/]/g, '__'));

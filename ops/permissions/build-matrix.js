@@ -285,7 +285,8 @@ const json = `${JSON.stringify(matrix, null, 1)}\n`;
 
 if (process.argv.includes('--check')) {
   const cur = fs.existsSync(OUT) ? fs.readFileSync(OUT, 'utf8') : '';
-  if (cur !== json) { console.error('permissionMatrix.json is out of date: run node ops/permissions/build-matrix.js'); process.exit(1); }
+  // A Windows checkout has CRLF line endings (core.autocrlf); compare content only.
+  if (cur.replace(/\r\n/g, '\n') !== json) { console.error('permissionMatrix.json is out of date: run node ops/permissions/build-matrix.js'); process.exit(1); }
   console.log(`permissionMatrix.json is up to date (${out.length} endpoints)`);
   process.exit(0);
 }
