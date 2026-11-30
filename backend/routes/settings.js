@@ -329,7 +329,7 @@ router.put('/drawer-port', auth, (req, res) => {
 
 // POST /api/settings/open-drawer — fires the ESC/POS drawer kick via the configured transport.
 // Now routes through escpos.js: USB → Windows Print Spooler, LAN → TCP socket to printer:9100.
-router.post('/open-drawer', async (req, res) => {
+router.post('/open-drawer', auth, async (req, res) => {   // SEC-4: login required
   try {
     const { CMD, sendToPrinter } = require('../utils/escpos');
     const result = await sendToPrinter(db, CMD.DRAWER_KICK);
@@ -356,7 +356,7 @@ router.post('/open-drawer', async (req, res) => {
 // Business name/phone/address and the currency symbol are read from
 // business_settings — the route is the source of truth, callers don't need
 // to pass them.
-router.post('/print-receipt', async (req, res) => {
+router.post('/print-receipt', auth, async (req, res) => {   // SEC-4: login required
   try {
     const { CMD, sendToPrinter } = require('../utils/escpos');
     const { orderNumber, dateTime, customerName, servedBy, items,
@@ -509,7 +509,7 @@ router.post('/print-receipt', async (req, res) => {
 });
 
 // POST /api/settings/print-report — build the report bytes and send via the configured transport.
-router.post('/print-report', async (req, res) => {
+router.post('/print-report', auth, async (req, res) => {   // SEC-4: login required
   try {
     const { CMD, sendToPrinter } = require('../utils/escpos');
     const { businessName, dateLabel, totalOrders, filteredCount, totalRevenue, totalDiscount, products } = req.body;
@@ -579,7 +579,7 @@ router.post('/print-report', async (req, res) => {
 // /print-receipt and /open-drawer). Caller sends the products with their
 // system qty + breakdown text; this route lays them out at 42-char width
 // with blank "Counted" boxes for hand-writing during the physical count.
-router.post('/print-count-worksheet', async (req, res) => {
+router.post('/print-count-worksheet', auth, async (req, res) => {   // SEC-4: login required
   try {
     const { CMD, sendToPrinter } = require('../utils/escpos');
     const { location, countDate, cashier, products, notes } = req.body;
