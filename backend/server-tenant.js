@@ -10,6 +10,8 @@
 require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 // S3 — refuse to start without a real signing secret (see config/secrets.js).
 require('./config/secrets').getJwtSecret();
+// SEC-8: routes that behave differently on the VPS web server check this.
+process.env.KELETE_TENANT_SERVER = '1';
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
@@ -37,6 +39,10 @@ app.use(require('./services/audit').auditRequests(require('./config/database')))
 // ─── Static file serving for uploaded images ─────────────────────────────────
 // Each tenant's uploads live at TENANTS_DIR/<slug>/uploads/
 // The URL pattern is /uploads/<filename> — served from the correct tenant folder
+// SEC-1 / SEC-3 (utils/uploadSafety.js): only real PDFs and images, never
+// sniffed into a web page, and only for someone logged in (files cookie).
+const uploadSafety = require('./utils/uploadSafety');
+app.use('/uploads', uploadSafety.servableOnly, uploadSafety.requireFilesCookie);
 app.use('/uploads', (req, res, next) => {
   const host = (req.headers['x-tenant'] || req.hostname || '').toLowerCase();
   const slug = host.split('.')[0];
@@ -47,6 +53,7 @@ app.use('/uploads', (req, res, next) => {
 // ─── API Routes (identical to main server) ───────────────────────────────────
 // S7 (full matrix): a non-administrator may only make the API calls of the
 // screens they can open (config/permissionMatrix.json). See middleware/permissions.js.
+app.use('/api', uploadSafety.refreshFilesCookie);   // SEC-3
 app.use('/api', require('./middleware/permissions').permissionGate);
 app.use('/api/auth',             require('./routes/auth'));
 app.use('/api/products',         require('./routes/products'));

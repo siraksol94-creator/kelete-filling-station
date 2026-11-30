@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   getCustomers, getArStats,
@@ -255,7 +256,7 @@ const AccountReceivables = () => {
     </body></html>`;
     const w = window.open('', '_blank');
     if (!w) return;
-    w.document.write(html); w.document.close(); w.focus();
+    w.document.write(safeHtml(html)); w.document.close(); w.focus();
     setTimeout(() => { w.print(); w.close(); }, 300);
   };
 
@@ -1075,7 +1076,7 @@ const AccountReceivables = () => {
           </body></html>`;
           const w = window.open('', '_blank');
           if (!w) return;
-          w.document.write(html); w.document.close(); w.focus();
+          w.document.write(safeHtml(html)); w.document.close(); w.focus();
           setTimeout(() => { w.print(); w.close(); }, 300);
         };
 

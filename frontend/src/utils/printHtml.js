@@ -1,3 +1,4 @@
+import safeHtml from './safeHtml';
 // printHtml — render a complete HTML document (the same string previously
 // passed to window.open + document.write) and route to one of three paths:
 //
@@ -225,6 +226,7 @@ const isCapacitorBridgeReachable = () =>
 // is reachable, otherwise falls back to the browser <a download> path so
 // the user at least gets a downloadable file in mobile Chrome / Safari.
 export async function downloadPdf(html) {
+  html = safeHtml(html); // SEC-2
   try {
     if (isCapacitorBridgeReachable()) {
       await sharePdfFromApk(html);
@@ -395,6 +397,7 @@ function printViaIframe(html) {
 }
 
 export default function printHtml(html) {
+  html = safeHtml(html); // SEC-2
   if (typeof document === 'undefined') return;
 
   // 2026-08-30 — on an Electron till, print SILENTLY.

@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ReactDOM from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -771,7 +772,7 @@ const GRN = () => {
         </div>
       </body></html>`;
       const w = window.open('', '_blank');
-      if (w) { w.document.write(html); w.document.close(); w.focus(); setTimeout(()=>{ w.print(); w.close(); },300); }
+      if (w) { w.document.write(safeHtml(html)); w.document.close(); w.focus(); setTimeout(()=>{ w.print(); w.close(); },300); }
     } catch (e) {}
     setPrintItemsLoading(false);
   };
@@ -855,7 +856,7 @@ const GRN = () => {
     </body></html>`;
     const w = window.open('', '_blank');
     if (!w) return;
-    w.document.write(html); w.document.close(); w.focus();
+    w.document.write(safeHtml(html)); w.document.close(); w.focus();
     setTimeout(()=>{ w.print(); w.close(); },300);
   };
 
@@ -907,7 +908,7 @@ const GRN = () => {
           <div className="stat-icon"><FiClock /></div>
           <div><div className="stat-label">{t('pending')}</div><div className="stat-value">{hasPermission('GRN:View') ? stats.pending : 'N/A'}</div></div>
         </div>
-        <div className="stat-card red">
+        <div className="stat-card gold">
           <div className="stat-icon"><FiFileText /></div>
           <div>
             <div className="stat-label">{t('totalAmount')}</div>

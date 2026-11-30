@@ -52,7 +52,14 @@ if (!files.length) {
 // ─── private scratch space (removed on exit) ──────────────────────────────
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'kelete-p0-'));
 fs.chmodSync(scratch, 0o700);
-const cleanup = () => { try { fs.rmSync(scratch, { recursive: true, force: true }); } catch (_) {} };
+// Databases opened in the scratch folder. Windows will not delete a file that
+// is still open, so close them first — otherwise every run left a copy of the
+// expected schemas (and the copied branch databases' folder) in %TEMP%.
+const scratchHandles = [];
+const cleanup = () => {
+  for (const h of scratchHandles.splice(0)) { try { const d = typeof h === 'function' ? h() : h; if (d && d.open !== false) d.close(); } catch (_) {} }
+  try { fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); } catch (_) {}
+};
 process.on('exit', cleanup);
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => process.exit(130));
 
@@ -75,8 +82,10 @@ const sha256 = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).dig
 const expected = quietly(() => {
   const { initTenantDb } = breq('./config/migrations');
   const tdb = new Database(path.join(scratch, 'expected-tenant.db'));
+  scratchHandles.push(tdb);
   initTenantDb(tdb);
   const mdb = breq('./config/masterDb').masterDb;
+  scratchHandles.push(mdb, () => breq('./config/database').defaultDb);
   return { tenant: schemaOf(tdb), master: mdb ? schemaOf(mdb) : null };
 });
 

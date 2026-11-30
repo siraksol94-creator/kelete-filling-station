@@ -133,6 +133,14 @@ router.get('/account-status', (req, res) => {
 
 // First-time registration — no auth required, only works if no users exist
 router.post('/register-first', async (req, res) => {
+  // SEC-8: on the VPS web server a brand-new branch database has no users, and
+  // whoever reached this first became its Administrator. First-account setup
+  // is a till screen (Setup / Register, desktop only); the web app never
+  // calls it. The tenant server sets KELETE_TENANT_SERVER, and this stays
+  // closed there unless KELETE_ALLOW_WEB_SETUP=1 is set for a one-off setup.
+  if (process.env.KELETE_TENANT_SERVER === '1' && process.env.KELETE_ALLOW_WEB_SETUP !== '1') {
+    return res.status(403).json({ error: 'First-account setup is done on the till, not on the web address.' });
+  }
   try {
     // S2 — check BEFORE deleting anything. This route needs no login, and it
     // used to delete the default admin rows first and only then refuse, so any

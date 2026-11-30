@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -659,7 +660,7 @@ const CreditNotes = () => {
     </body></html>`;
     const w = window.open('', '_blank');
     if (!w) return;
-    w.document.write(html); w.document.close(); w.focus();
+    w.document.write(safeHtml(html)); w.document.close(); w.focus();
     setTimeout(() => { w.print(); }, 300);
   };
 
@@ -806,7 +807,7 @@ const CreditNotes = () => {
       </body></html>`;
     const w = window.open('', '_blank');
     if (!w) return;
-    w.document.write(html); w.document.close(); w.focus();
+    w.document.write(safeHtml(html)); w.document.close(); w.focus();
     setTimeout(() => { w.print(); w.close(); }, 300);
   };
 
@@ -932,7 +933,7 @@ const CreditNotes = () => {
       </body></html>`;
     const wS = window.open('', '_blank');
     if (!wS) return;
-    wS.document.write(html); wS.document.close(); wS.focus();
+    wS.document.write(safeHtml(html)); wS.document.close(); wS.focus();
     setTimeout(() => { wS.print(); wS.close(); }, 300);
   };
 

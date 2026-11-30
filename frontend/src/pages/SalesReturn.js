@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useRef } from 'react';
 import { getSalesReturns, getSalesReturnStats, getSalesReturnNotes, createSalesReturn, updateSalesReturn, deleteSalesReturn, getSalesReturn, getInventory, getSettings } from '../services/api';
 import { FiPlus, FiTrash2, FiX, FiEye, FiCornerDownLeft, FiAlertTriangle, FiPrinter, FiEdit2 } from 'react-icons/fi';
@@ -303,7 +304,7 @@ const SalesReturn = () => {
         </div>
       </div></body></html>`;
       const w = window.open('', '_blank');
-      if (w) { w.document.write(html); w.document.close(); w.focus(); setTimeout(()=>{ w.print(); w.close(); },300); }
+      if (w) { w.document.write(safeHtml(html)); w.document.close(); w.focus(); setTimeout(()=>{ w.print(); w.close(); },300); }
     } catch (e) {}
     setPrintItemsLoading(false);
   };

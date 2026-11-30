@@ -15,13 +15,12 @@
 import React, { useState } from 'react';
 import { useCurrency } from '../context/CurrencyContext';
 
-// 2026-09-11 — the Red Sea logo's colours: navy for structure and for
-// whatever is being worked on, red for the main action, green for money in,
-// amber for short (red now means "tap here", so it can't also mean "wrong").
+// Navy for structure and for whatever is being worked on, Kelete gold for
+// the main action, green for money in, amber for short.
 const NAVY = '#13306b';
 const NAVY_DEEP = '#0b1f4a';
 const NAVY_TINT = '#e8edf7';
-const RED = '#c8000a';
+const RED = '#d97706';   // main action — Kelete gold (name kept so call sites stay unchanged)
 const METHODS = [
   { key: 'cash', label: 'Cash', color: NAVY, soft: NAVY_TINT },
   { key: 'momo', label: 'MoMo', color: NAVY, soft: NAVY_TINT },
@@ -88,7 +87,7 @@ function Keypad({ onPress, allowDot = true }) {
                 height: 'clamp(40px, 6.6vh, 54px)', borderRadius: 12,
                 border: k === 'del' ? '1px solid #f7cdd3' : '1px solid #e2e8f0',
                 background: k === 'del' ? '#fdf0f1' : '#fff',
-                color: k === 'del' ? RED : NAVY_DEEP,
+                color: k === 'del' ? '#b91c1c' : NAVY_DEEP,
                 fontSize: k === 'del' ? 18 : 21, fontWeight: 700, cursor: 'pointer',
                 boxShadow: '0 1px 0 #e2e8f0', touchAction: 'manipulation',
               }}>

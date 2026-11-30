@@ -68,6 +68,12 @@ if (IS_TILL && process.env.KELETE_ALLOW_REMOTE_UI !== '1') {
 
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
+// SEC-1 / SEC-3 (utils/uploadSafety.js): only real PDFs and images are served,
+// never sniffed into a web page; away from a till they need the login cookie.
+// A till already refuses /uploads from other machines (S3 above).
+const uploadSafety = require('./utils/uploadSafety');
+app.use('/uploads', uploadSafety.servableOnly);
+if (!IS_TILL) app.use('/uploads', uploadSafety.requireFilesCookie);
 app.use('/uploads', express.static(uploadsDir));
 // D2 — request-level audit (who did a delete / void / approval / price, user
 // or meter change). Writes to audit_log when each response finishes.
@@ -797,6 +803,7 @@ console.log('Database schema ready');
 // ─── Routes ────────────────────────────────────────────────────────────────
 // S7 (full matrix): a non-administrator may only make the API calls of the
 // screens they can open (config/permissionMatrix.json). See middleware/permissions.js.
+app.use('/api', uploadSafety.refreshFilesCookie);   // SEC-3
 app.use('/api', require('./middleware/permissions').permissionGate);
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/zra',  require('./routes/zra'));

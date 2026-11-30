@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { FiPlus, FiCheckCircle, FiClock, FiSearch, FiPackage, FiPrinter, FiZap } from 'react-icons/fi';
 import { matchTokens } from '../utils/tokenSearch';
@@ -284,7 +285,7 @@ const StockCount = () => {
     </body></html>`;
 
     const w = window.open('', '_blank');
-    w.document.write(html);
+    w.document.write(safeHtml(html));
     w.document.close();
     w.focus();
     setTimeout(() => { w.print(); w.close(); }, 300);

@@ -8,7 +8,8 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const syncConfig = require('../config/syncConfig');
-const { randomUUID } = require('crypto');
+const { randomUUID, randomBytes } = require('crypto');
+const { extFor, checkStoredFile } = require('../utils/uploadSafety');
 const { baseQtyExpr } = require('../config/unitsHelper');
 const vsdc = require('../services/vsdcClient');
 
@@ -66,15 +67,16 @@ const storage = multer.diskStorage({
     cb(null, dir);
   },
   filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, `product_${req.params.id}_${Date.now()}${ext}`);
+    // SEC-1: extension from the checked type; random part so names can't be guessed.
+    const ext = extFor(file.mimetype) || '.bin';
+    cb(null, `product_${String(req.params.id).replace(/[^0-9a-z_-]/gi, '')}_${Date.now()}_${randomBytes(4).toString('hex')}${ext}`);
   }
 });
 const upload = multer({
   storage,
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) cb(null, true);
+    if (extFor(file.mimetype) && file.mimetype.startsWith('image/')) cb(null, true);
     else cb(new Error('Only image files are allowed'));
   }
 });
@@ -818,16 +820,24 @@ router.patch('/:id/barcode', auth, (req, res) => {
 });
 
 // Upload product image
+// Only ever delete inside uploads/products (image_url arrives through sync too).
+const PRODUCT_IMG_DIR = path.join(__dirname, '..', 'uploads', 'products');
+function removeProductImageFile(imageUrl) {
+  if (!imageUrl) return;
+  const abs = path.resolve(path.join(__dirname, '..'), '.' + path.sep + String(imageUrl).replace(/^[\/]+/, ''));
+  if (!abs.startsWith(PRODUCT_IMG_DIR + path.sep)) return;
+  try { if (fs.existsSync(abs)) fs.unlinkSync(abs); } catch (_) { /* already gone */ }
+}
+
 router.post('/:id/image', auth, upload.single('image'), withTenantDb, (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No image file provided' });
+    // SEC-1: the bytes must really be an image.
+    if (!checkStoredFile(req.file)) return res.status(400).json({ error: 'Only image files are allowed' });
     const imageUrl = `/uploads/products/${req.file.filename}`;
 
     const old = db.prepare('SELECT image_url FROM products WHERE id = ?').get(req.params.id);
-    if (old?.image_url) {
-      const oldPath = path.join(__dirname, '..', old.image_url);
-      if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
-    }
+    removeProductImageFile(old?.image_url);
 
     db.prepare("UPDATE products SET image_url = ?, updated_at = datetime('now'), synced=0 WHERE id = ?").run(imageUrl, req.params.id);
     const row = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id);
@@ -841,10 +851,7 @@ router.post('/:id/image', auth, upload.single('image'), withTenantDb, (req, res)
 router.delete('/:id/image', auth, (req, res) => {
   try {
     const old = db.prepare('SELECT image_url FROM products WHERE id = ?').get(req.params.id);
-    if (old?.image_url) {
-      const oldPath = path.join(__dirname, '..', old.image_url);
-      if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
-    }
+    removeProductImageFile(old?.image_url);
     db.prepare("UPDATE products SET image_url = NULL, updated_at = datetime('now'), synced=0 WHERE id = ?").run(req.params.id);
     res.json({ message: 'Image removed' });
   } catch (error) {

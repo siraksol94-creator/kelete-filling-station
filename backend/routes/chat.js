@@ -43,6 +43,13 @@ const ALLOWED_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.heic', 
 // or mp4 audio (iPhone). These are only accepted with an audio/* type, so a
 // .webm video cannot come in dressed as a voice note.
 const AUDIO_EXT = new Set(['.webm', '.ogg', '.oga', '.opus', '.m4a', '.mp3', '.aac', '.wav']);
+// Types a message's file may be shown as inline (SEC-1); everything else downloads.
+const SAFE_INLINE = {
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif',
+  '.heic': 'image/heic', '.heif': 'image/heif', '.pdf': 'application/pdf',
+  '.webm': 'audio/webm', '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.opus': 'audio/ogg', '.m4a': 'audio/mp4',
+  '.mp3': 'audio/mpeg', '.aac': 'audio/aac', '.wav': 'audio/wav',
+};
 
 // ── Schema (master.db) ─────────────────────────────────────────────────────
 if (masterDb) {
@@ -593,8 +600,15 @@ router.get('/files/:messageId', (req, res) => {
     }
     const abs = path.resolve(FILES_DIR, m.file_path);
     if (!abs.startsWith(FILES_DIR + path.sep) || !fs.existsSync(abs)) return res.status(404).json({ error: 'File not found.' });
-    res.setHeader('Content-Type', m.file_mime || 'application/octet-stream');
-    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(m.file_name || 'file')}`);
+    // SEC-1: the type comes from the stored extension, not from what the
+    // sender's browser claimed — a "text file" sent as text/html must never
+    // open as a web page on the app's address. Anything not shown inline
+    // (photo, PDF, voice note) downloads instead.
+    const ext = path.extname(abs).toLowerCase();
+    const type = SAFE_INLINE[ext] || 'application/octet-stream';
+    res.setHeader('Content-Type', type);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `${SAFE_INLINE[ext] ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(m.file_name || 'file')}`);
     res.sendFile(abs);
   } catch (e) {
     res.status(500).json({ error: e.message });

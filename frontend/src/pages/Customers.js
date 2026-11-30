@@ -295,7 +295,7 @@ const Customers = () => {
         <div className="stat-card blue"><div><div className="stat-label">{t('totalCustomers')}</div><div className="stat-value">{stats.totalCustomers}</div></div></div>
         <div className="stat-card green"><div><div className="stat-label">{t('retail')}</div><div className="stat-value">{stats.retail}</div></div></div>
         <div className="stat-card orange"><div><div className="stat-label">{t('wholesale')}</div><div className="stat-value">{stats.wholesale}</div></div></div>
-        <div className="stat-card red"><div><div className="stat-label">{t('totalRevenue')}</div><div className="stat-value">{fmt(stats.totalRevenue)}</div></div></div>
+        <div className="stat-card gold"><div><div className="stat-label">{t('totalRevenue')}</div><div className="stat-value">{fmt(stats.totalRevenue)}</div></div></div>
       </div>
 
       {/* Account holders first — it is the smaller, more consequential list. */}

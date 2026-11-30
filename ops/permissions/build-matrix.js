@@ -195,6 +195,12 @@ for (const m of appSrc.matchAll(/import\s+(\w+)\s+from\s+['"](\.[^'"]+)['"]/g)) 
   const f = resolveImport(APP, m[2]);
   if (f) compFile[m[1]] = f;
 }
+// Screens loaded on first open: const X = lazyPage(() => import('./pages/X'))
+// (or React.lazy / lazy) are screens exactly like a static import.
+for (const m of appSrc.matchAll(/const\s+(\w+)\s*=\s*(?:lazyPage|React\.lazy|lazy)\(\s*\(\)\s*=>\s*import\(\s*['"](\.[^'"]+)['"]\s*\)\s*\)/g)) {
+  const f = resolveImport(APP, m[2]);
+  if (f) compFile[m[1]] = f;
+}
 
 const gates = []; // { screen, file, gate }
 const ROUTE_RE = /<Route\s+(?:path="([^"]*)"|index)\s+element=\{([\s\S]*?)\}\s*\/>/g;
@@ -279,7 +285,8 @@ const json = `${JSON.stringify(matrix, null, 1)}\n`;
 
 if (process.argv.includes('--check')) {
   const cur = fs.existsSync(OUT) ? fs.readFileSync(OUT, 'utf8') : '';
-  if (cur !== json) { console.error('permissionMatrix.json is out of date: run node ops/permissions/build-matrix.js'); process.exit(1); }
+  // A Windows checkout has CRLF line endings (core.autocrlf); compare content only.
+  if (cur.replace(/\r\n/g, '\n') !== json) { console.error('permissionMatrix.json is out of date: run node ops/permissions/build-matrix.js'); process.exit(1); }
   console.log(`permissionMatrix.json is up to date (${out.length} endpoints)`);
   process.exit(0);
 }

@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { getSIVs, getSIVStats, getSIVItemsSummary, createSIV, updateSIV, getSIV, deleteSIV, getSIVItemBreakdown, getProducts, getSettings, getSIVNotes, getSIVRecentProducts, getCategories, getMainCategories } from '../services/api';
 import CategoryFilter from '../components/CategoryFilter';
@@ -513,7 +514,7 @@ const SIV = () => {
     </body></html>`;
 
     const w = window.open('', '_blank');
-    w.document.write(html);
+    w.document.write(safeHtml(html));
     w.document.close();
     w.focus();
     setTimeout(() => { w.print(); w.close(); }, 300);
@@ -637,7 +638,7 @@ const SIV = () => {
     </body></html>`;
 
     const w = window.open('', '_blank');
-    w.document.write(html);
+    w.document.write(safeHtml(html));
     w.document.close();
     w.focus();
     setTimeout(() => { w.print(); w.close(); }, 300);
@@ -684,7 +685,7 @@ const SIV = () => {
           <div className="stat-icon"><FiCalendar /></div>
           <div><div className="stat-label">{t('thisMonth')}</div><div className="stat-value">{hasPermission('SIV:View') ? stats.thisMonth : 'N/A'}</div></div>
         </div>
-        <div className="stat-card red">
+        <div className="stat-card gold">
           <div className="stat-icon"><FiTrendingDown /></div>
           <div><div className="stat-label">{t('total')} {t('amount')}</div><div className="stat-value">{hasPermission('SIV:View') ? `${curSym}${parseFloat(stats.totalValue || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'N/A'}</div></div>
         </div>

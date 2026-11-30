@@ -5,6 +5,8 @@ const { getLicense, createLicense, updateLicense, listLicenses, getLicenseStats,
         listTenants, registerTenant, isRegistered } = require('../config/masterDb');
 
 const { getAdminPanelSecret, safeEqual } = require('../config/secrets');
+const throttle = require('../middleware/loginThrottle');
+const ADMIN_THROTTLE_KEY = 'admin-panel';
 
 // S3 — no more built-in defaults. Previously ADMIN_PASSWORD fell back to the
 // public string 'admin-change-me' and token signing to 'dev-secret', so a
@@ -41,7 +43,8 @@ function verifyToken(token) {
 }
 
 function authMiddleware(req, res, next) {
-  const token = req.headers['x-admin-token'] || req.query.token;
+  // SEC-5: header only — a ?token= in the address ends up in server logs.
+  const token = req.headers['x-admin-token'];
   if (!verifyToken(token)) return res.status(401).json({ error: 'Unauthorized' });
   next();
 }
@@ -62,9 +65,15 @@ router.post('/login', (req, res) => {
   if (!ADMIN_LOGIN_ENABLED) {
     return res.status(503).json({ error: 'Admin panel login is disabled on this server.' });
   }
+  // SEC-5: the panel has one password, so one shared counter: after 10 wrong
+  // tries in 15 minutes nobody can try for 15 minutes.
+  const wait = throttle.lockedFor(ADMIN_THROTTLE_KEY);
+  if (wait > 0) return res.status(429).json({ error: throttle.lockedMessage(wait) });
   if (!safeEqual(req.body?.password, ADMIN_PASSWORD)) {
+    throttle.recordFailure(ADMIN_THROTTLE_KEY);
     return res.status(401).json({ error: 'Wrong password' });
   }
+  throttle.clear(ADMIN_THROTTLE_KEY);
   res.json({ token: makeToken() });
 });
 

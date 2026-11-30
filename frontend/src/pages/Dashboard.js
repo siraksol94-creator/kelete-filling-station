@@ -108,7 +108,7 @@ const Dashboard = () => {
       {data.station && <h3 className="k-section-title">Shop &amp; stock</h3>}
       {/* Summary Cards */}
       <div className="stat-cards">
-        <div className="stat-card red">
+        <div className="stat-card purple">
           <div className="stat-icon"><FiDollarSign /></div>
           <div>
             <div className="stat-label">{data.station ? 'Shop sales today' : "Today's Sales"}</div>

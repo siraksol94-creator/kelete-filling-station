@@ -1,5 +1,12 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+// Inter is bundled (no Google Fonts call): offline tills look the same as the web.
+import '@fontsource/inter/latin-300.css';
+import '@fontsource/inter/latin-400.css';
+import '@fontsource/inter/latin-500.css';
+import '@fontsource/inter/latin-600.css';
+import '@fontsource/inter/latin-700.css';
+import '@fontsource/inter/latin-800.css';
 import './index.css';
 import './ux/kelete-ux.css'; // UX-1 shared styles (k- classes, focus rings, small-screen rules)
 import './i18n'; // init i18next before App mounts so t() works on first render

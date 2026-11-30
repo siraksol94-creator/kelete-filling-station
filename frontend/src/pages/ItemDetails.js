@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { getProducts, createProduct, updateProduct, updateProductBarcode, deleteProduct, uploadProductImage, deleteProductImage, getSettings, getCategories, getMainCategories, getUnits, deleteAllProducts, importProducts, isHqHost, getZraItemClasses, getZraCodes, bulkPushPrices, mirrorHqToAllBranches } from '../services/api';
 import { shopItems, uncategorised, SOLD_AT_LABEL, soldAtOf } from '../ux/itemRules';
@@ -730,7 +731,7 @@ const ItemDetails = () => {
 
     const w = window.open('', '_blank');
     if (!w) return;
-    w.document.write(html);
+    w.document.write(safeHtml(html));
     w.document.close();
     w.focus();
     setTimeout(() => { w.print(); w.close(); }, 300);
@@ -929,7 +930,7 @@ const ItemDetails = () => {
           </button>
           {!isBranch && hasPermission('Items:Add') && (
             <button onClick={openNew} title={t('newItem')} aria-label={t('newItem')}
-              style={{ width: 38, height: 38, flexShrink: 0, background: '#c8000a', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+              style={{ width: 38, height: 38, flexShrink: 0, background: '#d97706', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
               <FiPlus />
             </button>
           )}
@@ -2059,7 +2060,7 @@ const ItemDetails = () => {
             </div>
 
             {/* Accent bar */}
-            <div style={{ height: 4, background: 'linear-gradient(90deg, #f59e0b, #ef4444, #8b5cf6)' }} />
+            <div style={{ height: 4, background: 'linear-gradient(90deg, #fbbf24, #d97706, #92400e)' }} />
 
             {/* Body */}
             <div style={{ padding: '26px 44px 36px' }}>

@@ -711,7 +711,7 @@ const Layout = () => {
           keep the slate one. */}
       <div className={`sidebar ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}${isTerminal58() ? ' terminal-navy' : ''}`}>
         <div className="sidebar-header">
-          <img className="sidebar-logo" src={keleteLogo} alt="Red Sea Distribution" />
+          <img className="sidebar-logo" src={keleteLogo} alt="Kelete" />
           {!collapsed && (
             <div className="sidebar-brand">
               <h2>Kelete{hq ? ' HQ' : ''}</h2>
@@ -1634,7 +1634,7 @@ const Layout = () => {
                        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
               <div style={{ background: '#fff', borderRadius: 16, padding: '28px 26px', width: 'min(440px, 100%)',
                             maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 8px 32px rgba(0,0,0,0.3)', textAlign: 'center' }}>
-                <img src={keleteLogo} alt="Red Sea"
+                <img src={keleteLogo} alt="Kelete"
                   style={{ display: 'block', width: 64, height: 64, objectFit: 'contain', margin: '0 auto 10px' }} />
                 <div style={{ fontSize: 13, color: '#64748b', letterSpacing: 1, textTransform: 'uppercase' }}>{title}</div>
                 <div style={{ fontSize: 44, fontWeight: 800, color: '#15803d', lineHeight: 1.1, margin: '4px 0 2px' }}>{rows.length}</div>

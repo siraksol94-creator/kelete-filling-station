@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useCallback } from 'react';
 import { FiSave, FiClock, FiCheckCircle, FiChevronDown, FiChevronUp, FiTrash2, FiAlertTriangle, FiPrinter, FiFileText } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
@@ -338,7 +339,7 @@ const StockReconciliation = () => {
     </body></html>`;
 
     const w = window.open('', '_blank');
-    if (w) { w.document.write(html); w.document.close(); w.focus(); setTimeout(() => { w.print(); }, 300); }
+    if (w) { w.document.write(safeHtml(html)); w.document.close(); w.focus(); setTimeout(() => { w.print(); }, 300); }
   };
 
   const postCount = async () => {

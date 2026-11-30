@@ -10,6 +10,7 @@ const fs = require('fs');
 const multer = require('multer');
 const { auth, withTenantDb } = require('../middleware/auth');
 const { randomUUID } = require('crypto');
+const { extFor, checkStoredFile } = require('../utils/uploadSafety');
 
 // Resolve where to drop uploaded files for the incoming request. Tenant server sets
 // X-Tenant on every request; default server has no such header.
@@ -33,12 +34,13 @@ function resolveInvoiceDir(req) {
   return dir;
 }
 
+// SEC-1: the extension comes from the checked type, never from the file name.
 const ALLOWED = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
 
 const storage = multer.diskStorage({
   destination: (req, _file, cb) => cb(null, resolveInvoiceDir(req)),
   filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase() || (file.mimetype === 'application/pdf' ? '.pdf' : '.jpg');
+    const ext = extFor(file.mimetype) || '.bin';
     const tag = (req.body.kind || 'invoice').replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'invoice';
     cb(null, `${tag}_${Date.now()}_${randomUUID().slice(0, 8)}${ext}`);
   },
@@ -62,6 +64,10 @@ const uploadMw = (req, res, next) => {
       console.error('[attachments] multer error:', err.message);
       const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
       return res.status(status).json({ error: err.message || 'Upload failed' });
+    }
+    // SEC-1: the bytes must match the claimed type (a renamed web page is refused).
+    if (req.file && !checkStoredFile(req.file)) {
+      return res.status(400).json({ error: 'Only PDF or image files are allowed' });
     }
     next();
   });

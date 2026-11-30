@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 // Capital Account — owner equity ledger (Injection / Drawing).
 // Hits the Cash Book as inflow/outflow but is EXCLUDED from the Profit Report.
 import React, { useEffect, useMemo, useState } from 'react';
@@ -228,7 +229,7 @@ const CapitalAccount = () => {
       </body></html>`;
     const w = window.open('', '_blank');
     if (!w) return;
-    w.document.write(html); w.document.close(); w.focus();
+    w.document.write(safeHtml(html)); w.document.close(); w.focus();
     setTimeout(() => { w.print(); w.close(); }, 300);
   };
 

@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 // Fuel credit/1Card invoice printing. Opens a new window with a proper
 // A4 invoice (seller block + bill-to + line item + totals + signatures)
 // and triggers print. Seller block is read from business_settings
@@ -9,8 +10,10 @@ const L = n => Number(n || 0).toLocaleString('en-ZM', { minimumFractionDigits: 2
 function openPrint(html) {
   const w = window.open('', '_blank', 'width=900,height=1200');
   if (!w) { alert('Pop-ups blocked. Allow pop-ups to print.'); return; }
-  w.document.write(html);
+  w.document.write(safeHtml(html));
   w.document.close();
+  // Set from here: safeHtml removes the page's own <script>.
+  try { w.onafterprint = () => w.close(); } catch (_) { /* window already gone */ }
   w.focus();
   setTimeout(() => { w.print(); }, 300);
 }
