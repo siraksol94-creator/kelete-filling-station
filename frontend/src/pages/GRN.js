@@ -907,7 +907,7 @@ const GRN = () => {
           <div className="stat-icon"><FiClock /></div>
           <div><div className="stat-label">{t('pending')}</div><div className="stat-value">{hasPermission('GRN:View') ? stats.pending : 'N/A'}</div></div>
         </div>
-        <div className="stat-card red">
+        <div className="stat-card gold">
           <div className="stat-icon"><FiFileText /></div>
           <div>
             <div className="stat-label">{t('totalAmount')}</div>

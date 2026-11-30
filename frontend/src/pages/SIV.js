@@ -684,7 +684,7 @@ const SIV = () => {
           <div className="stat-icon"><FiCalendar /></div>
           <div><div className="stat-label">{t('thisMonth')}</div><div className="stat-value">{hasPermission('SIV:View') ? stats.thisMonth : 'N/A'}</div></div>
         </div>
-        <div className="stat-card red">
+        <div className="stat-card gold">
           <div className="stat-icon"><FiTrendingDown /></div>
           <div><div className="stat-label">{t('total')} {t('amount')}</div><div className="stat-value">{hasPermission('SIV:View') ? `${curSym}${parseFloat(stats.totalValue || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'N/A'}</div></div>
         </div>

@@ -7,16 +7,16 @@ export default function ForecourtArt({ className = '' }) {
     <svg className={`k-forecourt ${className}`} viewBox="0 0 480 300" aria-hidden="true" focusable="false">
       <defs>
         <linearGradient id="kf-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#1e293b" /><stop offset="1" stopColor="#0f172a" /></linearGradient>
-        <linearGradient id="kf-canopy" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#dc2626" /><stop offset="1" stopColor="#991b1b" /></linearGradient>
+        <linearGradient id="kf-canopy" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#d97706" /><stop offset="1" stopColor="#92400e" /></linearGradient>
         <radialGradient id="kf-glow" cx=".5" cy="0" r=".8"><stop offset="0" stopColor="#fde68a" stopOpacity=".55" /><stop offset="1" stopColor="#fde68a" stopOpacity="0" /></radialGradient>
       </defs>
       <rect width="480" height="300" rx="20" fill="url(#kf-sky)" />
       {[[40, 30], [120, 60], [400, 40], [330, 22], [450, 90], [70, 110]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="1.6" fill="#e2e8f0" className="k-star" style={{ animationDelay: `${i * 0.5}s` }} />)}
       {/* canopy */}
       <rect x="60" y="78" width="360" height="26" rx="6" fill="url(#kf-canopy)" />
-      <rect x="60" y="100" width="360" height="5" fill="#7f1d1d" />
+      <rect x="60" y="100" width="360" height="5" fill="#78350f" />
       <rect x="196" y="84" width="88" height="14" rx="3" fill="#fef3c7" />
-      <text x="240" y="95" textAnchor="middle" fontSize="11" fontWeight="800" fill="#7f1d1d" fontFamily="Inter, system-ui, sans-serif" letterSpacing="2">KELETE</text>
+      <text x="240" y="95" textAnchor="middle" fontSize="11" fontWeight="800" fill="#78350f" fontFamily="Inter, system-ui, sans-serif" letterSpacing="2">KELETE</text>
       <path d="M90 105 L60 230 L420 230 L390 105 Z" fill="url(#kf-glow)" />
       <rect x="92" y="105" width="8" height="125" fill="#475569" /><rect x="380" y="105" width="8" height="125" fill="#475569" />
       {/* pumps */}

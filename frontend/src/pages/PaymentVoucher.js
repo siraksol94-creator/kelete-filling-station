@@ -335,7 +335,7 @@ const PaymentVoucher = () => {
       @page{size:A4 portrait;margin:0}*{box-sizing:border-box;margin:0;padding:0}
       body{font-family:"Segoe UI",Arial,sans-serif;font-size:12px;color:#0f172a}
     </style></head><body><div style="width:794px;margin:0 auto">
-      <div style="background:linear-gradient(135deg,#991b1b 0%,#dc2626 100%);padding:28px 44px 22px;color:#fff;display:flex;justify-content:space-between;align-items:flex-start">
+      <div style="background:linear-gradient(135deg,#92400e 0%,#d97706 100%);padding:28px 44px 22px;color:#fff;display:flex;justify-content:space-between;align-items:flex-start">
         <div>
           <div style="font-size:21px;font-weight:800;letter-spacing:0.3px;margin-bottom:5px">${biz}</div>
           <div style="font-size:11px;opacity:0.75;line-height:1.7">${addr}</div>
@@ -346,7 +346,7 @@ const PaymentVoucher = () => {
           <div style="font-size:10px;opacity:0.6;margin-top:4px">Printed: ${printedAt}</div>
         </div>
       </div>
-      <div style="height:4px;background:linear-gradient(90deg,#f59e0b,#dc2626,#a855f7)"></div>
+      <div style="height:4px;background:linear-gradient(90deg,#fbbf24,#d97706,#92400e)"></div>
       <div style="padding:26px 44px 36px">
         <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:24px">${chips}</div>
         <div style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;margin-bottom:20px">
@@ -396,7 +396,7 @@ const PaymentVoucher = () => {
         ${addr?`<div style="font-size:13px;color:#64748b;margin-bottom:2px">${addr}</div>`:''}
         ${phone?`<div style="font-size:13px;color:#64748b">Tel: ${phone}</div>`:''}
       </div>
-      <div style="background:linear-gradient(135deg,#dc2626 0%,#b91c1c 100%);border-radius:10px;padding:16px 24px;margin-bottom:28px;display:flex;justify-content:space-between;align-items:center">
+      <div style="background:linear-gradient(135deg,#d97706 0%,#b45309 100%);border-radius:10px;padding:16px 24px;margin-bottom:28px;display:flex;justify-content:space-between;align-items:center">
         <div>
           <div style="color:rgba(255,255,255,0.75);font-size:11px;font-weight:600;letter-spacing:1px;text-transform:uppercase;margin-bottom:4px">Payment Voucher</div>
           <div style="color:#fff;font-size:20px;font-weight:800">${v.voucher_number}</div>
@@ -1112,7 +1112,7 @@ const PaymentVoucher = () => {
           <div className="modal" style={{ maxWidth: 520 }} onClick={e => e.stopPropagation()}>
             {/* Header */}
             <div style={{
-              background: 'linear-gradient(135deg, #dc2626 0%, #b91c1c 100%)',
+              background: 'linear-gradient(135deg, #d97706 0%, #b45309 100%)',
               borderRadius: '12px 12px 0 0', padding: '20px 24px',
               display: 'flex', alignItems: 'center', justifyContent: 'space-between',
             }}>
@@ -1235,7 +1235,7 @@ const PaymentVoucher = () => {
             style={{ width: 794, background: '#ffffff', margin: '0 auto', boxShadow: '0 25px 60px rgba(0,0,0,0.5)', fontFamily: '"Segoe UI", Arial, sans-serif', fontSize: 12, color: '#0f172a', flexShrink: 0 }}
           >
             {/* Header */}
-            <div style={{ background: 'linear-gradient(135deg, #991b1b 0%, #dc2626 100%)', padding: '28px 44px 22px', color: '#fff', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div style={{ background: 'linear-gradient(135deg, #92400e 0%, #d97706 100%)', padding: '28px 44px 22px', color: '#fff', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div>
                 <div style={{ fontSize: 21, fontWeight: 800, letterSpacing: 0.3, marginBottom: 5 }}>
                   {businessInfo.business_name || businessInfo.business?.business_name || 'Business Name'}
@@ -1255,7 +1255,7 @@ const PaymentVoucher = () => {
               </div>
             </div>
             {/* Rainbow divider */}
-            <div style={{ height: 4, background: 'linear-gradient(90deg, #f59e0b, #dc2626, #a855f7)' }} />
+            <div style={{ height: 4, background: 'linear-gradient(90deg, #fbbf24, #d97706, #92400e)' }} />
 
             <div style={{ padding: '26px 44px 36px' }}>
               {/* Summary chips */}
@@ -1375,7 +1375,7 @@ const PaymentVoucher = () => {
 
             {/* Document Title */}
             <div style={{
-              background: 'linear-gradient(135deg, #dc2626 0%, #b91c1c 100%)',
+              background: 'linear-gradient(135deg, #d97706 0%, #b45309 100%)',
               borderRadius: 10, padding: '16px 24px', marginBottom: 28,
               display: 'flex', justifyContent: 'space-between', alignItems: 'center',
             }}>

@@ -20,7 +20,7 @@ const todayISO = () => businessToday();
 
 const NAVY = '#13306b';
 const NAVY_DEEP = '#0b1f4a';
-const RED = '#c8000a';
+const RED = '#d97706';   // top-seller highlight — Kelete gold
 
 // "Kelete Distribution - BANKERS (KABWE)" → "Bankers (Kabwe)"
 const shortName = (name, slug) => String(name || slug || '')

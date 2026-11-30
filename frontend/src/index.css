@@ -21,18 +21,18 @@ body {
 }
 
 :root {
-  /* Kelete theme — Red Sea (coral red + sea teal).
-     Coral red primary + sea teal accent + neutral grey surfaces.
+  /* Kelete theme — Forecourt gold (amber + deep bronze), matched to the
+     cover page's 3D fuel drop. Teal retained for links/focus.
      Status colors (green / red / yellow) stay as-is. */
-  --primary: #B91C1C;        /* coral red */
-  --primary-dark: #7F1D1D;   /* crimson */
-  --primary-light: #FEE2E2;  /* blush */
-  --accent: #0E7490;         /* sea teal */
+  --primary: #D97706;        /* amber-600 */
+  --primary-dark: #92400E;   /* amber-900 */
+  --primary-light: #FEF3C7;  /* amber-100 */
+  --accent: #0E7490;         /* sea teal — kept for links / focus */
   --accent-dark: #164E63;    /* deep sea */
   --accent-light: #CFFAFE;   /* foam */
-  --sidebar-bg: #7F1D1D;
-  --sidebar-hover: #991B1B;
-  --sidebar-active: rgba(14,116,144,0.30);
+  --sidebar-bg: #78350F;     /* deep amber-brown (amber-900/950) */
+  --sidebar-hover: #B45309;  /* amber-700 */
+  --sidebar-active: rgba(252,211,77,0.30);  /* amber-300 glow */
   --white: #ffffff;
   /* One neutral family for the whole app: slate (the sidebar's navy is
      slate 800–950). The names stay "gray" so existing rules keep working. */
@@ -81,7 +81,7 @@ body {
 /* Sidebar — slate navy gradient. Industrial / dispatch feel. */
 .sidebar {
   width: 220px;
-  background: linear-gradient(180deg, #1E293B 0%, #0F172A 50%, #020617 100%);
+  background: linear-gradient(180deg, #92400E 0%, #78350F 50%, #451A03 100%);
   color: white;
   display: flex;
   flex-direction: column;
@@ -91,12 +91,10 @@ body {
   box-shadow: 4px 0 24px rgba(2, 6, 23, 0.4);
 }
 
-/* 2026-09-11 — the POS small terminal (Device Type) gets a solid dark navy
-   blue, the deep navy of the Red Sea logo, instead of slate. PCs keep the
-   slate above. (First pushed as a #0F192C → #13306b fade; Red Sea asked for
-   dark navy blue.) */
+/* The POS small terminal (Device Type) gets a solid deep bronze — the
+   same Kelete gold family as the PC sidebar above, without the fade. */
 .sidebar.terminal-navy {
-  background: #0b1f4a;
+  background: #78350F;
 }
 
 .sidebar.collapsed {
@@ -522,6 +520,7 @@ body {
 }
 
 .stat-card.red,
+.stat-card.gold,
 .stat-card.blue,
 .stat-card.green,
 .stat-card.orange,
@@ -529,10 +528,12 @@ body {
 /* Distinct hues matching the Account Receivables style */
 .stat-card.blue   { background: linear-gradient(135deg, #2563eb, #1d4ed8); color: white; box-shadow: 0 10px 25px rgba(37, 99, 235, 0.4); }
 .stat-card.green  { background: linear-gradient(135deg, #15803d, #166534); color: white; box-shadow: 0 10px 25px rgba(22, 163, 74, 0.4); }
-.stat-card.red    { background: linear-gradient(135deg, #dc2626, #b91c1c); color: white; box-shadow: 0 10px 25px rgba(220, 38, 38, 0.4); }
+.stat-card.red    { background: linear-gradient(135deg, #dc2626, #b91c1c); color: white; box-shadow: 0 10px 25px rgba(220, 38, 38, 0.4); }  /* problems only */
+.stat-card.gold   { background: linear-gradient(135deg, #d97706, #b45309); color: white; box-shadow: 0 10px 25px rgba(217, 119, 6, 0.4); }  /* Kelete brand headline */
 .stat-card.orange { background: linear-gradient(135deg, #b45309, #92400e); color: white; box-shadow: 0 10px 25px rgba(217, 119, 6, 0.4); }
 .stat-card.purple { background: linear-gradient(135deg, #7e22ce, #6b21a8); color: white; box-shadow: 0 10px 25px rgba(126, 34, 206, 0.4); }
 .stat-card.red:hover,
+.stat-card.gold:hover,
 .stat-card.blue:hover,
 .stat-card.green:hover,
 .stat-card.orange:hover,
@@ -542,11 +543,13 @@ body {
 .stat-card.blue:hover   { box-shadow: 0 16px 32px rgba(37, 99, 235, 0.5); }
 .stat-card.green:hover  { box-shadow: 0 16px 32px rgba(22, 163, 74, 0.5); }
 .stat-card.red:hover    { box-shadow: 0 16px 32px rgba(220, 38, 38, 0.5); }
+.stat-card.gold:hover   { box-shadow: 0 16px 32px rgba(217, 119, 6, 0.5); }
 .stat-card.orange:hover { box-shadow: 0 16px 32px rgba(217, 119, 6, 0.5); }
 .stat-card.purple:hover { box-shadow: 0 16px 32px rgba(126, 34, 206, 0.5); }
 
 /* Subtle shine overlay on colored cards */
 .stat-card.red::before,
+.stat-card.gold::before,
 .stat-card.blue::before,
 .stat-card.green::before,
 .stat-card.orange::before,
@@ -568,11 +571,12 @@ body {
   font-size: 18px;
 }
 
-.stat-card:not(.red):not(.blue):not(.green):not(.orange):not(.purple) .stat-icon {
+.stat-card:not(.red):not(.gold):not(.blue):not(.green):not(.orange):not(.purple) .stat-icon {
   background: var(--gray-100);
 }
 
 .stat-card.red .stat-icon,
+.stat-card.gold .stat-icon,
 .stat-card.blue .stat-icon,
 .stat-card.green .stat-icon,
 .stat-card.orange .stat-icon,
@@ -594,11 +598,11 @@ body {
   margin-top: 2px;
 }
 
-.stat-card:not(.red):not(.blue):not(.green):not(.orange):not(.purple) .stat-label {
+.stat-card:not(.red):not(.gold):not(.blue):not(.green):not(.orange):not(.purple) .stat-label {
   color: var(--gray-500);
 }
 
-.stat-card:not(.red):not(.blue):not(.green):not(.orange):not(.purple) .stat-value {
+.stat-card:not(.red):not(.gold):not(.blue):not(.green):not(.orange):not(.purple) .stat-value {
   color: var(--gray-800);
 }
 
@@ -1735,14 +1739,14 @@ body {
 .lc-brand {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(160deg, #0b1f4a 0%, #13306b 70%);
+  background: linear-gradient(160deg, #451A03 0%, #92400E 70%);   /* Kelete gold cover */
   color: #fff;
   /* bottom padding keeps the text clear of the curve */
   padding: 28px 24px 60px;
   display: grid;
   gap: 4px;
 }
-/* A red stripe riding the white curve: the same ellipse as the white edge,
+/* A gold stripe riding the white curve: the same ellipse as the white edge,
    raised 5px, so it follows it exactly and never crosses the text. */
 .lc-brand::before,
 .lc-brand::after {
@@ -1753,7 +1757,7 @@ body {
   height: 50px;
   border-radius: 50% 50% 0 0 / 100% 100% 0 0;
 }
-.lc-brand::before { bottom: -21px; border-top: 5px solid #c8000a; }
+.lc-brand::before { bottom: -21px; border-top: 5px solid #FBBF24; }
 .lc-brand::after  { bottom: -26px; background: #fff; }
 .lc-mark {
   display: block;
@@ -1804,8 +1808,8 @@ body {
   font-family: inherit;
 }
 .lc-form input:focus {
-  border-color: #13306b;
-  box-shadow: 0 0 0 3px rgba(19, 48, 107, 0.14);
+  border-color: #B45309;
+  box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.18);
 }
 .lc-pw { position: relative; }
 .lc-pw input { padding-right: 68px; }
@@ -1816,7 +1820,7 @@ body {
   transform: translateY(-50%);
   background: none;
   border: none;
-  color: #13306b;
+  color: #B45309;
   font-weight: 700;
   font-size: 13px;
   padding: 8px;
@@ -1827,7 +1831,7 @@ body {
   padding: 14px;
   border: none;
   border-radius: 12px;
-  background: #c8000a;
+  background: #D97706;
   color: #fff;
   font-size: 15px;
   font-weight: 800;
@@ -2429,7 +2433,7 @@ body {
    Grouped by what a setting affects: this depot (saved from the bar at the
    bottom), this device (saved as clicked), sync (own buttons). One line per
    setting; the Red Sea navy for selected controls, the logo red for Save. */
-.ss-page { --ss-navy: #13306b; --ss-navy-deep: #0b1f4a; --ss-tint: #e8edf7; --ss-red: #c8000a;
+.ss-page { --ss-navy: #13306b; --ss-navy-deep: #0b1f4a; --ss-tint: #e8edf7; --ss-red: #c8000a; --ss-gold: #d97706;
            --ss-ink: #0f172a; --ss-ink-2: #334155; --ss-muted: #475569; --ss-line: #e2e8f0; --ss-soft: #f8fafc; }
 .ss-page .mono { font-family: var(--k-font-mono); font-size: 13px; }
 .ss-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; flex-wrap: wrap; margin-bottom: 20px; }
@@ -2441,7 +2445,7 @@ body {
 .ss-scope.depot  { background: var(--ss-tint); color: var(--ss-navy); }
 .ss-scope.device { background: #fff; color: var(--ss-muted); border: 1px solid var(--ss-line); }
 .ss-scope.sync   { background: #e8f6ee; color: #15803d; }
-.ss-admin { font-size: 10px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: var(--ss-red);
+.ss-admin { font-size: 10px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: #b45309;
             background: #fdecec; padding: 2px 7px; border-radius: 999px; margin-left: 8px; vertical-align: 1px; }
 
 .ss-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 26px; align-items: start; }
@@ -2525,7 +2529,7 @@ body {
 .ss-btn.primary { background: var(--ss-navy); border-color: var(--ss-navy); color: #fff; }
 .ss-btn.primary:hover:not(:disabled) { background: var(--ss-navy-deep); }
 .ss-btn.danger { color: var(--ss-red); border-color: var(--ss-red); background: #fff; }
-.ss-btn.save { background: var(--ss-red); border-color: var(--ss-red); color: #fff; }
+.ss-btn.save { background: var(--ss-gold); border-color: var(--ss-gold); color: #fff; }
 .ss-btn.save:hover:not(:disabled) { background: #a80009; }
 .ss-btn.ghost { background: transparent; color: #fff; border-color: rgba(255, 255, 255, 0.35); }
 .ss-btn.ghost:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); }

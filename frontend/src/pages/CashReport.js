@@ -2116,7 +2116,7 @@ const CashReport = () => {
             </div>
 
             {/* ── Thin accent bar ── */}
-            <div style={{ height: 4, background: 'linear-gradient(90deg, #f59e0b, #ef4444, #8b5cf6)' }} />
+            <div style={{ height: 4, background: 'linear-gradient(90deg, #fbbf24, #d97706, #92400e)' }} />
 
             {/* ── Body ── */}
             <div style={{ padding: '30px 44px 36px' }}>
