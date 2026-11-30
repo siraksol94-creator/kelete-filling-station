@@ -195,6 +195,12 @@ for (const m of appSrc.matchAll(/import\s+(\w+)\s+from\s+['"](\.[^'"]+)['"]/g)) 
   const f = resolveImport(APP, m[2]);
   if (f) compFile[m[1]] = f;
 }
+// Screens loaded on first open: const X = lazyPage(() => import('./pages/X'))
+// (or React.lazy / lazy) are screens exactly like a static import.
+for (const m of appSrc.matchAll(/const\s+(\w+)\s*=\s*(?:lazyPage|React\.lazy|lazy)\(\s*\(\)\s*=>\s*import\(\s*['"](\.[^'"]+)['"]\s*\)\s*\)/g)) {
+  const f = resolveImport(APP, m[2]);
+  if (f) compFile[m[1]] = f;
+}
 
 const gates = []; // { screen, file, gate }
 const ROUTE_RE = /<Route\s+(?:path="([^"]*)"|index)\s+element=\{([\s\S]*?)\}\s*\/>/g;

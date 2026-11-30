@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
+import lazyPage from './utils/lazyPage';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
@@ -23,83 +24,83 @@ import Setup from './pages/Setup';
 import LicenseBanner from './components/LicenseBanner';
 import Dashboard from './pages/Dashboard';
 import POS from './pages/POS';
-import Cashier from './pages/Cashier';
-import Dispatch from './pages/Dispatch';
-import HqOverview from './pages/HqOverview';
-import HqSalesReport from './pages/HqSalesReport';
-import HqRouteSales from './pages/HqRouteSales';
-import HqVatReport from './pages/HqVatReport';
-import HqConsolidatedProfit from './pages/HqConsolidatedProfit';
-import HqInventoryReport from './pages/HqInventoryReport';
-import HqCashPosition from './pages/HqCashPosition';
-import Messages from './pages/Messages';
-import StockTransfers from './pages/StockTransfers';
-import HqPurchases from './pages/HqPurchases';
-import HqSuppliers from './pages/HqSuppliers';
-import HqConfirmGrn from './pages/HqConfirmGrn';
-import HqGrnArchive from './pages/HqGrnArchive';
-import HqVariances from './pages/HqVariances';
-import HqConfirmDamages from './pages/HqConfirmDamages';
-import HqProducts from './pages/HqProducts';
-import IncomingStock from './pages/IncomingStock';
-import ItemDetails from './pages/ItemDetails';
-import QuickPrice from './pages/QuickPrice'; // v1.8.34 — bulk price editor
-import OpeningBalance from './pages/OpeningBalance'; // v1.13.153 — branch opening stock + price
-import BranchPrices from './pages/BranchPrices'; // v1.13.154 — HQ sets one branch's prices
-import GRN from './pages/GRN';
-import EmptyReturns from './pages/EmptyReturns';
-import SIV from './pages/SIV';
-import Inventory from './pages/Inventory';
-import CashReceipt from './pages/CashReceipt';
-import PaymentVoucher from './pages/PaymentVoucher';
-import CashBook from './pages/CashBook';
-import HQDeposits from './pages/HQDeposits';
-import FxRates from './pages/FxRates';
-import AccountPayables from './pages/AccountPayables';
-import HqApApprovals from './pages/HqApApprovals';
-import CustomerEmptyBalances from './pages/CustomerEmptyBalances';
-import EmptyVouchers from './pages/EmptyVouchers';
-import AccountReceivables from './pages/AccountReceivables';
-import CreditNotes from './pages/CreditNotes';
-import CapitalAccount from './pages/CapitalAccount';
-import DividendAccount from './pages/DividendAccount';
-import Shareholders from './pages/Shareholders';
-import PendingApprovals from './pages/PendingApprovals';
-import LoanAccount from './pages/LoanAccount';
-import ProfitReport from './pages/ProfitReport';
-import Suppliers from './pages/Suppliers';
-import Customers from './pages/Customers';
-import Profile from './pages/Profile';
-import SystemSettings from './pages/SystemSettings';
-import ZraConfig from './pages/ZraConfig';
-import ZraPurchases from './pages/ZraPurchases';
-import ZraImports from './pages/ZraImports';
-import Users from './pages/Users';
-import SalesReport from './pages/SalesReport';
-import SalesInventory from './pages/SalesInventory';
-import CashReport from './pages/CashReport';
+const Cashier = lazyPage(() => import('./pages/Cashier'));
+const Dispatch = lazyPage(() => import('./pages/Dispatch'));
+const HqOverview = lazyPage(() => import('./pages/HqOverview'));
+const HqSalesReport = lazyPage(() => import('./pages/HqSalesReport'));
+const HqRouteSales = lazyPage(() => import('./pages/HqRouteSales'));
+const HqVatReport = lazyPage(() => import('./pages/HqVatReport'));
+const HqConsolidatedProfit = lazyPage(() => import('./pages/HqConsolidatedProfit'));
+const HqInventoryReport = lazyPage(() => import('./pages/HqInventoryReport'));
+const HqCashPosition = lazyPage(() => import('./pages/HqCashPosition'));
+const Messages = lazyPage(() => import('./pages/Messages'));
+const StockTransfers = lazyPage(() => import('./pages/StockTransfers'));
+const HqPurchases = lazyPage(() => import('./pages/HqPurchases'));
+const HqSuppliers = lazyPage(() => import('./pages/HqSuppliers'));
+const HqConfirmGrn = lazyPage(() => import('./pages/HqConfirmGrn'));
+const HqGrnArchive = lazyPage(() => import('./pages/HqGrnArchive'));
+const HqVariances = lazyPage(() => import('./pages/HqVariances'));
+const HqConfirmDamages = lazyPage(() => import('./pages/HqConfirmDamages'));
+const HqProducts = lazyPage(() => import('./pages/HqProducts'));
+const IncomingStock = lazyPage(() => import('./pages/IncomingStock'));
+const ItemDetails = lazyPage(() => import('./pages/ItemDetails'));
+const QuickPrice = lazyPage(() => import('./pages/QuickPrice')); // v1.8.34 — bulk price editor
+const OpeningBalance = lazyPage(() => import('./pages/OpeningBalance')); // v1.13.153 — branch opening stock + price
+const BranchPrices = lazyPage(() => import('./pages/BranchPrices')); // v1.13.154 — HQ sets one branch's prices
+const GRN = lazyPage(() => import('./pages/GRN'));
+const EmptyReturns = lazyPage(() => import('./pages/EmptyReturns'));
+const SIV = lazyPage(() => import('./pages/SIV'));
+const Inventory = lazyPage(() => import('./pages/Inventory'));
+const CashReceipt = lazyPage(() => import('./pages/CashReceipt'));
+const PaymentVoucher = lazyPage(() => import('./pages/PaymentVoucher'));
+const CashBook = lazyPage(() => import('./pages/CashBook'));
+const HQDeposits = lazyPage(() => import('./pages/HQDeposits'));
+const FxRates = lazyPage(() => import('./pages/FxRates'));
+const AccountPayables = lazyPage(() => import('./pages/AccountPayables'));
+const HqApApprovals = lazyPage(() => import('./pages/HqApApprovals'));
+const CustomerEmptyBalances = lazyPage(() => import('./pages/CustomerEmptyBalances'));
+const EmptyVouchers = lazyPage(() => import('./pages/EmptyVouchers'));
+const AccountReceivables = lazyPage(() => import('./pages/AccountReceivables'));
+const CreditNotes = lazyPage(() => import('./pages/CreditNotes'));
+const CapitalAccount = lazyPage(() => import('./pages/CapitalAccount'));
+const DividendAccount = lazyPage(() => import('./pages/DividendAccount'));
+const Shareholders = lazyPage(() => import('./pages/Shareholders'));
+const PendingApprovals = lazyPage(() => import('./pages/PendingApprovals'));
+const LoanAccount = lazyPage(() => import('./pages/LoanAccount'));
+const ProfitReport = lazyPage(() => import('./pages/ProfitReport'));
+const Suppliers = lazyPage(() => import('./pages/Suppliers'));
+const Customers = lazyPage(() => import('./pages/Customers'));
+const Profile = lazyPage(() => import('./pages/Profile'));
+const SystemSettings = lazyPage(() => import('./pages/SystemSettings'));
+const ZraConfig = lazyPage(() => import('./pages/ZraConfig'));
+const ZraPurchases = lazyPage(() => import('./pages/ZraPurchases'));
+const ZraImports = lazyPage(() => import('./pages/ZraImports'));
+const Users = lazyPage(() => import('./pages/Users'));
+const SalesReport = lazyPage(() => import('./pages/SalesReport'));
+const SalesInventory = lazyPage(() => import('./pages/SalesInventory'));
+const CashReport = lazyPage(() => import('./pages/CashReport'));
 import FuelLoader from './ux/FuelLoader';
-import StockAdjustment from './pages/StockAdjustment';
-import StockReconciliation from './pages/StockReconciliation';
-import Categories from './pages/Categories';
-import BinCard from './pages/BinCard';
-import SalesBinCard from './pages/SalesBinCard';
-import VatReport from './pages/VatReport';
-import SalesReturn from './pages/SalesReturn';
-import ExpiryReport from './pages/ExpiryReport';
-import StockCount from './pages/StockCount';
+const StockAdjustment = lazyPage(() => import('./pages/StockAdjustment'));
+const StockReconciliation = lazyPage(() => import('./pages/StockReconciliation'));
+const Categories = lazyPage(() => import('./pages/Categories'));
+const BinCard = lazyPage(() => import('./pages/BinCard'));
+const SalesBinCard = lazyPage(() => import('./pages/SalesBinCard'));
+const VatReport = lazyPage(() => import('./pages/VatReport'));
+const SalesReturn = lazyPage(() => import('./pages/SalesReturn'));
+const ExpiryReport = lazyPage(() => import('./pages/ExpiryReport'));
+const StockCount = lazyPage(() => import('./pages/StockCount'));
 import CustomerDisplay from './pages/CustomerDisplay';
-import Backups from './pages/Backups';
+const Backups = lazyPage(() => import('./pages/Backups'));
 // Kelete fuel-station modules
-import FuelGrades from './pages/FuelGrades';
-import Tanks from './pages/Tanks';
-import PumpsNozzles from './pages/PumpsNozzles';
-import FleetCustomers from './pages/FleetCustomers';
-import FuelDeliveries from './pages/FuelDeliveries';
-import AttendantShifts from './pages/AttendantShifts';
-import CreditSales from './pages/CreditSales';
-import OneCardSales from './pages/OneCardSales';
-import FuelCashReport from './pages/FuelCashReport';
+const FuelGrades = lazyPage(() => import('./pages/FuelGrades'));
+const Tanks = lazyPage(() => import('./pages/Tanks'));
+const PumpsNozzles = lazyPage(() => import('./pages/PumpsNozzles'));
+const FleetCustomers = lazyPage(() => import('./pages/FleetCustomers'));
+const FuelDeliveries = lazyPage(() => import('./pages/FuelDeliveries'));
+const AttendantShifts = lazyPage(() => import('./pages/AttendantShifts'));
+const CreditSales = lazyPage(() => import('./pages/CreditSales'));
+const OneCardSales = lazyPage(() => import('./pages/OneCardSales'));
+const FuelCashReport = lazyPage(() => import('./pages/FuelCashReport'));
 // FuelPOS removed — fuel sales happen at shift close, not per-transaction
 
 const isWeb = !navigator.userAgent.toLowerCase().includes('electron');
@@ -346,6 +347,8 @@ function AppRoutes() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
       <LicenseBanner licenseStatus={licenseStatus} />
+    {/* Screens load when first opened (smaller start-up download). */}
+    <Suspense fallback={<FuelLoader size="lg" message="Opening…" />}>
     <Routes>
       <Route path="/customer-display" element={<CustomerDisplay />} />
       <Route path="/login" element={<Login />} />
@@ -459,6 +462,7 @@ function AppRoutes() {
         } />
       </Route>
     </Routes>
+    </Suspense>
     </div>
   );
 }
