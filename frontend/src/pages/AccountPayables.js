@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect } from 'react';
 import { getAccountPayables, getAccountPayableStats, getSupplierBreakdown, updateApPayment, deleteApPayment, getSettings, getApPayments } from '../services/api';
 import ExportButtons from '../components/ExportButtons';
@@ -300,7 +301,7 @@ const AccountPayables = () => {
 
     const w = window.open('', '_blank');
     if (!w) return;
-    w.document.write(html);
+    w.document.write(safeHtml(html));
     w.document.close();
     w.focus();
     setTimeout(() => { w.print(); w.close(); }, 300);
@@ -390,7 +391,7 @@ const AccountPayables = () => {
     </body></html>`;
     const w = window.open('', '_blank');
     if (!w) return;
-    w.document.write(html); w.document.close(); w.focus();
+    w.document.write(safeHtml(html)); w.document.close(); w.focus();
     setTimeout(() => { w.print(); w.close(); }, 300);
   };
 

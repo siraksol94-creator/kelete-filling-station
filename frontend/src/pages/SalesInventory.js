@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect } from 'react';
 import { getSalesInventory, getSalesMonthlySummary, getSalesDailySummary, getSIVBreakdown, saveSalesActualBalance, getCategories, getMainCategories, getSettings } from '../services/api';
 import { shopItems } from '../ux/itemRules';
@@ -392,7 +393,7 @@ const SalesInventory = () => {
     </body></html>`;
 
     const w = window.open('', '_blank');
-    if (w) { w.document.write(html); w.document.close(); w.focus(); setTimeout(() => { w.print(); }, 300); }
+    if (w) { w.document.write(safeHtml(html)); w.document.close(); w.focus(); setTimeout(() => { w.print(); }, 300); }
   };
 
   return (

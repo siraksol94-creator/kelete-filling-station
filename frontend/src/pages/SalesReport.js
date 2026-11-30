@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { getPossibleDuplicates, dismissPossibleDuplicate, getOrders, getOrder, reverseOrder, reverseOrderItem, getSettings, getOrderProductSummary, getProductBreakdown, printReport, printReceipt, getSalesCashiers, getCategories, getMainCategories, createDebitNote, getOrderDebitNotes, retryOrderZra, markCnPrinted } from '../services/api';
 import ExportButtons from '../components/ExportButtons';
@@ -1926,7 +1927,7 @@ const SalesReport = () => {
     </body></html>`;
 
     const w = window.open('', '_blank');
-    if (w) { w.document.write(html); w.document.close(); w.focus(); setTimeout(() => { w.print(); }, 300); }
+    if (w) { w.document.write(safeHtml(html)); w.document.close(); w.focus(); setTimeout(() => { w.print(); }, 300); }
   };
 
   return (

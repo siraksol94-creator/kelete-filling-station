@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 // v1.13.153 — Opening Balance.
 //
 // Standing up a new depot: what it holds, what that stock cost, and what it
@@ -361,7 +362,7 @@ const OpeningBalance = () => {
 
     const w = window.open('', '_blank');
     if (!w) { showToast('Allow pop-ups to print this sheet.', 'error'); return; }
-    w.document.write(html);
+    w.document.write(safeHtml(html));
     w.document.close();
     w.focus();
     setTimeout(() => { w.print(); }, 300);

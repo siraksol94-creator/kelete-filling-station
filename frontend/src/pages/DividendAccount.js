@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 // Dividend Account — profit distribution to the owner(s).
 // Always an outflow. Hits the Cash Book as a payment but is EXCLUDED from
 // the Profit Report (paid out of retained earnings, not an expense).
@@ -218,7 +219,7 @@ const DividendAccount = () => {
       </body></html>`;
     const w = window.open('', '_blank');
     if (!w) return;
-    w.document.write(html); w.document.close(); w.focus();
+    w.document.write(safeHtml(html)); w.document.close(); w.focus();
     setTimeout(() => { w.print(); w.close(); }, 300);
   };
 

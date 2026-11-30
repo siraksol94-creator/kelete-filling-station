@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useCallback } from 'react';
 import { getSalesRangeSummary, getSalesMonthlySummary, getSettings, getFuelProfit } from '../services/api';
 import { FiTrendingUp, FiPrinter, FiDroplet, FiShoppingBag, FiInfo, FiRefreshCw } from 'react-icons/fi';
@@ -160,7 +161,7 @@ const ProfitReport = () => {
     </body></html>`;
 
     const w = window.open('', '_blank');
-    if (w) { w.document.write(html); w.document.close(); w.focus(); setTimeout(() => { w.print(); }, 300); }
+    if (w) { w.document.write(safeHtml(html)); w.document.close(); w.focus(); setTimeout(() => { w.print(); }, 300); }
   };
 
   const shopPct = pl.shopShare == null ? 0 : Math.round(pl.shopShare * 100);

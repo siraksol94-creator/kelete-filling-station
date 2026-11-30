@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect } from 'react';
 import { useDialog } from '../ux/ForecourtKit';
 import { getPaymentVouchers, getPaymentVoucherStats, deletePaymentVoucher, getSettings, getPvTypes, createPvType, updatePvType, deletePvType, getHqPaymentVouchers, deleteHqPaymentVoucher, getHqExpenseRequests, approveHqExpenseRequest, rejectHqExpenseRequest, getExpenseRequests, getHqExpenseLimits, setHqExpenseLimit, isHqHost } from '../services/api';
@@ -377,7 +378,7 @@ const PaymentVoucher = () => {
     </div></body></html>`;
     const w = window.open('', '_blank');
     if (!w) return;
-    w.document.write(html); w.document.close(); w.focus();
+    w.document.write(safeHtml(html)); w.document.close(); w.focus();
     setTimeout(() => { w.print(); w.close(); }, 300);
   };
 
@@ -434,7 +435,7 @@ const PaymentVoucher = () => {
     </div></body></html>`;
     const w = window.open('', '_blank');
     if (!w) return;
-    w.document.write(html); w.document.close(); w.focus();
+    w.document.write(safeHtml(html)); w.document.close(); w.focus();
     setTimeout(() => { w.print(); w.close(); }, 300);
   };
 

@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { getProducts, createProduct, updateProduct, updateProductBarcode, deleteProduct, uploadProductImage, deleteProductImage, getSettings, getCategories, getMainCategories, getUnits, deleteAllProducts, importProducts, isHqHost, getZraItemClasses, getZraCodes, bulkPushPrices, mirrorHqToAllBranches } from '../services/api';
 import { shopItems, uncategorised, SOLD_AT_LABEL, soldAtOf } from '../ux/itemRules';
@@ -730,7 +731,7 @@ const ItemDetails = () => {
 
     const w = window.open('', '_blank');
     if (!w) return;
-    w.document.write(html);
+    w.document.write(safeHtml(html));
     w.document.close();
     w.focus();
     setTimeout(() => { w.print(); w.close(); }, 300);

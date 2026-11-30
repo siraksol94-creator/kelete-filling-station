@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect } from 'react';
 import { getCashBook, getCashBookStats, setOpeningBalance, getSettings, getSalesRangeSummary, createCashTransfer, isHqHost, getBranchSlug, getCurrentFxRate } from '../services/api';
 import ExportButtons from '../components/ExportButtons';
@@ -455,7 +456,7 @@ const CashBook = () => {
 
     const w = window.open('', '_blank');
     if (!w) return;
-    w.document.write(html); w.document.close(); w.focus();
+    w.document.write(safeHtml(html)); w.document.close(); w.focus();
     setTimeout(() => { w.print(); w.close(); }, 300);
   };
   const _handlePrint = () => {
@@ -526,7 +527,7 @@ const CashBook = () => {
       <div class="ft"><span>${bizName} — Confidential</span><span>Printed: ${printedAt}</span></div>
     </body></html>`;
     const w = window.open('', '_blank');
-    w.document.write(html); w.document.close(); w.focus();
+    w.document.write(safeHtml(html)); w.document.close(); w.focus();
     setTimeout(() => w.print(), 300);
   };
 

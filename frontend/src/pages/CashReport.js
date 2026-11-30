@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
@@ -874,7 +875,7 @@ const CashReport = () => {
       </div>
     </body></html>`;
     const w = window.open('', '_blank');
-    if (w) { w.document.write(html); w.document.close(); w.focus(); setTimeout(()=>{ w.print(); w.close(); },300); }
+    if (w) { w.document.write(safeHtml(html)); w.document.close(); w.focus(); setTimeout(()=>{ w.print(); w.close(); },300); }
   };
 
   // ── Voucher modal helpers ──────────────────────────────────────────

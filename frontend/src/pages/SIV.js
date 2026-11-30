@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { getSIVs, getSIVStats, getSIVItemsSummary, createSIV, updateSIV, getSIV, deleteSIV, getSIVItemBreakdown, getProducts, getSettings, getSIVNotes, getSIVRecentProducts, getCategories, getMainCategories } from '../services/api';
 import CategoryFilter from '../components/CategoryFilter';
@@ -513,7 +514,7 @@ const SIV = () => {
     </body></html>`;
 
     const w = window.open('', '_blank');
-    w.document.write(html);
+    w.document.write(safeHtml(html));
     w.document.close();
     w.focus();
     setTimeout(() => { w.print(); w.close(); }, 300);
@@ -637,7 +638,7 @@ const SIV = () => {
     </body></html>`;
 
     const w = window.open('', '_blank');
-    w.document.write(html);
+    w.document.write(safeHtml(html));
     w.document.close();
     w.focus();
     setTimeout(() => { w.print(); w.close(); }, 300);

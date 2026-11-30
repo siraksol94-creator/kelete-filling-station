@@ -1,3 +1,4 @@
+import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getProducts, getSalesBinCard, getSettings, getHqGrnForBranch } from '../services/api';
@@ -298,7 +299,7 @@ const SalesBinCard = () => {
     </body></html>`;
 
     const w = window.open('', '_blank');
-    if (w) { w.document.write(html); w.document.close(); w.focus(); setTimeout(() => { w.print(); }, 300); }
+    if (w) { w.document.write(safeHtml(html)); w.document.close(); w.focus(); setTimeout(() => { w.print(); }, 300); }
   };
 
   // Thermal (80mm) print — compact bin-card that fits a receipt roll.
@@ -410,7 +411,7 @@ const SalesBinCard = () => {
 
     const w = window.open('', '_blank');
     if (!w) { ui.alert('Popup blocked — allow popups to print.'); return; }
-    w.document.write(html);
+    w.document.write(safeHtml(html));
     w.document.close();
     w.focus();
     setTimeout(() => { try { w.print(); } catch (_) {} }, 200);
