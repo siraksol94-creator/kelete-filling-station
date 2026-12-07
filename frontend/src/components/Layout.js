@@ -18,6 +18,7 @@ import { FiGrid, FiShoppingCart, FiPackage, FiFileText, FiDollarSign, FiUsers, F
 import ChangePasswordModal from './ChangePasswordModal';
 // UX-6 — Find a screen, recently used screens, keyboard use of the menu.
 import MenuFinder, { useMenuKeyboard } from '../ux/MenuFinder';
+import { numericColumns } from '../ux/tableModel';
 import { branchKind, hasForecourt, KIND_LABEL } from '../ux/branchType';
 import { groupForPath, pushRecent, loadRecent, saveRecent } from '../ux/navModel';
 
@@ -419,6 +420,17 @@ const Layout = () => {
             i++;
           }
         });
+        // 2026-12-07 — uniform tables: number and money columns are right
+        // aligned on every screen (ux/tableModel.js). Rows with one cell
+        // spanning the table (details, empty notes) are left out.
+        if (table.classList.contains('data-table')) {
+          const bodyRows = Array.from(table.querySelectorAll('tbody > tr')).filter(tr => tr.children.length === headers.length);
+          const nums = new Set(numericColumns(bodyRows.map(tr => Array.from(tr.children).map(td => td.innerText || td.textContent || ''))));
+          const mark = (el, i) => { if (!el) return; if (nums.has(i)) { if (!el.hasAttribute('data-k-num')) el.setAttribute('data-k-num', ''); } else if (el.hasAttribute('data-k-num')) el.removeAttribute('data-k-num'); };
+          Array.from(table.querySelectorAll('thead > tr > th')).forEach((th, i) => mark(th, i));
+          bodyRows.forEach(tr => Array.from(tr.children).forEach((td, i) => mark(td, i)));
+          Array.from(table.querySelectorAll('tfoot > tr')).forEach(tr => { if (tr.children.length === headers.length) Array.from(tr.children).forEach((td, i) => mark(td, i)); });
+        }
       });
     };
     labelTables();

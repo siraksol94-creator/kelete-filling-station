@@ -1748,3 +1748,30 @@
 .k-hr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .k-hr-modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--k-line); }
 @media (max-width: 720px) { .k-hr-cols, .k-hr-grid { grid-template-columns: 1fr; } }
+
+/* ── Uniform tables (2026-12-07) ────────────────────────────────────────
+   One design for every .data-table: a framed card, a grey header in small
+   bold capitals, lightly alternating rows with a hover highlight, figures
+   in even-width digits, number and money columns right aligned (Layout.js
+   marks them data-k-num via ux/tableModel.js), and a bold totals row.
+   Phones keep their card layout (index.css, max-width 768px). */
+.table-container, .data-table-container {
+  background: var(--k-surface); border: 1px solid var(--k-line); border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04); overflow-x: auto;
+}
+@media (min-width: 769px) {
+  .data-table { border-collapse: separate; border-spacing: 0; width: 100%; background: var(--k-surface); font-variant-numeric: tabular-nums; }
+  :not(.table-container):not(.data-table-container) > .data-table { border: 1px solid var(--k-line); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+  .data-table thead th {
+    background: var(--k-surface-3); color: #475569; font-size: 11.5px; font-weight: 800; letter-spacing: .06em;
+    text-transform: uppercase; padding: 10px 12px; border-bottom: 1px solid var(--k-line-strong); white-space: nowrap; text-align: left; vertical-align: bottom;
+  }
+  .data-table tbody td { padding: 11px 12px; font-size: 13.5px; color: var(--k-ink); border-bottom: 1px solid var(--k-line); vertical-align: middle; }
+  .data-table tbody tr:nth-child(even) { background: #fafbfd; }
+  .data-table tbody tr:hover { background: #eef4ff; }
+  .data-table tbody tr:last-child td { border-bottom: 0; }
+  .data-table [data-k-num], .data-table th.r, .data-table td.r, .data-table .num { text-align: right; }
+  .data-table tfoot td, .data-table .totals-row td { font-weight: 800; background: var(--k-surface-3); border-top: 2px solid var(--k-ink); padding: 11px 12px; }
+}
+/* Phones: a row's action buttons wrap instead of running off the card. */
+@media (max-width: 768px) { .k-sup-actions { flex-wrap: wrap; white-space: normal; justify-content: flex-start; } }

@@ -200,7 +200,8 @@ async function hrSeed(call, cashierId) {
   await call('POST', '/api/cash-reports', {
     // kept inside this month, so it shows on this month's payroll
     date: [d.toISOString().slice(0, 10), businessDate().slice(0, 8) + '01'].sort().pop(), cashier_id: cashierId, initial_change: 0, expenses: 0, pending: 0,
-    total: 850, after_change: 850, expected: 1000, difference: -150, status: 'Short', k_received: 850, cash: 850, comment: 'Test data: K150 short',
+    // Saved the way Cash Report saves a counted drawer: Cash → usd_received + cash.
+    total: 850, after_change: 850, expected: 1000, k_expected: 1000, difference: -150, status: 'Short', usd_received: 850, cash: 850, k_received: 0, comment: 'Test data: K150 short',
   });
   await call('POST', '/api/hr/advances', { staff_sync_id: guard.sync_id, kind: 'Advance', amount: 1000, instalments: 2, reason: 'School fees' });
 }

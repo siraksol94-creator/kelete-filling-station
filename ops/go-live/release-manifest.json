@@ -573,6 +573,13 @@
    "migrations": [
     21
    ]
+  },
+  {
+   "n": 77,
+   "subject": "Uniform tables: one design for every data table; numbers right aligned; money always K12,345.00",
+   "covers": "All screens with .data-table",
+   "what": "One shared design for .data-table (ux/kelete-ux.css), desktop only: framed card (.table-container and .data-table-container defined; a bare table gets the frame itself), grey header in small bold capitals, lightly alternating rows with a hover highlight, even-width digits, bold totals row. Number and money columns are right aligned on every screen: Layout.js marks them data-k-num using ux/tableModel.js (a column is numeric when every filled cell is an amount; codes, dates, phones and TPINs are not). Phones keep their card layout; action buttons wrap on phones. Account Payables shows Kwacha with two decimals (was K127,500 / K0); Cash Report history signs read +K700.00 / −K150.00 (was K-150.00). Test DB: the K150-short cash report saved as Cash Report saves a counted drawer. No API change.",
+   "migrations": []
   }
  ],
  "migrations": [
