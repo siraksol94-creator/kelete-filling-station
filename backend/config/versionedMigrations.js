@@ -353,4 +353,17 @@ module.exports = [
       if (!cols.includes('show_zra')) db.exec('ALTER TABLE business_settings ADD COLUMN show_zra INTEGER NOT NULL DEFAULT 0');
     },
   },
+  {
+    version: 20,
+    name: 'show_weather',
+    // The weather forecast card on the Station Dashboard is hidden unless
+    // this switch is on (System Settings; decision 2026-12-07). Hidden, not
+    // removed: the card, the weather service and the saved location stay.
+    // Default 0 = hidden. Additive.
+    up(db) {
+      const cols = db.prepare('PRAGMA table_info(business_settings)').all().map(c => c.name);
+      if (!cols.length) return;
+      if (!cols.includes('show_weather')) db.exec('ALTER TABLE business_settings ADD COLUMN show_weather INTEGER NOT NULL DEFAULT 0');
+    },
+  },
 ];

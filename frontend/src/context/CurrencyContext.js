@@ -8,6 +8,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import { getSettings } from '../services/api';
 import { useAuth } from './AuthContext';
 import { zraShown as zraShownFor } from '../ux/zraVisibility';
+import { weatherShown as weatherShownFor } from '../ux/weatherVisibility';
 
 const DEFAULTS = [{ code: 'ZMW', symbol: 'K', is_primary: true }];
 
@@ -56,6 +57,7 @@ const CurrencyContext = createContext({
   // shipped behaviour), not a flash of empty-looking grocery nav.
   businessType: 'fuel',
   zraShown: false,          // ux/zraVisibility.js
+  weatherShown: false,      // ux/weatherVisibility.js
   refresh: () => {},
 });
 
@@ -79,6 +81,8 @@ export const CurrencyProvider = ({ children }) => {
   const [businessType, setBusinessType] = useState('fuel');
   // ZRA Smart Invoice menus and boxes (ux/zraVisibility.js). Hidden by default.
   const [zraShown, setZraShown] = useState(false);
+  // The weather forecast card on the Station Dashboard. Hidden by default.
+  const [weatherShown, setWeatherShown] = useState(false);
 
   const refresh = useCallback(async () => {
     // Skip the API call when the user isn't logged in — otherwise the 401 response
@@ -101,6 +105,7 @@ export const CurrencyProvider = ({ children }) => {
       const bt = String(biz.business_type || 'fuel').toLowerCase();
       setBusinessType(bt === 'grocery' ? 'grocery' : 'fuel');
       setZraShown(zraShownFor(biz));
+      setWeatherShown(weatherShownFor(biz));
     } catch { /* keep defaults */ }
   }, []);
 
@@ -131,6 +136,7 @@ export const CurrencyProvider = ({ children }) => {
       legacyProcurementEnabled,
       businessType,
       zraShown,
+      weatherShown,
       refresh,
     }}>
       {children}

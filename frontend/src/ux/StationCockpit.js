@@ -25,7 +25,9 @@ function Card({ icon, title, action, onAction, children, className = '' }) {
   );
 }
 
-export default function StationCockpit({ data, today, onNavigate = () => {} }) {
+// showWeather: System Settings → "Show weather forecast" (ux/weatherVisibility.js).
+// Off: no weather card, and Tanks takes the whole row.
+export default function StationCockpit({ data, today, onNavigate = () => {}, showWeather = false }) {
   const st = data.station;
   // UX-4: `takings` separates fuel credit tickets (FUEL- orders) from the shop.
   const split = data.takings ? takingsSplit(data.takings.total, data.takings.fuel) : takingsSplit(data.todaySales, data.todayFuelSales);
@@ -66,7 +68,7 @@ export default function StationCockpit({ data, today, onNavigate = () => {} }) {
             : <div className="k-gauges">{st.grades.map((g) => <GradeGauge key={g.grade_id} grade={g} max={gaugeMax} />)}</div>}
         </Card>
 
-        <Card icon={<FiDroplet />} title="Tanks" action="Tank dips" onAction={() => onNavigate('/fuel/tank-dips')} className="k-span-7">
+        <Card icon={<FiDroplet />} title="Tanks" action="Tank dips" onAction={() => onNavigate('/fuel/tank-dips')} className={showWeather ? 'k-span-7' : 'k-span-12'}>
           {(st.tanks || []).length === 0
             ? <div className="k-empty">No tanks set up yet.</div>
             : <>
@@ -80,9 +82,11 @@ export default function StationCockpit({ data, today, onNavigate = () => {} }) {
               </>}
         </Card>
 
-        <Card icon={<FiSun />} title="Weather at the station" className="k-span-5 k-card-weather">
-          <WeatherCard />
-        </Card>
+        {showWeather && (
+          <Card icon={<FiSun />} title="Weather at the station" className="k-span-5 k-card-weather">
+            <WeatherCard />
+          </Card>
+        )}
 
         <Card icon={<FiClock />} title="Today's shifts" action="Fuel Cash Report" onAction={() => onNavigate('/fuel/cash-report')} className="k-span-5 k-card-shifts">
           {st.shifts.total === 0 ? <div className="k-empty">No shifts opened today yet.</div> : (

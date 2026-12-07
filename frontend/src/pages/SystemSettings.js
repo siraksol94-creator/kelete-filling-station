@@ -90,6 +90,8 @@ const SystemSettings = () => {
     // ZRA Smart Invoice menus and boxes (migration 19, ux/zraVisibility.js).
     showZra: false,
     zraOn: false, // read-only: ZRA already switched on here, so it always shows
+    // Weather forecast card on the Station Dashboard (migration 20).
+    showWeather: false,
   });
   const [saving, setSaving] = useState(false);
   // 2026-09-11 — redesign. savedForm is the depot's settings as last loaded
@@ -215,6 +217,7 @@ const SystemSettings = () => {
         businessType: String(b.business_type || 'fuel').toLowerCase() === 'grocery' ? 'grocery' : 'fuel',
         showZra: !!parseInt(b.show_zra || 0, 10),
         zraOn: !!parseInt(b.zra_enabled || 0, 10),
+        showWeather: !!parseInt(b.show_weather || 0, 10),
       };
       setForm(loaded);
       setSavedForm(loaded);
@@ -289,6 +292,7 @@ const SystemSettings = () => {
           ...(onHqHost ? {} : { daily_expense_limit: form.dailyExpenseLimit === '' ? 0 : form.dailyExpenseLimit }),
           business_type: form.businessType,
           show_zra: form.showZra ? 1 : 0,
+          show_weather: form.showWeather ? 1 : 0,
         } : {}),
       });
       refreshCurrency();
@@ -370,7 +374,7 @@ const SystemSettings = () => {
   // Currency Mode, Payment Methods and the Currencies editor were one-option
   // choices for Kelete (handleSave forces Kwacha), so they are one fixed line.
   const DEPOT_KEYS = ['workflowMode', 'blockOversell', 'shownMethods', 'autoDeposit', 'depositTo', 'dailyExpenseLimit', 'defaultCrateDeposit',
-    'legacyProcurementEnabled', 'receiptPrinterType', 'receiptPrinterName', 'receiptPrinterIp', 'receiptPrinterPort', 'businessType', 'showZra'];
+    'legacyProcurementEnabled', 'receiptPrinterType', 'receiptPrinterName', 'receiptPrinterIp', 'receiptPrinterPort', 'businessType', 'showZra', 'showWeather'];
   const changed = savedForm ? DEPOT_KEYS.filter(k => String(form[k] ?? '') !== String(savedForm[k] ?? '')) : [];
   const set = (k) => (v) => setForm(f => ({ ...f, [k]: v }));
   const shown = String(form.shownMethods || 'cash,momo,bank').split(',');
@@ -446,6 +450,11 @@ const SystemSettings = () => {
                   ? 'ZRA is switched on for this branch, so its menus and boxes always show.'
                   : 'Off: the ZRA Smart Invoice menu, the HQ ZRA queues, the ZRA box on Item Details and the TPIN check on Customers are hidden. Turn on to set ZRA up (Settings → ZRA Smart Invoice). Save, then the menu updates.'}>
                   <Switch on={form.showZra || form.zraOn} disabled={form.zraOn} onChange={set('showZra')} label="Show ZRA Smart Invoice" />
+                </Row>
+              )}
+              {isAdmin && (
+                <Row admin title="Show weather forecast" help="The weather card on a fuel station's Dashboard: the forecast and what it means for the fuel. Off: the card is hidden and the weather service is not asked. Nothing is deleted; turn on and save to bring it back.">
+                  <Switch on={form.showWeather} onChange={set('showWeather')} label="Show weather forecast" />
                 </Row>
               )}
               <Row stack title="How the till works" help="Who writes the sale, who takes the money, and who hands over the goods.">

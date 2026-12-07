@@ -132,6 +132,27 @@ async function forecourt(call, adminId, cashierId) {
   const n2 = await call('POST', '/api/pumps/nozzles', { pump_id: pump.id, tank_id: t2.id, code: 'P1-DSL', current_meter_reading: 50000 });
   await call('POST', '/api/attendant-shifts/open', { attendant_user_id: adminId, nozzle_ids: [n1.id] });
   await call('POST', '/api/attendant-shifts/open', { attendant_user_id: cashierId, nozzle_ids: [n2.id] });
+  // Where the station is, for the weather card on the Station Dashboard.
+  await call('PUT', '/api/weather/location', { town: 'Lusaka', lat: -15.4167, lon: 28.2833 });
+  return { t1, t2 };
+}
+
+// Suppliers (made-up names), so the Suppliers screen has something to show.
+// At a fuel station two fuel suppliers deliver into the tanks (that is what
+// Account Payables owes them) and one is partly paid.
+async function suppliers(call, tanks) {
+  const today = businessDate();
+  const mk = (b) => call('POST', '/api/suppliers', b);
+  const cfl = await mk({ name: 'Copperbelt Fuels Ltd', supplies: 'fuel', tpin: '1000000001', bank_name: 'Zanaco', bank_account: '0011223344', payment_terms: '30 days' });
+  const lpl = await mk({ name: 'Lusaka Petroleum Ltd', supplies: 'fuel', tpin: '1000000002', payment_terms: '14 days' });
+  await mk({ name: 'Kafue Drinks Distributors', supplies: 'shop', tpin: '1000000003', bank_name: 'Stanbic', bank_account: '9988776655', payment_terms: 'Cash on delivery' });
+  await mk({ name: 'Zed Snacks Wholesale', supplies: 'shop', payment_terms: '7 days' });
+  await mk({ name: 'General Supplies Co', supplies: 'both' });
+  if (tanks) {
+    await call('POST', '/api/fuel-deliveries', { supplier_id: cfl.id, tank_id: tanks.t1.id, delivery_date: today, litres_delivered: 8000, cost_per_litre: 27, invoice_number: 'CFL-1001' });
+    await call('POST', '/api/fuel-deliveries', { supplier_id: lpl.id, tank_id: tanks.t2.id, delivery_date: today, litres_delivered: 5000, cost_per_litre: 25.5, invoice_number: 'LPL-2001' });
+    await call('POST', '/api/ap-payments', { supplier_id: cfl.id, supplier_name: 'Copperbelt Fuels Ltd', bank_amount: 100000, date: today });
+  }
 }
 
 // Shop: one sale by the test cashier, moved to yesterday, with no cash report.
@@ -172,7 +193,8 @@ async function main() {
   await call('PUT', '/api/settings/business', { business_name: BUSINESS, business_type: SHOP ? 'grocery' : 'fuel' });
   const cashier = await call('POST', '/api/users', { firstName: 'Test', lastName: 'Cashier', email: CASHIER.email, password: CASHIER.password, role: 'Cashier', permissions: ['POS', 'CashReport:View', 'CashReport:Add'] });
   const cashierId = cashier.id || (cashier.user && cashier.user.id);
-  if (!SHOP) await forecourt(call, first.user.id, cashierId);
+  const tanks = SHOP ? null : await forecourt(call, first.user.id, cashierId);
+  await suppliers(call, tanks);
 
   const catId = {};
   for (const c of CATEGORIES) catId[c.key] = (await call('POST', '/api/categories', { name: c.name, color: c.color, sold_at: c.sold_at })).id;

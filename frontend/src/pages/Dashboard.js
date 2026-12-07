@@ -38,7 +38,7 @@ const emptyData = {
 };
 
 const Dashboard = () => {
-  const { symbol: curSym, businessType } = useCurrency();
+  const { symbol: curSym, businessType, weatherShown } = useCurrency();
   const navigate = useNavigate();
   // 2026-11-28 — the forecourt (station cockpit, tanks, weather) only at a fuel
   // station; a shop and head office get the shop view only (ux/branchType.js).
@@ -85,7 +85,7 @@ const Dashboard = () => {
   return (
     <div className="page-content">
       {/* UX-3 — station cockpit (fuel branches only; shop-only branches skip it) */}
-      {forecourt && data.station && <StationCockpit data={data} today={today} onNavigate={navigate} />}
+      {forecourt && data.station && <StationCockpit data={data} today={today} onNavigate={navigate} showWeather={weatherShown} />}
 
       {/* UX-12 — shortcuts tray (Point of Sale, Empty Vouchers; each only for users who can open it). */}
       <DashTray onNavigate={navigate} />

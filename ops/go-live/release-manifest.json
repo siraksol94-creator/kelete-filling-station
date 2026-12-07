@@ -534,6 +534,15 @@
    "migrations": [
     19
    ]
+  },
+  {
+   "n": 72,
+   "subject": "Weather forecast card hidden unless switched on (migration 20)",
+   "covers": "Station Dashboard, settings",
+   "what": "Migration 20 (additive): business_settings.show_weather (default 0). Administrators switch it in System Settings. While off, the Station Dashboard does not draw the weather card (so the weather service is not asked) and Tanks takes the whole row (ux/weatherVisibility.js, StationCockpit showWeather). Nothing removed: the card, the weather service and the saved location stay.",
+   "migrations": [
+    20
+   ]
   }
  ],
  "migrations": [
@@ -612,6 +621,10 @@
   {
    "version": 19,
    "name": "show_zra"
+  },
+  {
+   "version": 20,
+   "name": "show_weather"
   }
  ],
  "tag_patterns_that_trigger_old_workflows": [
