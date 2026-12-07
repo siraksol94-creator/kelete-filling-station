@@ -7,7 +7,6 @@ import CostPrices from './CostPrices';
 import MirrorResultModal from '../components/MirrorResultModal';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
-import { zraAdmin } from '../ux/zraVisibility';
 import { FiSearch, FiPlus, FiEdit2, FiTrash2, FiCamera, FiX, FiPrinter, FiUpload, FiDownload, FiAlertTriangle, FiTruck, FiUploadCloud } from 'react-icons/fi';
 import { FaBarcode } from 'react-icons/fa';
 import { formatStock, formatStockForProduct } from '../utils/unitFormat';
@@ -1368,7 +1367,7 @@ const ItemDetails = () => {
 
               {/* Hidden while ZRA is kept off (ux/zraVisibility.js). The values stay
                   on the item and are saved unchanged. */}
-              {zraShown && zraAdmin(authUser) && (<>
+              {zraShown && (<>
               {/* ZRA Smart Invoice fields — only used when VSDC is configured;
                   safe to leave blank otherwise. */}
               <div style={{ marginTop: 16, padding: 12, borderRadius: 8, background: '#f8fafc', border: '1px dashed #cbd5e1' }}>

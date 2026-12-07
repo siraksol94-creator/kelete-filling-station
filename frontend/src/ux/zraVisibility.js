@@ -8,13 +8,6 @@
 // Pure; tested in tests/ux/zraVisibility.test.js.
 const on = (v) => v === true || v === 1 || v === '1';
 
-// 2026-12-07 — ZRA works for every sale, but only the Administrator sees
-// anything about it: codes, receipt numbers, retry buttons, ZRA boxes. The
-// printed receipt is the exception: by law it carries ZRA's details.
-export function zraAdmin(user) {
-  return !!user && user.role === 'Administrator';
-}
-
 export function zraShown(business) {
   const b = business || {};
   return on(b.show_zra) || on(b.zra_enabled);

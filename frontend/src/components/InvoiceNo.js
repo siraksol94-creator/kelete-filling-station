@@ -1,7 +1,5 @@
 import React from 'react';
 import fmtInvoiceNo from '../utils/fmtInvoiceNo';
-import { useAuth } from '../context/AuthContext';
-import { zraAdmin } from '../ux/zraVisibility';
 
 /**
  * InvoiceNo — 2026-09-03
@@ -33,18 +31,8 @@ const zraLabel = (order, prefix = 'INV') => {
 // the thing a driver reads off the paper, so it needs to be bigger, not
 // smaller. Default 13 keeps every existing table exactly as it was.
 const InvoiceNo = ({ order, prefix = 'INV', size = 13, children }) => {
-  const { user } = useAuth();
   const zra = zraLabel(order, prefix);
   const own = fmtInvoiceNo(order?.order_number);
-
-  // Everyone but the Administrator sees our own number only (ux/zraVisibility.js).
-  if (!zraAdmin(user)) {
-    return (
-      <div style={{ fontSize: size, fontWeight: 700, color: '#0f172a', lineHeight: 1.25 }}>
-        {own}{children}
-      </div>
-    );
-  }
 
   // Signed: ZRA number leads, ours becomes the subtitle.
   if (zra) {
