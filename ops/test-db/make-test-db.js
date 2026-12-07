@@ -263,9 +263,12 @@ async function shopHistory(call, cashierId) {
   const here = ITEMS.filter((it) => it.cat !== (SHOP ? 'lube' : 'bakery'));
   const reported = new Set(db.prepare('SELECT date FROM cash_reports WHERE cashier_id = ? AND deleted_at IS NULL').all(cashierId).map((r) => r.date));
   let casesLeft = 2;
-  for (let n = 6; n >= 0; n--) {
+  // A shop stops at yesterday and leaves it unreported, so the cash-report
+  // rule shows (the cashier cannot sell today until it is saved).
+  for (let n = 6; n >= (SHOP ? 1 : 0); n--) {
     const day = ago(n);
     let dayTotal = 0;
+    const dayIds = [];
     const orders = rnd(4, 7);
     for (let o = 0; o < orders; o++) {
       const lines = [];
@@ -286,12 +289,15 @@ async function shopHistory(call, cashierId) {
         amount_received: total, cash_received: total, momo_received: 0, bank_received: 0, change_amount: 0,
         payment_method: 'Cash', currency: 'K', k_received: total, items: lines,
       });
-      if (n > 0) backdate(order.id || (order.order && order.order.id), n, day);
+      dayIds.push(order.id || (order.order && order.order.id));
       dayTotal += total;
     }
+    // Moved back only once the whole day is sold: at a shop, a past day with
+    // sales and no cash report blocks the till.
+    if (n > 0) for (const oid of dayIds) backdate(oid, n, day);
     // Save the day's cash report straight away: at a shop the till refuses
     // the next day's sales until it is saved.
-    if (n > 0 && !reported.has(day)) {
+    if (n > 0 && !reported.has(day) && !(SHOP && n === 1)) {
       const short = n === 6 ? 40 : 0;
       const counted = dayTotal - short;
       await call('POST', '/api/cash-reports', {
@@ -302,6 +308,32 @@ async function shopHistory(call, cashierId) {
       });
     }
   }
+}
+
+// Shop stock bought on credit from the three shop suppliers (GRNs, dated in
+// the past), so their rows show what we owe and when:
+//   Kafue Drinks (cash on delivery): one delivery paid, one 3 days ago unpaid → overdue;
+//   Zed Snacks (7 days): 12 days ago → overdue; 2 days ago → due in 5 days;
+//   General Supplies (no terms): 5 days ago → owed, no due date.
+async function shopDeliveries(call) {
+  const sup = await call('GET', '/api/suppliers');
+  const id = (name) => sup.find((x) => x.name === name).id;
+  const inv = await call('GET', '/api/inventory');
+  const line = (name, unitIx, qty) => {
+    const it = ITEMS.find((x) => x.name === name);
+    const p = inv.find((x) => x.name === name);
+    const [unit, conv] = it.units[unitIx];
+    return { product_id: p.id, product_sync_id: p.sync_id, unit, quantity: qty, unit_price: it.cost * conv };
+  };
+  const grn = (supplier, days, invoice, items) => call('POST', '/api/grn', {
+    supplier_id: id(supplier), date: ago(days), supplier_invoice_number: invoice, notes: 'Demo delivery', items,
+  });
+  await grn('Kafue Drinks Distributors', 9, 'KDD-3301', [line('COLA 500ML', 1, 5), line('ORANGE SODA 500ML', 1, 3)]);
+  await call('POST', '/api/ap-payments', { supplier_id: id('Kafue Drinks Distributors'), supplier_name: 'Kafue Drinks Distributors', cash_amount: 1536, date: ago(9) });
+  await grn('Kafue Drinks Distributors', 3, 'KDD-3342', [line('COLA 500ML', 1, 4), line('WATER 750ML', 1, 6)]);
+  await grn('Zed Snacks Wholesale', 12, 'ZS-0418', [line('POTATO CHIPS 125G', 1, 2)]);
+  await grn('Zed Snacks Wholesale', 2, 'ZS-0431', [line('POTATO CHIPS 125G', 1, 1)]);
+  await grn('General Supplies Co', 5, 'GSC-77', [line('ENGINE OIL 15W40 5L', 1, 2), line('WATER 750ML', 1, 10)]);
 }
 
 // HR extras: the attendant's salary and an allowance, overtime, leave.
@@ -352,8 +384,8 @@ async function main() {
   const guard = await hrSeed(call, cashierId);
   const inv = await call('GET', '/api/inventory');
   const sellable = inv.filter((p) => parseFloat(p.sales_balance) > 0).length;
-  if (DEMO) { await shopHistory(call, cashierId); call.as(first.token); await hrDemo(call, guard); }
-  const owed = SHOP ? await yesterdaysUnreportedSale(call) : null;
+  if (DEMO) { await shopDeliveries(call); await shopHistory(call, cashierId); call.as(first.token); await hrDemo(call, guard); }
+  const owed = SHOP ? (DEMO ? ago(1) : await yesterdaysUnreportedSale(call)) : null;
   server.close();
 
   const lines = [
@@ -370,7 +402,7 @@ async function main() {
     ...(SHOP ? [] : [`  Attendant      ${ATTENDANT.email}  /  ${ATTENDANT.password}   (fuel attendant: Fuel station right, no shop)`]),
     ...(SHOP ? [
       '  Shop: no attendant shifts needed.',
-      `  The cashier sold 2 x COLA on ${owed} and no cash report was saved, so the`,
+      `  The cashier sold on ${owed} and no cash report was saved, so the`,
       '  cashier cannot sell until it is: Cash Report shows it under "Cash reports not',
       '  saved yet" — press Open, then Save. The administrator is not blocked.',
       '  At this shop the till hides ENGINE OIL (Lubricants = fuel stations only).',
