@@ -6,6 +6,7 @@
 //   money(12.5)  // → "$12.50"  (uses primary symbol + 2 decimals)
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { getSettings } from '../services/api';
+import { useAuth } from './AuthContext';
 
 const DEFAULTS = [{ code: 'ZMW', symbol: 'K', is_primary: true }];
 
@@ -98,7 +99,12 @@ export const CurrencyProvider = ({ children }) => {
     } catch { /* keep defaults */ }
   }, []);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  // Re-read on every login, not only when the page loads. The page usually
+  // loads on the sign-in screen with no token, so this skipped, and after
+  // signing in a SHOP kept the defaults (business type 'fuel': Fuel Station
+  // menu, forecourt, fuel-only items on the till) until a full reload.
+  const { token } = useAuth();
+  useEffect(() => { refresh(); }, [refresh, token]);
 
   const primary = currencies.find(c => c.is_primary) || currencies[0] || DEFAULTS[0];
   const symbol = primary.symbol;

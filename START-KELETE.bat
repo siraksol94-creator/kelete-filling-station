@@ -63,7 +63,7 @@ if "%STATE%"=="0" (
 )
 node -e "require('http').get('http://localhost:3000',()=>process.exit(0)).on('error',()=>process.exit(1))"
 if errorlevel 1 (
-  start "Kelete FRONTEND (port 3000) - close to stop" cmd /k "cd /d "%~dp0frontend" && set BROWSER=none&& npm start"
+  start "Kelete FRONTEND (port 3000) - close to stop" cmd /k "cd /d "%~dp0frontend" && set BROWSER=none&& set REACT_APP_API_URL=/api&& npm start"
 ) else (
   echo       Frontend already running - not starting another
 )

@@ -2,7 +2,7 @@
 // it is sold; fuel credit-ticket products stay out of Item Details.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { soldAtOf, soldAtFits, isFuelSystemItem, shopItems, uncategorised, purchaseKind, purchaseLineProblem, destinationsFor, soldAtBadge } from '../../src/ux/itemRules';
+import { soldAtOf, soldAtFits, isFuelSystemItem, shopItems, uncategorised, purchaseKind, purchaseLineProblem, destinationsFor, soldAtBadge, sellsHere } from '../../src/ux/itemRules';
 import { kindOfBranch } from '../../src/ux/branchType';
 
 test('sold at: blank and unknown read as both', () => {
@@ -63,4 +63,18 @@ test('picker badge says where an item is sold', () => {
   assert.equal(soldAtBadge({ category_id: 1, category_sold_at: 'fuel' }).label, 'Fuel stations');
   assert.equal(soldAtBadge({ category_id: 1 }).label, 'Both');
   assert.equal(soldAtBadge({}).label, 'No category');
+});
+
+// The till (decision 2026-12-07): a branch sells only what its kind sells.
+test('till: a shop hides fuel-station-only items, a fuel station hides shop-only items', () => {
+  const lube = { category_id: 1, category_sold_at: 'fuel' };
+  const bread = { category_id: 2, category_sold_at: 'shop' };
+  const cola = { category_id: 3, category_sold_at: 'both' };
+  const oldCat = { category_id: 4, category_sold_at: null };   // category from before "Sold at"
+  const noCat = { category_id: null };                          // not filed yet
+  assert.deepEqual([lube, bread, cola, oldCat, noCat].map((i) => sellsHere(i, 'shop')), [false, true, true, true, true]);
+  assert.deepEqual([lube, bread, cola, oldCat, noCat].map((i) => sellsHere(i, 'fuel')), [true, false, true, true, true]);
+  // Head office (or an unknown kind) hides nothing.
+  assert.deepEqual([lube, bread].map((i) => sellsHere(i, 'hq')), [true, true]);
+  assert.equal(sellsHere(lube, undefined), true);
 });

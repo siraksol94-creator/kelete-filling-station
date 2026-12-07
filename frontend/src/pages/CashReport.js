@@ -9,10 +9,11 @@ import Portal from '../utils/Portal';
 import useModalScrollLock from '../utils/useModalScrollLock';
 import PaymentVoucherFormModal from '../components/PaymentVoucherFormModal';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
-import { getPaymentVouchers, getSettings, createCashReceipt, updateCashReceipt, checkSalesCashReceipt, getSalesCashiers, getCurrencyExchangesNet, getCurrentFxRate, deleteCashReport, getExpenseRequests } from '../services/api';
+import { getPaymentVouchers, getSettings, createCashReceipt, updateCashReceipt, checkSalesCashReceipt, getSalesCashiers, getCurrencyExchangesNet, getCurrentFxRate, deleteCashReport, getExpenseRequests, getMissingCashReports } from '../services/api';
 import CurrencyExchangePanel from '../components/CurrencyExchangePanel';
 import useDepositTarget from '../utils/useDepositTarget';
 import { PageHero, useDialog } from '../ux/ForecourtKit';
+import { fmtK as fmtKwacha } from '../ux/forecourt';
 
 const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:5300/api';
 
@@ -205,6 +206,24 @@ const CashReport = () => {
   const [crSaving, setCRSaving] = useState(false);
 
   const getToken = () => localStorage.getItem('token');
+
+  // Shops: days with sales still waiting for a cash report. A cashier with
+  // one cannot sell on a new day until it is saved (services/shopTill.js).
+  // Re-read whenever the saved reports change, so a save clears its row.
+  const [dueReports, setDueReports] = useState([]);
+  useEffect(() => {
+    let live = true;
+    getMissingCashReports()
+      .then(r => { if (live) setDueReports(r.data && r.data.shop ? (r.data.missing || []) : []); })
+      .catch(() => { if (live) setDueReports([]); });
+    return () => { live = false; };
+  }, [reports]);
+  const openDue = async (m) => {
+    await fetchSalesCashiers(m.date);
+    const cid = String(m.cashier_id);
+    setSelectedCashier(cid);
+    loadDate(m.date, cid);
+  };
 
   const fetchReports = async () => {
     try {
@@ -992,6 +1011,23 @@ const CashReport = () => {
       <div className="no-print">
         <PageHero icon={<FiSave />} title={t('cashReport')} subtitle={t('cashReportSubtitle')}
           actions={<button type="button" className="k-fc-btn-hero" onClick={openPrintPreview}><FiPrinter size={15} /> {t('print')}</button>} />
+        {dueReports.length > 0 && (
+          <section className="k-due" aria-labelledby="k-due-title">
+            <h2 id="k-due-title">Cash reports not saved yet ({dueReports.length})</h2>
+            <p>These cashiers sold on these days but no cash report was saved. They cannot sell on a new day until it is.</p>
+            <ul>
+              {dueReports.map(m => (
+                <li key={`${m.cashier_id}-${m.date}`}>
+                  <strong>{m.cashier_name}</strong>
+                  <span>{m.date}</span>
+                  <span>{m.count} sale{m.count === 1 ? '' : 's'}</span>
+                  <span className="k-due-money">{fmtKwacha(m.total)}</span>
+                  <button type="button" onClick={() => openDue(m)} aria-label={`Open the cash report for ${m.cashier_name} on ${m.date}`}>Open</button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <div className="k-pr-toolbar">
           <div className="k-pr-dates">
             <label><FiCalendar aria-hidden="true" /> Day

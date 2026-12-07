@@ -51,7 +51,7 @@ rem ---- 3. Frontend (shared with the normal app) ----
 node -e "require('http').get('http://localhost:3000',()=>process.exit(0)).on('error',()=>process.exit(1))"
 if errorlevel 1 (
   echo [3/3] Starting the frontend...
-  start "Kelete FRONTEND (port 3000) - close to stop" cmd /k "cd /d "%~dp0frontend" && set BROWSER=none&& npm start"
+  start "Kelete FRONTEND (port 3000) - close to stop" cmd /k "cd /d "%~dp0frontend" && set BROWSER=none&& set REACT_APP_API_URL=/api&& npm start"
 ) else (
   echo [3/3] Frontend already running
 )
@@ -60,7 +60,9 @@ echo.
 echo Waiting for the app (the first start can take ~1 minute)...
 node -e "const h=require('http');let n=0;(function t(){h.get('http://localhost:3000',r=>{h.get('http://localhost:5303/api/health',()=>process.exit(0)).on('error',()=>{if(++n>180)process.exit(1);setTimeout(t,1000)})}).on('error',()=>{if(++n>180)process.exit(1);setTimeout(t,1000)})})()"
 
-start "" http://localhost:3000
+rem shop.localhost reaches this computer like localhost, but the app treats it
+rem as a branch, not head office, so the till behaves as it does in a branch.
+start "" http://shop.localhost:3000
 echo.
 type "test-data\LOGINS.txt"
 echo.

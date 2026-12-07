@@ -4,20 +4,26 @@
 //   kelete.db, master.db, tenants/, uploads/, backups/, chat-files/,
 //   jwt-secret (its own sign-in key) and LOGINS.txt.
 //
-//   node ops/test-db/make-test-db.js           build it (refuses if it exists)
-//   node ops/test-db/make-test-db.js --reset   delete test-data/ and rebuild
+//   node ops/test-db/make-test-db.js                  a fuel station (refuses if test-data exists)
+//   node ops/test-db/make-test-db.js --reset          delete test-data/ and rebuild
+//   node ops/test-db/make-test-db.js --reset --shop   the same, but as a SHOP
 //
 // Then start the app on it with START-KELETE-TEST.bat (repo root).
 //
 // The data is created through the app's own routes (sign-up, categories,
-// items, opening stock, store → sales transfer), exactly as a person would,
-// so it obeys every rule the app applies. Nothing here can reach the live
-// VPS: sync is off and its address points at a closed local port.
+// items, opening stock, store → sales transfer, a sale), exactly as a person
+// would, so it obeys every rule the app applies. Nothing here can reach the
+// live VPS: sync is off and its address points at a closed local port.
 //
-// Contents: a fuel station (the default type) with a small forecourt and an
-// open shift per login, and a shop side with drinks, snacks and lubricants —
-// each with a barcode on the unit AND on the case/pack, for the
-// barcode-per-unit feature — plus one item with no barcode.
+// Contents, both kinds: drinks, snacks, lubricants (sold at fuel stations
+// only) and bread (shops only), each with a barcode on the unit AND on the
+// case/pack — plus one item with no barcode.
+//   Fuel station: a small forecourt and an open attendant shift per login
+//                 (the till refuses every sale without one).
+//   Shop:         no forecourt, no shifts. The test cashier has one sale from
+//                 YESTERDAY with no cash report, so the cash-report rule shows
+//                 at once: the cashier is blocked until it is saved, and Cash
+//                 Report lists it for the manager.
 
 const fs = require('fs');
 const path = require('path');
@@ -27,6 +33,7 @@ const crypto = require('crypto');
 const ROOT = path.resolve(__dirname, '..', '..');
 const BACKEND = path.join(ROOT, 'backend');
 const DIR = path.join(ROOT, 'test-data');
+const SHOP = process.argv.includes('--shop');
 
 const ADMIN = { email: 'admin@test.local', password: 'Test1234!' };
 const CASHIER = { email: 'cashier@test.local', password: 'Test1234!' };
@@ -92,11 +99,10 @@ fs.writeFileSync(process.env.MASTER_DB_PATH, '');
 require(path.join(BACKEND, 'node_modules', 'dotenv')).config = () => ({ parsed: {} });
 
 const { app } = require(path.join(BACKEND, 'server.js'));
+const db = require(path.join(BACKEND, 'config', 'database'));
+const { businessDate } = require(path.join(BACKEND, 'config', 'businessTime'));
 
-async function main() {
-  const server = http.createServer(app);
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const base = `http://127.0.0.1:${server.address().port}`;
+function makeClient(base) {
   let token = null;
   const call = async (method, url, body) => {
     const res = await fetch(base + url, {
@@ -109,16 +115,14 @@ async function main() {
     if (!res.ok) throw new Error(`${method} ${url} → ${res.status}: ${text.slice(0, 300)}`);
     return json;
   };
+  call.as = (t) => { token = t; };
+  return call;
+}
 
-  // Administrator (the first-account setup screen does exactly this).
-  const first = await call('POST', '/api/auth/register-first', { firstName: 'Test', lastName: 'Admin', email: ADMIN.email, password: ADMIN.password });
-  token = first.token;
-  await call('PUT', '/api/settings/business', { business_name: BUSINESS });
-  const cashier = await call('POST', '/api/users', { firstName: 'Test', lastName: 'Cashier', email: CASHIER.email, password: CASHIER.password, role: 'Cashier', permissions: ['POS'] });
-
-  // A small forecourt, and an open attendant shift for each login: the till
-  // refuses every sale without one (routes/orders.js NO_OPEN_SHIFT), and a
-  // shift needs a nozzle of its own. Same setup as test/helpers/fixtures.js.
+// Fuel station: a small forecourt and an open attendant shift for each login.
+// The till refuses every fuel-station sale without one (routes/orders.js
+// NO_OPEN_SHIFT), and a shift needs a nozzle of its own.
+async function forecourt(call, adminId, cashierId) {
   const petrol = await call('POST', '/api/fuel-grades', { code: 'ULP', name: 'Petrol', selling_price: 31.5, cost_price: 27 });
   const diesel = await call('POST', '/api/fuel-grades', { code: 'DSL', name: 'Diesel', selling_price: 29.8, cost_price: 25.5 });
   const t1 = await call('POST', '/api/tanks', { code: 'T1', name: 'Tank 1', fuel_grade_id: petrol.id, capacity_litres: 30000, current_volume: 12000 });
@@ -126,14 +130,52 @@ async function main() {
   const pump = await call('POST', '/api/pumps', { code: 'P1', name: 'Pump 1' });
   const n1 = await call('POST', '/api/pumps/nozzles', { pump_id: pump.id, tank_id: t1.id, code: 'P1-ULP', current_meter_reading: 100000 });
   const n2 = await call('POST', '/api/pumps/nozzles', { pump_id: pump.id, tank_id: t2.id, code: 'P1-DSL', current_meter_reading: 50000 });
-  const adminId = first.user.id;
-  const cashierId = cashier.id || (cashier.user && cashier.user.id);
   await call('POST', '/api/attendant-shifts/open', { attendant_user_id: adminId, nozzle_ids: [n1.id] });
   await call('POST', '/api/attendant-shifts/open', { attendant_user_id: cashierId, nozzle_ids: [n2.id] });
+}
+
+// Shop: one sale by the test cashier, moved to yesterday, with no cash report.
+async function yesterdaysUnreportedSale(call) {
+  const login = await call('POST', '/api/auth/login', { email: CASHIER.email, password: CASHIER.password });
+  call.as(login.token);
+  const inv = await call('GET', '/api/inventory');
+  const cola = inv.find((p) => p.name === 'COLA 500ML');
+  const order = await call('POST', '/api/orders', {
+    customer_name: 'Walk-in', subtotal: 20, tax_amount: 0, total_amount: 20, discount: 0,
+    amount_received: 20, cash_received: 20, momo_received: 0, bank_received: 0, change_amount: 0,
+    payment_method: 'Cash', currency: 'K', k_received: 20,
+    items: [{ product_id: cola.id, product_name: cola.name, unit_price: 10, quantity: 2, discount: 0, total_price: 20, unit: 'Bottle' }],
+  });
+  const orderId = order.id || (order.order && order.order.id);
+  const d = new Date(businessDate() + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 1);
+  const yesterday = d.toISOString().slice(0, 10);
+  // Every date the screens read, not only the business day: Cash Report finds
+  // a day's cashiers and Expected sales by the order's timestamps.
+  db.prepare(`UPDATE orders SET business_date = ?,
+      created_at = datetime(created_at, '-1 day'),
+      sales_at   = CASE WHEN sales_at IS NULL THEN NULL ELSE datetime(sales_at, '-1 day') END,
+      paid_at    = CASE WHEN paid_at  IS NULL THEN NULL ELSE datetime(paid_at,  '-1 day') END
+    WHERE id = ?`).run(yesterday, orderId);
+  // …and the stock it took out of sales stock (stock cards, bin cards).
+  db.prepare("UPDATE stock_movements SET created_at = datetime(created_at, '-1 day'), updated_at = datetime(updated_at, '-1 day') WHERE reference_id = ? AND quantity < 0 AND location = 'sales'").run(orderId);
+  return yesterday;
+}
+
+async function main() {
+  const server = http.createServer(app);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const call = makeClient(`http://127.0.0.1:${server.address().port}`);
+
+  // Administrator (the first-account setup screen does exactly this).
+  const first = await call('POST', '/api/auth/register-first', { firstName: 'Test', lastName: 'Admin', email: ADMIN.email, password: ADMIN.password });
+  call.as(first.token);
+  await call('PUT', '/api/settings/business', { business_name: BUSINESS, business_type: SHOP ? 'grocery' : 'fuel' });
+  const cashier = await call('POST', '/api/users', { firstName: 'Test', lastName: 'Cashier', email: CASHIER.email, password: CASHIER.password, role: 'Cashier', permissions: ['POS', 'CashReport:View', 'CashReport:Add'] });
+  const cashierId = cashier.id || (cashier.user && cashier.user.id);
+  if (!SHOP) await forecourt(call, first.user.id, cashierId);
 
   const catId = {};
   for (const c of CATEGORIES) catId[c.key] = (await call('POST', '/api/categories', { name: c.name, color: c.color, sold_at: c.sold_at })).id;
-
   let n = 1;
   for (const it of ITEMS) {
     const [base] = it.units;
@@ -146,28 +188,42 @@ async function main() {
   }
   // Opening stock lands in the store; the till sells from sales stock.
   await call('POST', '/api/products/bulk-siv-store-to-sales', { password: SIV_PASSWORD });
-
   const inv = await call('GET', '/api/inventory');
-  const sellable = (Array.isArray(inv) ? inv : []).filter((p) => parseFloat(p.sales_balance) > 0).length;
+  const sellable = inv.filter((p) => parseFloat(p.sales_balance) > 0).length;
+  const owed = SHOP ? await yesterdaysUnreportedSale(call) : null;
   server.close();
 
   const lines = [
-    `KELETE TEST DATABASE — built ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`,
+    `KELETE TEST DATABASE (${SHOP ? 'SHOP' : 'FUEL STATION'}) — built ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`,
     `Folder: ${DIR}`,
+    '',
+    'Open the app at:',
+    '  http://shop.localhost:3000   as a branch till (use this to test the till)',
+    '  http://localhost:3000        as head office (HQ screens; the till filters nothing there)',
     '',
     'Logins',
     `  Administrator  ${ADMIN.email}  /  ${ADMIN.password}`,
     `  Cashier        ${CASHIER.email}  /  ${CASHIER.password}`,
-    '  Both have an attendant shift open (Pump 1), so the till accepts sales.',
-    '  If you close one, open a new shift on Attendant Shifts before selling again.',
+    ...(SHOP ? [
+      '  Shop: no attendant shifts needed.',
+      `  The cashier sold 2 x COLA on ${owed} and no cash report was saved, so the`,
+      '  cashier cannot sell until it is: Cash Report shows it under "Cash reports not',
+      '  saved yet" — press Open, then Save. The administrator is not blocked.',
+      '  At this shop the till hides ENGINE OIL (Lubricants = fuel stations only).',
+    ] : [
+      '  Both have an attendant shift open (Pump 1), so the till accepts sales.',
+      '  If you close one, open a new shift on Attendant Shifts before selling again.',
+      '  At this fuel station the till hides BREAD LOAF (Bakery = shops only).',
+    ]),
     '',
-    'Items and barcodes (type a barcode into the till and press Enter, or scan it)',
+    'Items and barcodes (type a barcode into the till search box and press Enter, or scan it)',
     ...ITEMS.flatMap((it) => [
-      `  ${it.name}  (stock ${it.stock} ${it.units[0][0]})`,
+      `  ${it.name}  (stock ${it.stock} ${it.units[0][0]}; ${CATEGORIES.find((c) => c.key === it.cat).name})`,
       ...it.units.map(([u, conv, price, bc]) => `      ${bc || '(no barcode)'.padEnd(13)}  1 ${u}${conv > 1 ? ` = ${conv} ${it.units[0][0]}` : ''}  K${price.toFixed(2)}`),
     ]),
     '',
-    `Items with stock at the till: ${sellable} of ${ITEMS.length}`,
+    `Items with stock: ${sellable} of ${ITEMS.length}`,
+    'Rebuild: node ops/test-db/make-test-db.js --reset [--shop]   (close the TEST BACKEND window first)',
   ];
   fs.writeFileSync(path.join(DIR, 'LOGINS.txt'), lines.join('\r\n') + '\r\n');
   console.log('\n' + lines.join('\n') + '\n\n✓ Test database ready. Start it with START-KELETE-TEST.bat\n');

@@ -8,6 +8,7 @@ const { conversionToBase, baseQtyExpr } = require('../config/unitsHelper');
 const vsdc = require('../services/vsdcClient');
 const { retryOrder: zraRetryOrder } = require('../services/zraRetryQueue');
 const { buildVatLines } = require('../services/vatReport');
+const shopTill = require('../services/shopTill');
 
 // Get distinct users that have orders (for filter dropdown).
 // v1.9.1 — JOIN by sync_id (with fallback to local id for legacy rows whose
@@ -541,7 +542,20 @@ router.post('/', auth, async (req, res) => {
     // attendant_shift so Fuel Cash Report can reconcile it. Admin
     // webhook sync and the fuel credit-sale route stamp the shift
     // themselves and bypass this via x-skip-shift-gate.
-    if (req.headers['x-skip-shift-gate'] !== '1') {
+    //
+    // Shops (business_type 'grocery') have no pumps, so they could never open
+    // a shift and every sale failed. They use the cash report instead:
+    // services/shopTill.js (decision 2026-12-07).
+    if (req.headers['x-skip-shift-gate'] !== '1' && shopTill.isShop(db)) {
+      const due = shopTill.cashReportDue(db, req.user.id, req.user.tenantId);
+      if (due) {
+        return res.status(400).json({
+          error: `Save your cash report for ${due.date} first (${due.count} sale${due.count === 1 ? '' : 's'}, ${shopTill.formatK(due.total)}). Open Cash Report, pick ${due.date}, count the drawer and save it. Then sell again.`,
+          code: 'CASH_REPORT_DUE',
+          date: due.date,
+        });
+      }
+    } else if (req.headers['x-skip-shift-gate'] !== '1') {
       const openShift = db.prepare(
         "SELECT id FROM attendant_shifts WHERE attendant_user_id = ? AND status = 'Open' ORDER BY id DESC LIMIT 1"
       ).get(req.user.id);

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getInventory, createOrder, getSettings, openCashDrawer, printReceipt, getQuickItems, addQuickItem, removeQuickItem, getCustomers, createCustomer, createDiscountRequest, getDiscountRequest, cancelDiscountRequest, getCurrentFxRate, triggerSyncNow, getEmptyVoucher, listEmptyVouchers, lookupZraCustomer } from '../services/api';
-import { isFuelSystemItem } from '../ux/itemRules';
+import { getInventory, createOrder, getSettings, openCashDrawer, printReceipt, getQuickItems, addQuickItem, removeQuickItem, getCustomers, createCustomer, createDiscountRequest, getDiscountRequest, cancelDiscountRequest, getCurrentFxRate, triggerSyncNow, getEmptyVoucher, listEmptyVouchers, lookupZraCustomer, isHqHost } from '../services/api';
+import { isFuelSystemItem, sellsHere } from '../ux/itemRules';
+import { branchKind } from '../ux/branchType';
 import { matchScan, barcodeText, unitForSearch } from '../ux/scanMatch';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
@@ -61,7 +62,7 @@ const isNonDefaultUnit = (it) =>
 
 const POS = () => {
   const { user } = useAuth();
-  const { symbol: curSym, money, isLiquorStyle, methodShown } = useCurrency();
+  const { symbol: curSym, money, isLiquorStyle, methodShown, businessType } = useCurrency();
   const [dialog, ui] = useDialog();   // in-app boxes instead of browser pop-ups
   const isMobile = useIsMobile();
   // Whether the cart bottom-sheet is expanded on mobile. Desktop ignores this.
@@ -70,7 +71,13 @@ const POS = () => {
   // Use this anywhere we need just the number (e.g. inside template literals
   // for printed HTML where money() can't be called cleanly).
   const fmt = (n) => parseFloat(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const [products, setProducts] = useState([]);
+  // Everything the branch stocks, as loaded; `products` is what THIS till
+  // sells: a shop hides "Fuel stations only" categories and a fuel station
+  // hides "Shops only" ones (ux/itemRules.js sellsHere). The list, the
+  // category chips and the barcode scanner all read `products`.
+  const [allProducts, setProducts] = useState([]);
+  const tillKind = branchKind({ hq: isHqHost(), businessType });
+  const products = React.useMemo(() => allProducts.filter(p => sellsHere(p, tillKind)), [allProducts, tillKind]);
   const [categories, setCategories] = useState([]);
   const [cart, setCart] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -2947,7 +2954,7 @@ const POS = () => {
           )}
 
           <div className={`category-filters${isTerminal58() ? ' one-line' : ''}`}>
-            {['All', ...categories].map(cat => (
+            {['All', ...categories.filter(c => products.some(p => p.category_name === c))].map(cat => (
               <button key={cat} className={`category-btn ${selectedCategory === cat ? 'active' : ''}`}
                 onClick={() => setSelectedCategory(cat)}>{cat}</button>
             ))}
@@ -2958,7 +2965,11 @@ const POS = () => {
               const salesBalance = parseFloat(product.sales_balance || 0);
               const isQuick = quickSyncIds.has(product.sync_id);
               const units = unitsForProduct(product);
-              const displayUnit = pickDisplayUnit(product);
+              // The search box holds one of this item's unit barcodes (typed,
+              // or a scanner typing into it): the tile shows and adds THAT
+              // unit — the bottle barcode shows K10 / Bottle, not the case.
+              const scannedUnit = unitForSearch(product, search);
+              const displayUnit = (scannedUnit && units.find(u => u.name === scannedUnit)) || pickDisplayUnit(product);
               const stockBlocked = blockOversell && salesBalance <= 0;
               // v1.6.7: low-stock highlight. Threshold = the product's own
               // min_stock if set (> 0), else 10. Items already ran the
