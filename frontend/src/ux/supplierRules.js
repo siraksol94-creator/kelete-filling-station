@@ -27,6 +27,7 @@ export function supplierFilter(list, f) {
     case 'fuel': return l.filter((s) => isActive(s) && suppliesOf(s) !== 'shop');
     case 'shop': return l.filter((s) => isActive(s) && suppliesOf(s) !== 'fuel');
     case 'owe': return l.filter((s) => Number(s.outstanding) > 0.005);
+    case 'overdue': return l.filter((s) => Number(s.overdue) > 0.005);
     case 'inactive': return l.filter((s) => !isActive(s));
     default: return l.filter(isActive);
   }
@@ -39,4 +40,60 @@ export function balanceWords(n, sym = 'K') {
   if (v > 0) return { tone: 'owe', label: 'We owe', amount: k };
   if (v < 0) return { tone: 'credit', label: 'In credit', amount: k };
   return { tone: 'settled', label: 'Settled', amount: k };
+}
+
+// ── List wording (cleanup 2026-12-07) ─────────────────────────────────────
+// How many suppliers supply only fuel, only shop goods, or both. The Fuel and
+// Shop filters each include the "both" ones, so their counts can add up to
+// more than the total; this split is shown so the numbers read right.
+export function supplierKinds(list) {
+  const out = { fuel: 0, shop: 0, both: 0 };
+  for (const s of list || []) out[suppliesOf(s)] += 1;
+  return out;
+}
+
+// The small line under a supplier's name: contact, phone, address — or
+// nothing at all (it used to show a lone "—").
+export function contactLine(s) {
+  return [s && s.contact_person, s && s.phone, s && s.address].map((v) => String(v || '').trim()).filter(Boolean).join(' · ');
+}
+
+// The "TPIN · terms" cell: "TPIN 1000000001 · 30 days", "7 days", or "—".
+export function tpinTerms(s) {
+  const tpin = String((s && s.tpin) || '').trim();
+  const terms = String((s && s.payment_terms) || '').trim();
+  return [tpin && `TPIN ${tpin}`, terms].filter(Boolean).join(' · ') || '—';
+}
+
+// ── When money is due (2026-12-07) ────────────────────────────────────────
+// GET /api/suppliers gives each supplier overdue / due_soon / later /
+// no_terms (backend services/supplierDue.js). Totals for the cards:
+export function dueTotals(list) {
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const t = { overdue: 0, overdueCount: 0, dueSoon: 0, dueSoonCount: 0 };
+  for (const s of list || []) {
+    const o = Number(s && s.overdue) || 0;
+    const d = Number(s && s.due_soon) || 0;
+    if (o > 0.005) { t.overdue += o; t.overdueCount += 1; }
+    if (d > 0.005) { t.dueSoon += d; t.dueSoonCount += 1; }
+  }
+  t.overdue = r2(t.overdue); t.dueSoon = r2(t.dueSoon);
+  return t;
+}
+
+// The line under a supplier's balance: what is late, what is next, or why
+// it can't say. Returns { text, tone } (tone: 'late' | 'soon' | 'ok' |
+// 'none'), or null when we owe them nothing. `money` formats an amount.
+export function dueLine(s, money, fmtDate) {
+  if (!s || !(Number(s.outstanding) > 0.005)) return null;
+  const o = Number(s.overdue) || 0;
+  const d = Number(s.due_soon) || 0;
+  if (o > 0.005) {
+    const days = Number(s.oldest_overdue_days) || 0;
+    return { text: `${money(o)} overdue${days ? ` · ${days} day${days === 1 ? '' : 's'} late` : ''}`, tone: 'late' };
+  }
+  if (d > 0.005) return { text: `${money(d)} due by ${fmtDate(s.next_due_date)}`, tone: 'soon' };
+  if ((Number(s.no_terms) || 0) > 0.005) return { text: 'No payment terms set', tone: 'none' };
+  if (s.next_due_date) return { text: `Next due ${fmtDate(s.next_due_date)}`, tone: 'ok' };
+  return null;
 }

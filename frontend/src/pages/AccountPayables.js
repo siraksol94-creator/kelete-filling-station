@@ -1,5 +1,6 @@
 import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { getAccountPayables, getAccountPayableStats, getSupplierBreakdown, updateApPayment, deleteApPayment, getSettings, getApPayments } from '../services/api';
 import ExportButtons from '../components/ExportButtons';
 import ApPaymentFormModal from '../components/ApPaymentFormModal';
@@ -77,7 +78,22 @@ const AccountPayables = () => {
   // Opening the Record Payment modal — the modal component owns its own
   // form state. We just pass the supplier context in.
   const openPayModal = (supplier) => setPayModal(supplier);
+  // Suppliers → Pay opens this page as ?pay=<supplier id>&back=suppliers:
+  // open that supplier's payment box once the list has loaded, and go back
+  // to Suppliers after the payment is saved.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const backTo = useRef(null);
+  useEffect(() => {
+    const want = searchParams.get('pay');
+    if (!want || !payables.length) return;
+    const row = payables.find(p => String(p.id) === String(want));
+    if (row) { setPayModal(row); backTo.current = searchParams.get('back') === 'suppliers' ? '/suppliers-customers/suppliers' : null; }
+    const next = new URLSearchParams(searchParams); next.delete('pay'); next.delete('back');
+    setSearchParams(next, { replace: true });
+  }, [payables]); // eslint-disable-line
   const handlePaymentSaved = () => {
+    if (backTo.current) { const to = backTo.current; backTo.current = null; navigate(to); return; }
     fetchData();
     showToast('Payment recorded successfully.');
   };
@@ -889,7 +905,7 @@ const AccountPayables = () => {
       <ApPaymentFormModal
         open={!!payModal}
         supplier={payModal}
-        onClose={() => setPayModal(null)}
+        onClose={() => { setPayModal(null); backTo.current = null; }}
         onSaved={handlePaymentSaved}
       />
       {/* ── AP List Print Overlay ───────────────────────────────────── */}

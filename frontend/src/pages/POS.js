@@ -2890,7 +2890,16 @@ const POS = () => {
                 // Any other text: Enter does nothing, as before.
                 if (e.key !== 'Enter') return;
                 const hit = matchScan(products, search);
-                if (!hit) return;
+                if (!hit) {
+                  // Nothing to add. Say so when no item on screen matches either,
+                  // so a scan that went nowhere is never silent; a name search
+                  // that still shows items keeps Enter doing nothing, as before.
+                  if (!search.trim() || filteredProducts.length > 0) return;
+                  e.preventDefault();
+                  const elsewhere = matchScan(allProducts, search);
+                  showBarcodeMsg(elsewhere ? `${elsewhere.product.name} is not sold at this branch` : 'No item found', 'error');
+                  return;
+                }
                 e.preventDefault();
                 addToCart(hit.product, hit.qty, hit.unit);
                 const label = hit.weight !== null

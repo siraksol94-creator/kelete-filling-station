@@ -149,8 +149,14 @@ async function suppliers(call, tanks) {
   await mk({ name: 'Zed Snacks Wholesale', supplies: 'shop', payment_terms: '7 days' });
   await mk({ name: 'General Supplies Co', supplies: 'both' });
   if (tanks) {
-    await call('POST', '/api/fuel-deliveries', { supplier_id: cfl.id, tank_id: tanks.t1.id, delivery_date: today, litres_delivered: 8000, cost_per_litre: 27, invoice_number: 'CFL-1001' });
-    await call('POST', '/api/fuel-deliveries', { supplier_id: lpl.id, tank_id: tanks.t2.id, delivery_date: today, litres_delivered: 5000, cost_per_litre: 25.5, invoice_number: 'LPL-2001' });
+    // Spread over time so Suppliers shows every case of "when is it due":
+    //   Copperbelt (30 days): K108,000 45 days ago, part paid → OVERDUE;
+    //                         K108,000 today → due in 30 days.
+    //   Lusaka (14 days):     K127,500 10 days ago → due in 4 days.
+    const ago = (n) => { const d = new Date(today + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
+    await call('POST', '/api/fuel-deliveries', { supplier_id: cfl.id, tank_id: tanks.t1.id, delivery_date: ago(45), litres_delivered: 4000, cost_per_litre: 27, invoice_number: 'CFL-0990' });
+    await call('POST', '/api/fuel-deliveries', { supplier_id: cfl.id, tank_id: tanks.t1.id, delivery_date: today, litres_delivered: 4000, cost_per_litre: 27, invoice_number: 'CFL-1001' });
+    await call('POST', '/api/fuel-deliveries', { supplier_id: lpl.id, tank_id: tanks.t2.id, delivery_date: ago(10), litres_delivered: 5000, cost_per_litre: 25.5, invoice_number: 'LPL-2001' });
     await call('POST', '/api/ap-payments', { supplier_id: cfl.id, supplier_name: 'Copperbelt Fuels Ltd', bank_amount: 100000, date: today });
   }
 }

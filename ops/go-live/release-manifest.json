@@ -543,6 +543,20 @@
    "migrations": [
     20
    ]
+  },
+  {
+   "n": 73,
+   "subject": "Suppliers list reads right; till says when a scan finds nothing",
+   "covers": "Suppliers, POS",
+   "what": "Suppliers: totals card splits fuel only / shop only / both (the Fuel and Shop filters each include both, and now say so); the TPIN cell reads \"TPIN 1000000001 · 30 days\" or just the terms; no lone dash under names without contact details (ux/supplierRules.js supplierKinds, contactLine, tpinTerms). POS: Enter in the search box on a code that matches nothing says \"No item found\", or \"<item> is not sold at this branch\" when the item is hidden here; a name search that still shows items is unchanged. No migration.",
+   "migrations": []
+  },
+  {
+   "n": 74,
+   "subject": "Suppliers: what is overdue and due soon, and a Pay button",
+   "covers": "Suppliers, Account Payables",
+   "what": "GET /api/suppliers adds overdue / due_soon / later / no_terms, oldest_overdue_days and next_due_date per supplier (services/supplierDue.js): each GRN or fuel delivery is due on its date plus the supplier's payment terms (\"30 days\", \"2 weeks\", \"Cash on delivery\"…); payments, 1Card offsets and credit notes settle the oldest first; computed from the statement lines so it always adds up to the balance. Suppliers screen: an Overdue card (and what falls due in the next 7 days), an Overdue filter, a due line under each balance, Overdue / Due in 7 days in the exports, and a Pay button for suppliers we owe that opens Account Payables with that supplier's payment box (?pay=) and returns to Suppliers after saving. Pay shows only with AccountPayables:Add; no new API call from Suppliers, so no permission change. No migration.",
+   "migrations": []
   }
  ],
  "migrations": [

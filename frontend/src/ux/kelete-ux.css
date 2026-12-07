@@ -1693,3 +1693,14 @@
 .k-due .k-due-money { font-family: var(--k-font-mono, monospace); font-variant-numeric: tabular-nums; }
 .k-due button { margin-left: auto; min-height: 32px; padding: 4px 12px; border-radius: var(--k-radius-sm); border: 1px solid var(--k-brand-dark); background: var(--k-surface); color: var(--k-brand-deep); font-weight: 700; cursor: pointer; }
 .k-due button:focus-visible { outline: 2px solid var(--k-accent); outline-offset: 2px; }
+
+/* Suppliers: when money is due, and Pay (2026-12-07). */
+.k-sup-kpi.is-late { border-color: #fecaca; background: #fef2f2; }
+.k-sup-kpi.is-late strong { color: #b91c1c; }
+.k-due-line { font-size: 12px; font-weight: 600; margin-top: 2px; }
+.k-due-line.is-late { color: #b91c1c; }
+.k-due-line.is-soon { color: #b45309; }
+.k-due-line.is-ok { color: #475569; }
+.k-due-line.is-none { color: #64748b; font-style: italic; }
+.k-sup-actions button.pay { background: #15803d; border-color: #15803d; color: #fff; font-weight: 700; }
+.k-sup-actions button.pay:hover { background: #166534; }
