@@ -116,7 +116,7 @@ const ItemDetails = () => {
   const [tab, setTab] = useState('items');
   const { t } = useLanguage();
   const { hasPermission, user: authUser } = useAuth();
-  const { symbol: curSym } = useCurrency();
+  const { symbol: curSym, zraShown } = useCurrency();
   // v1.6.1: HQ uses the same Item Details page that branches use. HQ
   // sees the New/Import/Sample buttons; branches don't (only HQ creates).
   // Inside the modal the form is split into two tabs — Item Details
@@ -1365,6 +1365,9 @@ const ItemDetails = () => {
                 </div>
               </div>
 
+              {/* Hidden while ZRA is kept off (ux/zraVisibility.js). The values stay
+                  on the item and are saved unchanged. */}
+              {zraShown && (<>
               {/* ZRA Smart Invoice fields — only used when VSDC is configured;
                   safe to leave blank otherwise. */}
               <div style={{ marginTop: 16, padding: 12, borderRadius: 8, background: '#f8fafc', border: '1px dashed #cbd5e1' }}>
@@ -1449,6 +1452,7 @@ const ItemDetails = () => {
                   </div>
                 </div>
               </div>
+              </>)}
               </>)}{/* end tab===details block A — code/name/unit/category */}
               {tab === 'pricing' && (<>
               <div className="form-row">

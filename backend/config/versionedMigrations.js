@@ -339,4 +339,18 @@ module.exports = [
       }
     },
   },
+  {
+    version: 19,
+    name: 'show_zra',
+    // ZRA Smart Invoice is kept off for now (decision 2026-12-07): its menu
+    // entries and screens' ZRA boxes are hidden unless this switch is on
+    // (System Settings) — or the branch already has ZRA switched on
+    // (zra_enabled), so working invoicing never disappears. Default 0 =
+    // hidden. Additive.
+    up(db) {
+      const cols = db.prepare('PRAGMA table_info(business_settings)').all().map(c => c.name);
+      if (!cols.length) return;
+      if (!cols.includes('show_zra')) db.exec('ALTER TABLE business_settings ADD COLUMN show_zra INTEGER NOT NULL DEFAULT 0');
+    },
+  },
 ];

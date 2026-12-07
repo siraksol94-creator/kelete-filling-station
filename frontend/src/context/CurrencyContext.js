@@ -7,6 +7,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { getSettings } from '../services/api';
 import { useAuth } from './AuthContext';
+import { zraShown as zraShownFor } from '../ux/zraVisibility';
 
 const DEFAULTS = [{ code: 'ZMW', symbol: 'K', is_primary: true }];
 
@@ -54,6 +55,7 @@ const CurrencyContext = createContext({
   // whose settings have not loaded yet shows the Fuel Station sidebar (the
   // shipped behaviour), not a flash of empty-looking grocery nav.
   businessType: 'fuel',
+  zraShown: false,          // ux/zraVisibility.js
   refresh: () => {},
 });
 
@@ -75,6 +77,8 @@ export const CurrencyProvider = ({ children }) => {
   const [autoDeposit, setAutoDeposit] = useState(false);
   const [legacyProcurementEnabled, setLegacyProcurementEnabled] = useState(false);
   const [businessType, setBusinessType] = useState('fuel');
+  // ZRA Smart Invoice menus and boxes (ux/zraVisibility.js). Hidden by default.
+  const [zraShown, setZraShown] = useState(false);
 
   const refresh = useCallback(async () => {
     // Skip the API call when the user isn't logged in — otherwise the 401 response
@@ -96,6 +100,7 @@ export const CurrencyProvider = ({ children }) => {
       setAutoDeposit(!!parseInt(biz.auto_deposit_enabled || 0, 10));
       const bt = String(biz.business_type || 'fuel').toLowerCase();
       setBusinessType(bt === 'grocery' ? 'grocery' : 'fuel');
+      setZraShown(zraShownFor(biz));
     } catch { /* keep defaults */ }
   }, []);
 
@@ -125,6 +130,7 @@ export const CurrencyProvider = ({ children }) => {
       methodShown: (m) => { const k = methodKeyOf(m); return !k || shownMethods.includes(k); },
       legacyProcurementEnabled,
       businessType,
+      zraShown,
       refresh,
     }}>
       {children}

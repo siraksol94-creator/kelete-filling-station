@@ -511,6 +511,29 @@
    "migrations": [
     18
    ]
+  },
+  {
+   "n": 69,
+   "subject": "Barcodes per unit; separate test database; test isolation fixes",
+   "covers": "Items, POS, tests",
+   "what": "Each unit of an item (bottle, case) can carry its own barcode inside units_json (no migration). Item Details and HQ Products: a Barcode box per unit; save refuses a barcode on two units or another item (utils/unitBarcodes.js). POS: a scan or Enter in the search box checks weighed-item barcodes, then unit barcodes, then the item code (ux/scanMatch.js); the case barcode sells 1 case. ops/test-db/make-test-db.js + START-KELETE-TEST.bat: throw-away test database. Test harness: backend/.env and the local master.db no longer leak into tests. No migration.",
+   "migrations": []
+  },
+  {
+   "n": 70,
+   "subject": "Shops can sell; till shows only what the branch sells; dev fixes",
+   "covers": "Shop POS, Cash Report",
+   "what": "Shops (business_type grocery) sell without an attendant shift; a cashier cannot sell on a new day until the cash report for their last sales day is saved (CASH_REPORT_DUE; services/shopTill.js); GET /api/cash-reports/missing and a box on Cash Report. The till hides items whose category is not sold at this kind of branch (ux/itemRules.js sellsHere). CurrencyContext re-reads settings on every login (a shop showed fuel menus until a reload). Launchers set REACT_APP_API_URL=/api. No migration.",
+   "migrations": []
+  },
+  {
+   "n": 71,
+   "subject": "ZRA Smart Invoice hidden unless switched on (migration 19)",
+   "covers": "ZRA, menus, settings",
+   "what": "Migration 19 (additive): business_settings.show_zra (default 0). Administrators switch it in System Settings. While off, and ZRA is not already switched on for the branch (zra_enabled), the ZRA Smart Invoice menu, the HQ ZRA Purchase/Import queues, the ZRA box on Item Details and the TPIN check on Customers are hidden (ux/zraVisibility.js). The till already followed zra_enabled.",
+   "migrations": [
+    19
+   ]
   }
  ],
  "migrations": [
@@ -585,6 +608,10 @@
   {
    "version": 18,
    "name": "supplier_details"
+  },
+  {
+   "version": 19,
+   "name": "show_zra"
   }
  ],
  "tag_patterns_that_trigger_old_workflows": [

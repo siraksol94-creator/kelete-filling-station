@@ -87,6 +87,9 @@ const SystemSettings = () => {
     // Business Type gates whole sidebar groups. 'fuel' = filling station
     // (forecourt + shop). 'grocery' = shop only (no fuel). See ux/branchType.js.
     businessType: 'fuel',
+    // ZRA Smart Invoice menus and boxes (migration 19, ux/zraVisibility.js).
+    showZra: false,
+    zraOn: false, // read-only: ZRA already switched on here, so it always shows
   });
   const [saving, setSaving] = useState(false);
   // 2026-09-11 — redesign. savedForm is the depot's settings as last loaded
@@ -210,6 +213,8 @@ const SystemSettings = () => {
         // 2026-09-18 — most this depot may pay out in expenses in one day.
         dailyExpenseLimit: b.daily_expense_limit == null ? 5000 : (parseFloat(b.daily_expense_limit) || 0),
         businessType: String(b.business_type || 'fuel').toLowerCase() === 'grocery' ? 'grocery' : 'fuel',
+        showZra: !!parseInt(b.show_zra || 0, 10),
+        zraOn: !!parseInt(b.zra_enabled || 0, 10),
       };
       setForm(loaded);
       setSavedForm(loaded);
@@ -283,6 +288,7 @@ const SystemSettings = () => {
           ...(onHqHost ? {} : { deposit_to_slug: form.depositTo || '' }),
           ...(onHqHost ? {} : { daily_expense_limit: form.dailyExpenseLimit === '' ? 0 : form.dailyExpenseLimit }),
           business_type: form.businessType,
+          show_zra: form.showZra ? 1 : 0,
         } : {}),
       });
       refreshCurrency();
@@ -364,7 +370,7 @@ const SystemSettings = () => {
   // Currency Mode, Payment Methods and the Currencies editor were one-option
   // choices for Kelete (handleSave forces Kwacha), so they are one fixed line.
   const DEPOT_KEYS = ['workflowMode', 'blockOversell', 'shownMethods', 'autoDeposit', 'depositTo', 'dailyExpenseLimit', 'defaultCrateDeposit',
-    'legacyProcurementEnabled', 'receiptPrinterType', 'receiptPrinterName', 'receiptPrinterIp', 'receiptPrinterPort', 'businessType'];
+    'legacyProcurementEnabled', 'receiptPrinterType', 'receiptPrinterName', 'receiptPrinterIp', 'receiptPrinterPort', 'businessType', 'showZra'];
   const changed = savedForm ? DEPOT_KEYS.filter(k => String(form[k] ?? '') !== String(savedForm[k] ?? '')) : [];
   const set = (k) => (v) => setForm(f => ({ ...f, [k]: v }));
   const shown = String(form.shownMethods || 'cash,momo,bank').split(',');
@@ -433,6 +439,13 @@ const SystemSettings = () => {
                       </label>
                     ))}
                   </div>
+                </Row>
+              )}
+              {isAdmin && (
+                <Row admin title="Show ZRA Smart Invoice" help={form.zraOn
+                  ? 'ZRA is switched on for this branch, so its menus and boxes always show.'
+                  : 'Off: the ZRA Smart Invoice menu, the HQ ZRA queues, the ZRA box on Item Details and the TPIN check on Customers are hidden. Turn on to set ZRA up (Settings → ZRA Smart Invoice). Save, then the menu updates.'}>
+                  <Switch on={form.showZra || form.zraOn} disabled={form.zraOn} onChange={set('showZra')} label="Show ZRA Smart Invoice" />
                 </Row>
               )}
               <Row stack title="How the till works" help="Who writes the sale, who takes the money, and who hands over the goods.">

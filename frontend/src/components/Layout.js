@@ -42,7 +42,7 @@ const Layout = () => {
       'Suppliers', 'Customers', 'Sales', 'Reports');
   const { language, changeLanguage, t } = useLanguage();
   // 3-station gate — only kassumbalesa1 sees the Cashier sidebar entry.
-  const { workflowMode, legacyProcurementEnabled, currencyMode, businessType } = useCurrency();
+  const { workflowMode, legacyProcurementEnabled, currencyMode, businessType, zraShown } = useCurrency();
   // Business Type gates whole sidebar groups so one Kelete install can serve
   // a filling station AND a grocery depot. 'fuel' → Fuel Station group on,
   // Sales + Store hidden. 'grocery' → the opposite. Accounting, Suppliers &
@@ -952,12 +952,12 @@ const Layout = () => {
                       <FiClipboard className="nav-icon" /> <span>HQ Purchases</span>
                     </div>
                   )}
-                  {hq && user?.role === 'Administrator' && (
+                  {hq && zraShown && user?.role === 'Administrator' && (
                     <div className={`nav-item ${isActive('/hq/zra-purchases') ? 'active' : ''}`} onClick={() => navigate('/hq/zra-purchases')}>
                       <FiDownloadCloud className="nav-icon" /> <span>HQ ZRA Purchase Queue</span>
                     </div>
                   )}
-                  {hq && user?.role === 'Administrator' && (
+                  {hq && zraShown && user?.role === 'Administrator' && (
                     <div className={`nav-item ${isActive('/hq/zra-imports') ? 'active' : ''}`} onClick={() => navigate('/hq/zra-imports')}>
                       <FiDownloadCloud className="nav-icon" /> <span>HQ ZRA Import Queue</span>
                     </div>
@@ -1338,7 +1338,7 @@ const Layout = () => {
                       <FiUsers className="nav-icon" /> <span>{t('users')}</span>
                     </div>
                   )}
-                  {user?.role === 'Administrator' && (
+                  {zraShown && user?.role === 'Administrator' && (
                     <div className={`nav-item ${isActive('/settings/zra') ? 'active' : ''}`} onClick={() => navigate('/settings/zra')}>
                       <FiFileText className="nav-icon" /> <span>ZRA Smart Invoice</span>
                     </div>
