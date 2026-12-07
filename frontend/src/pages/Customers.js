@@ -8,6 +8,7 @@ import {
 import { useLanguage } from '../context/LanguageContext';
 import fmtInvoiceNo from '../utils/fmtInvoiceNo';
 import { useAuth } from '../context/AuthContext';
+import { zraAdmin } from '../ux/zraVisibility';
 import { useCurrency } from '../context/CurrencyContext';
 import { FiSearch, FiEdit2, FiTrash2, FiX, FiTrendingUp, FiPlus, FiFileText } from 'react-icons/fi';
 import Portal from '../utils/Portal';
@@ -28,7 +29,7 @@ const emptyForm = {
 
 const Customers = () => {
   const { t } = useLanguage();
-  const { hasPermission } = useAuth();
+  const { hasPermission, user: authUser } = useAuth();
   const { symbol: curSym, methodShown, zraShown } = useCurrency();
   const [stats, setStats] = useState({ totalCustomers: 0, retail: 0, wholesale: 0, totalRevenue: 0 });
   const [customers, setCustomers] = useState([]);
@@ -461,7 +462,7 @@ const Customers = () => {
                     style={{ flex: 1 }}
                   />
                   {/* Verifying a TPIN asks ZRA — hidden while ZRA is kept off. */}
-                  {zraShown && (
+                  {zraShown && zraAdmin(authUser) && (
                   <button
                     type="button"
                     onClick={verifyTpinNow}

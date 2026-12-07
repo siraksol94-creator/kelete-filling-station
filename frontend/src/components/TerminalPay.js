@@ -327,7 +327,7 @@ function BuyerSheet({ payModal, setPayModal, zraEnabled, selectedCustomer, tpinL
             <span style={lbl}>Buyer</span>
             <span style={{ fontWeight: 700 }}>{selectedCustomer.name}</span>
             <span style={{ fontSize: 12, color: selectedCustomer.tpin ? '#64748b' : '#b45309' }}>
-              {selectedCustomer.tpin ? `TPIN ${selectedCustomer.tpin}` : "No TPIN on file — the receipt will use ZRA's walk-in default"}
+              {selectedCustomer.tpin ? `TPIN ${selectedCustomer.tpin}` : "No TPIN on file — the receipt will use the walk-in default"}
             </span>
           </div>
         ) : (
@@ -342,20 +342,20 @@ function BuyerSheet({ payModal, setPayModal, zraEnabled, selectedCustomer, tpinL
                   {tpinLookup?.status === 'loading' ? '…' : 'Verify'}
                 </button>
               </div>
-              {tpinLookup?.status === 'loading' && <span style={{ fontSize: 11.5, color: '#64748b' }}>Checking with ZRA…</span>}
+              {tpinLookup?.status === 'loading' && <span style={{ fontSize: 11.5, color: '#64748b' }}>Checking TPIN…</span>}
               {tpinLookup?.status === 'verified' && (
                 <span style={{ fontSize: 11.5, color: '#166534', fontWeight: 700 }}>
-                  ✓ {tpinLookup.source === 'local' ? 'Local match' : 'ZRA verified'}: {tpinLookup.name || '(no name on file)'}
+                  ✓ {tpinLookup.source === 'local' ? 'Local match' : 'TPIN verified'}: {tpinLookup.name || '(no name on file)'}
                 </span>
               )}
               {tpinLookup?.status === 'notfound' && (
                 <span style={{ fontSize: 11.5, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span style={{ color: '#b91c1c', fontWeight: 700 }}>✗ TPIN not registered with ZRA</span>{register}
+                  <span style={{ color: '#b91c1c', fontWeight: 700 }}>✗ TPIN not registered</span>{register}
                 </span>
               )}
               {tpinLookup?.status === 'unavailable' && (
                 <span style={{ fontSize: 11.5, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span style={{ color: '#b45309', fontWeight: 700 }}>⚠ Could not check with ZRA — the TPIN will still be sent</span>{register}
+                  <span style={{ color: '#b45309', fontWeight: 700 }}>⚠ Could not check the TPIN — it will still be sent</span>{register}
                 </span>
               )}
               {tpinLookup?.status === 'error' && <span style={{ fontSize: 11.5, color: '#b45309' }}>{tpinLookup.message || 'Lookup failed'}</span>}

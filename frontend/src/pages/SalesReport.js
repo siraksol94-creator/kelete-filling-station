@@ -5,6 +5,7 @@ import ExportButtons from '../components/ExportButtons';
 import CategoryFilter from '../components/CategoryFilter';
 import { FiFileText, FiShoppingCart, FiEye, FiRotateCcw, FiX, FiPrinter, FiDownload, FiRefreshCw, FiAlertTriangle, FiSearch } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
+import { zraAdmin } from '../ux/zraVisibility';
 import { useCurrency } from '../context/CurrencyContext';
 import { useLanguage } from '../context/LanguageContext';
 import { formatStock, formatStockForProduct } from '../utils/unitFormat';
@@ -625,7 +626,7 @@ const SalesReport = () => {
         reason_cd: debitNoteModal.reason_cd,
         notes: debitNoteModal.notes || null,
       });
-      const zraNote = data?.zra?.skipped
+      const zraNote = !zraAdmin(authUser) ? '' : data?.zra?.skipped
         ? ' (ZRA skipped — original not fiscal)'
         : data?.zra?.ok
           ? ` (ZRA rcpt ${data?.zra?.rcptNo})`
@@ -2017,7 +2018,7 @@ const SalesReport = () => {
                     if (e.key === 'Enter') setInvoiceSearch(invoiceInput);
                     if (e.key === 'Escape') { setInvoiceInput(''); setInvoiceSearch(''); }
                   }}
-                  placeholder="Search by invoice number (ZRA or ours)"
+                  placeholder={zraAdmin(authUser) ? 'Search by invoice number (ZRA or ours)' : 'Search by invoice number'}
                 />
                 {invoiceInput && (
                   <button type="button" className="k-sr-clear" onClick={() => { setInvoiceInput(''); setInvoiceSearch(''); }} aria-label="Clear search"><FiX size={14} /></button>
@@ -3211,7 +3212,7 @@ const SalesReport = () => {
                             <span>CN No:</span>
                             <strong>{cnKeleteRef}</strong>
                           </div>
-                          {zraCnRef && (
+                          {zraCnRef && zraAdmin(authUser) && (
                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
                               <span>ZRA CN Receipt:</span>
                               <strong>{zraCnRef}</strong>
@@ -3266,7 +3267,7 @@ const SalesReport = () => {
                       Visible only when zra_status is FAILED (sale committed
                       locally but VSDC hadn't accepted it). Same call the
                       60s background queue uses, just forced immediately. */}
-                  {viewOrder.zra_status === 'FAILED' && (
+                  {viewOrder.zra_status === 'FAILED' && zraAdmin(authUser) && (
                     <button
                       className="sr-btn-print"
                       style={{ background: 'linear-gradient(135deg,#f59e0b,#d97706)' }}

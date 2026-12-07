@@ -4,6 +4,7 @@ import { isFuelSystemItem, sellsHere } from '../ux/itemRules';
 import { branchKind } from '../ux/branchType';
 import { matchScan, barcodeText, unitForSearch } from '../ux/scanMatch';
 import { useAuth } from '../context/AuthContext';
+import { zraAdmin } from '../ux/zraVisibility';
 import { useCurrency } from '../context/CurrencyContext';
 import { FiSearch, FiShoppingCart, FiX, FiDollarSign, FiUnlock, FiStar, FiFileText, FiTag } from 'react-icons/fi';
 import Portal from '../utils/Portal';
@@ -2817,7 +2818,7 @@ const POS = () => {
                 background: '#fffbeb', border: '1px solid #fbbf24',
                 fontSize: 11, color: '#92400e', lineHeight: 1.6,
               }}>
-                Taking longer than usual — the sale is safe, still waiting for ZRA to respond.
+                Taking longer than usual — the sale is safe, still waiting for confirmation.
               </div>
             )}
           </div>
@@ -3849,7 +3850,7 @@ const POS = () => {
                         <div style={{ fontSize: 12, color: '#64748b' }}>
                           {selectedCustomer.tpin
                             ? <>TPIN {selectedCustomer.tpin}</>
-                            : <span style={{ color: '#b45309' }}>No TPIN on file — the receipt will use ZRA's walk-in default</span>}
+                            : <span style={{ color: '#b45309' }}>No TPIN on file — the receipt will use the walk-in default</span>}
                         </div>
                       </div>
                       <span style={{ fontSize: 11, color: '#64748b', textAlign: 'right', maxWidth: 160 }}>
@@ -3900,16 +3901,16 @@ const POS = () => {
                   {/* Verification status line. Rendered under the input so
                       the cashier sees the ZRA-registered name before saving. */}
                   {tpinLookup.status === 'loading' && (
-                    <div style={{ marginTop: 6, fontSize: 11, color: '#64748b' }}>Checking with ZRA…</div>
+                    <div style={{ marginTop: 6, fontSize: 11, color: '#64748b' }}>Checking TPIN…</div>
                   )}
                   {tpinLookup.status === 'verified' && (
                     <div style={{ marginTop: 6, fontSize: 11, color: '#166534', fontWeight: 600 }}>
-                      {tpinLookup.source === 'local' ? '✓ Local match' : tpinLookup.source === 'merged' ? '✓ ZRA verified (+ local address)' : '✓ ZRA verified'}: {tpinLookup.name || '(no name on file)'}
+                      {tpinLookup.source === 'local' ? '✓ Local match' : tpinLookup.source === 'merged' ? '✓ TPIN verified (+ local address)' : '✓ TPIN verified'}: {tpinLookup.name || '(no name on file)'}
                     </div>
                   )}
                   {tpinLookup.status === 'notfound' && (
                     <div style={{ marginTop: 6, fontSize: 11, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span style={{ color: '#b91c1c', fontWeight: 600 }}>✗ TPIN not registered with ZRA</span>
+                      <span style={{ color: '#b91c1c', fontWeight: 600 }}>✗ TPIN not registered</span>
                       <button type="button"
                         onClick={() => setNewCustModal({
                           tpin: payModal.buyerTpin || '',
@@ -4164,7 +4165,7 @@ const POS = () => {
                     const buyerTpinRaw = (payModal.buyerTpin || '').trim();
                     const tpinUnverified = !!buyerTpinRaw && !['verified', 'skipped', 'unavailable'].includes(tpinLookup?.status);
                     if (!enoughPaid) return `Walk-in sales must be paid in full — short by K${fmt(balanceDue)}`;
-                    if (tpinUnverified) return 'Buyer TPIN not verified with ZRA. Click Verify, fix the number, or clear the field to proceed as walk-in.';
+                    if (tpinUnverified) return 'Buyer TPIN not verified. Click Verify, fix the number, or clear the field to proceed as walk-in.';
                     if (payModal.lpoEnabled && !/^\d{10}$/.test(payModal.buyerTpin || '')) return 'LPO invoice requires a valid 10-digit Buyer TPIN';
                     if (payModal.lpoEnabled && !(payModal.lpoNumber && payModal.lpoNumber.trim())) return 'LPO invoice requires the LPO Number';
                     return '';
@@ -4208,7 +4209,7 @@ const POS = () => {
                   style={{ background: 'none', border: 'none', fontSize: 22, color: '#64748b', cursor: newCustModal.saving ? 'not-allowed' : 'pointer', padding: 0, lineHeight: 1 }}>×</button>
               </div>
               <p style={{ margin: '0 0 14px', fontSize: 11, color: '#64748b' }}>
-                This TPIN isn't in your customer registry. Save the customer here and continue the sale — Kelete will push it to ZRA automatically.
+                This TPIN isn't in your customer registry. Save the customer here and continue the sale — Kelete will register it automatically.
               </p>
               <div style={{ display: 'grid', gap: 10 }}>
                 <div>
@@ -4795,7 +4796,7 @@ const POS = () => {
 
               {/* ZRA fiscal block on-screen (mirrors what prints on thermal).
                   Only shows when saveSales signed the invoice. */}
-              {receiptData.zra_status === 'SIGNED' && receiptData.zra_qr_code_url && (
+              {zraAdmin(user) && receiptData.zra_status === 'SIGNED' && receiptData.zra_qr_code_url && (
                 <div style={{ background: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: 8, padding: 12, marginBottom: 12 }}>
                   <div style={{ textAlign: 'center', fontSize: 12, fontWeight: 800, letterSpacing: 1, color: '#166534', marginBottom: 4 }}>TAX INVOICE</div>
                   <div style={{ textAlign: 'center', fontSize: 10, color: '#166534', marginBottom: 8 }}>Signed by ZRA Smart Invoice (VSDC)</div>
@@ -4808,7 +4809,7 @@ const POS = () => {
                   </div>
                 </div>
               )}
-              {receiptData.zra_status === 'FAILED' && receiptData.zra_error_kind === 'SETTINGS' && (
+              {zraAdmin(user) && receiptData.zra_status === 'FAILED' && receiptData.zra_error_kind === 'SETTINGS' && (
                 <div style={{ background: '#fef2f2', border: '1.5px solid #ef4444', borderRadius: 8, padding: 10, marginBottom: 12, textAlign: 'center', fontSize: 12, color: '#b91c1c', fontWeight: 700 }}>
                   *** NOT FISCALISED *** — the ZRA details on this computer are not correct, so ZRA refused this sale.
                   Retrying will NOT fix it. Check Settings &gt; ZRA Configuration.
@@ -4819,7 +4820,7 @@ const POS = () => {
                   )}
                 </div>
               )}
-              {receiptData.zra_status === 'FAILED' && receiptData.zra_error_kind !== 'SETTINGS' && (
+              {zraAdmin(user) && receiptData.zra_status === 'FAILED' && receiptData.zra_error_kind !== 'SETTINGS' && (
                 <div style={{ background: '#fef2f2', border: '1.5px solid #fecaca', borderRadius: 8, padding: 10, marginBottom: 12, textAlign: 'center', fontSize: 12, color: '#b91c1c', fontWeight: 700 }}>
                   *** PENDING FISCALISATION *** — this receipt is provisional. The retry queue will re-send to ZRA automatically; a fiscal copy is available on reprint once accepted.
                 </div>
