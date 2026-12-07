@@ -7,6 +7,9 @@
 //   node ops/test-db/make-test-db.js                  a fuel station (refuses if test-data exists)
 //   node ops/test-db/make-test-db.js --reset          delete test-data/ and rebuild
 //   node ops/test-db/make-test-db.js --reset --shop   the same, but as a SHOP
+//   … --demo  (with either)  adds a week of history for demonstrating:
+//             closed pump shifts and till sales for each of the last 6 days,
+//             cash reports (one more short), an attendant shortage, HR extras.
 //
 // Then start the app on it with START-KELETE-TEST.bat (repo root).
 //
@@ -34,6 +37,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const BACKEND = path.join(ROOT, 'backend');
 const DIR = path.join(ROOT, 'test-data');
 const SHOP = process.argv.includes('--shop');
+const DEMO = process.argv.includes('--demo');
 
 const ADMIN = { email: 'admin@test.local', password: 'Test1234!' };
 const CASHIER = { email: 'cashier@test.local', password: 'Test1234!' };
@@ -124,7 +128,7 @@ function makeClient(base) {
 // Fuel station: a small forecourt and an open attendant shift for each login.
 // The till refuses every fuel-station sale without one (routes/orders.js
 // NO_OPEN_SHIFT), and a shift needs a nozzle of its own.
-async function forecourt(call, adminId, cashierId) {
+async function forecourt(call, adminId, cashierId, attendantId) {
   const petrol = await call('POST', '/api/fuel-grades', { code: 'ULP', name: 'Petrol', selling_price: 31.5, cost_price: 27 });
   const diesel = await call('POST', '/api/fuel-grades', { code: 'DSL', name: 'Diesel', selling_price: 29.8, cost_price: 25.5 });
   const t1 = await call('POST', '/api/tanks', { code: 'T1', name: 'Tank 1', fuel_grade_id: petrol.id, capacity_litres: 30000, current_volume: 12000 });
@@ -132,6 +136,7 @@ async function forecourt(call, adminId, cashierId) {
   const pump = await call('POST', '/api/pumps', { code: 'P1', name: 'Pump 1' });
   const n1 = await call('POST', '/api/pumps/nozzles', { pump_id: pump.id, tank_id: t1.id, code: 'P1-ULP', current_meter_reading: 100000 });
   const n2 = await call('POST', '/api/pumps/nozzles', { pump_id: pump.id, tank_id: t2.id, code: 'P1-DSL', current_meter_reading: 50000 });
+  if (DEMO) await fuelHistory(call, attendantId, [n1.id, n2.id]);
   await call('POST', '/api/attendant-shifts/open', { attendant_user_id: adminId, nozzle_ids: [n1.id] });
   await call('POST', '/api/attendant-shifts/open', { attendant_user_id: cashierId, nozzle_ids: [n2.id] });
   // Where the station is, for the weather card on the Station Dashboard.
@@ -206,6 +211,112 @@ async function hrSeed(call, cashierId) {
     total: 850, after_change: 850, expected: 1000, k_expected: 1000, difference: -150, status: 'Short', usd_received: 850, cash: 850, k_received: 0, comment: 'Test data: K150 short',
   });
   await call('POST', '/api/hr/advances', { staff_sync_id: guard.sync_id, kind: 'Advance', amount: 1000, instalments: 2, reason: 'School fees' });
+  return guard;
+}
+
+// ── Demo week (--demo) ───────────────────────────────────────────────────
+const ago = (n) => { const d = new Date(businessDate() + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
+// The same "random" numbers every build, so the demo always looks the same.
+let seed = 7;
+const rnd = (lo, hi) => { seed = (seed * 9301 + 49297) % 233280; return lo + Math.floor((seed / 233280) * (hi - lo + 1)); };
+
+// One closed pump shift per day (Test Attendant, both nozzles), opened and
+// closed through the app's own routes, then given that day's date and times.
+async function fuelHistory(call, attendantId, nozzleIds) {
+  for (let n = 6; n >= 1; n--) {
+    const day = ago(n);
+    await call('POST', '/api/attendant-shifts/open', { attendant_user_id: attendantId, nozzle_ids: nozzleIds });
+    const shift = db.prepare("SELECT id FROM attendant_shifts WHERE attendant_user_id = ? AND status = 'Open'").get(attendantId);
+    // Before closing: the close books the tank movements on the shift's day.
+    db.prepare('UPDATE attendant_shifts SET shift_date = ?, opened_at = ? WHERE id = ?').run(day, day + ' 04:00:00', shift.id);
+    const readings = db.prepare('SELECT id, opening_reading, price_per_litre FROM shift_nozzle_readings WHERE shift_id = ? ORDER BY nozzle_id').all(shift.id);
+    const litres = [rnd(520, 820), rnd(650, 1000)];
+    const gross = readings.reduce((a, r, i) => a + Number((litres[i] * r.price_per_litre).toFixed(2)), 0);
+    const mobile = rnd(2, 6) * 500;
+    const short = n === 2 ? 200 : 0;   // one day K200 short: shows on HR & Payroll
+    await call('POST', '/api/attendant-shifts/' + shift.id + '/close', {
+      readings: readings.map((r, i) => ({ id: r.id, closing_reading: r.opening_reading + litres[i] })),
+      payment_mobile: mobile, payment_cash: Number((gross - mobile - short).toFixed(2)),
+      notes: short ? 'Demo: K200 short' : '',
+    });
+    db.prepare('UPDATE attendant_shifts SET closed_at = ? WHERE id = ?').run(day + ' 16:00:00', shift.id);
+  }
+}
+
+// Moves an order (and the stock it took) back n days: every date the screens read.
+function backdate(orderId, n, day) {
+  const by = '-' + n + ' day';
+  db.prepare(`UPDATE orders SET business_date = ?,
+      created_at = datetime(created_at, ?),
+      sales_at   = CASE WHEN sales_at IS NULL THEN NULL ELSE datetime(sales_at, ?) END,
+      paid_at    = CASE WHEN paid_at  IS NULL THEN NULL ELSE datetime(paid_at,  ?) END
+    WHERE id = ?`).run(day, by, by, by, orderId);
+  db.prepare("UPDATE stock_movements SET created_at = datetime(created_at, ?), updated_at = datetime(updated_at, ?) WHERE reference_id = ? AND quantity < 0 AND location = 'sales'").run(by, by, orderId);
+}
+
+// Till sales by Test Cashier for each of the last 6 days and today, and a
+// saved cash report for each past day (one K40 short). Only items sold here.
+async function shopHistory(call, cashierId) {
+  const login = await call('POST', '/api/auth/login', { email: CASHIER.email, password: CASHIER.password });
+  call.as(login.token);
+  const inv = await call('GET', '/api/inventory');
+  const here = ITEMS.filter((it) => it.cat !== (SHOP ? 'lube' : 'bakery'));
+  const reported = new Set(db.prepare('SELECT date FROM cash_reports WHERE cashier_id = ? AND deleted_at IS NULL').all(cashierId).map((r) => r.date));
+  let casesLeft = 2;
+  for (let n = 6; n >= 0; n--) {
+    const day = ago(n);
+    let dayTotal = 0;
+    const orders = rnd(4, 7);
+    for (let o = 0; o < orders; o++) {
+      const lines = [];
+      for (let l = rnd(1, 3); l > 0; l--) {
+        const it = here[rnd(0, here.length - 1)];
+        const p = inv.find((x) => x.name === it.name);
+        if (!p || lines.some((x) => x.product_id === p.id)) continue;
+        const big = !!it.units[1] && casesLeft > 0 && rnd(1, 10) === 1;
+        if (big) casesLeft--;
+        const [unit, , price] = big ? it.units[1] : it.units[0];
+        const qty = big ? 1 : (it.cat === 'lube' ? 1 : rnd(1, 4));
+        lines.push({ product_id: p.id, product_name: p.name, unit_price: price, quantity: qty, discount: 0, total_price: price * qty, unit });
+      }
+      if (!lines.length) continue;
+      const total = lines.reduce((a, x) => a + x.total_price, 0);
+      const order = await call('POST', '/api/orders', {
+        customer_name: 'Walk-in', subtotal: total, tax_amount: 0, total_amount: total, discount: 0,
+        amount_received: total, cash_received: total, momo_received: 0, bank_received: 0, change_amount: 0,
+        payment_method: 'Cash', currency: 'K', k_received: total, items: lines,
+      });
+      if (n > 0) backdate(order.id || (order.order && order.order.id), n, day);
+      dayTotal += total;
+    }
+    // Save the day's cash report straight away: at a shop the till refuses
+    // the next day's sales until it is saved.
+    if (n > 0 && !reported.has(day)) {
+      const short = n === 6 ? 40 : 0;
+      const counted = dayTotal - short;
+      await call('POST', '/api/cash-reports', {
+        date: day, cashier_id: cashierId, initial_change: 0, expenses: 0, pending: 0,
+        total: counted, after_change: counted, expected: dayTotal, k_expected: dayTotal, difference: -short,
+        status: short ? 'Short' : 'OK', usd_received: counted, cash: counted, k_received: 0,
+        comment: short ? 'Demo: K40 short' : '',
+      });
+    }
+  }
+}
+
+// HR extras: the attendant's salary and an allowance, overtime, leave.
+async function hrDemo(call, guard) {
+  const staff = await call('GET', '/api/hr/staff');
+  const period = businessDate().slice(0, 7);
+  const att = staff.find((s) => s.login_email === ATTENDANT.email);
+  if (att) {
+    await call('PUT', '/api/hr/staff/' + att.sync_id, { job_title: 'Pump Attendant', basic_salary: 3200, start_date: '2025-06-02', nrc: '345678/11/1' });
+    await call('POST', '/api/hr/adjustments', { staff_sync_id: att.sync_id, period, kind: 'Allowance', amount: 250, note: 'Transport' });
+  }
+  const cashier = staff.find((s) => s.login_email === CASHIER.email);
+  await call('POST', '/api/hr/adjustments', { staff_sync_id: guard.sync_id, period, kind: 'Overtime', amount: 300, note: 'Night cover, 6 hours' });
+  await call('POST', '/api/hr/leave', { staff_sync_id: guard.sync_id, kind: 'Sick', from_date: ago(5), to_date: ago(5), note: 'Clinic' });
+  await call('POST', '/api/hr/leave', { staff_sync_id: cashier.sync_id, kind: 'Annual', from_date: ago(-8), to_date: ago(-10), note: 'Family visit' });
 }
 
 async function main() {
@@ -219,8 +330,9 @@ async function main() {
   await call('PUT', '/api/settings/business', { business_name: BUSINESS, business_type: SHOP ? 'grocery' : 'fuel' });
   const cashier = await call('POST', '/api/users', { firstName: 'Test', lastName: 'Cashier', email: CASHIER.email, password: CASHIER.password, role: 'Cashier', permissions: ['POS', 'CashReport:View', 'CashReport:Add'] });
   const cashierId = cashier.id || (cashier.user && cashier.user.id);
-  if (!SHOP) await call('POST', '/api/users', { firstName: 'Test', lastName: 'Attendant', email: ATTENDANT.email, password: ATTENDANT.password, role: 'Cashier', permissions: ['Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete'] });
-  const tanks = SHOP ? null : await forecourt(call, first.user.id, cashierId);
+  const attendant = SHOP ? null : await call('POST', '/api/users', { firstName: 'Test', lastName: 'Attendant', email: ATTENDANT.email, password: ATTENDANT.password, role: 'Cashier', permissions: ['Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete'] });
+  const attendantId = attendant && (attendant.id || (attendant.user && attendant.user.id));
+  const tanks = SHOP ? null : await forecourt(call, first.user.id, cashierId, attendantId);
   await suppliers(call, tanks);
 
   const catId = {};
@@ -237,14 +349,15 @@ async function main() {
   }
   // Opening stock lands in the store; the till sells from sales stock.
   await call('POST', '/api/products/bulk-siv-store-to-sales', { password: SIV_PASSWORD });
-  await hrSeed(call, cashierId);
+  const guard = await hrSeed(call, cashierId);
   const inv = await call('GET', '/api/inventory');
   const sellable = inv.filter((p) => parseFloat(p.sales_balance) > 0).length;
+  if (DEMO) { await shopHistory(call, cashierId); call.as(first.token); await hrDemo(call, guard); }
   const owed = SHOP ? await yesterdaysUnreportedSale(call) : null;
   server.close();
 
   const lines = [
-    `KELETE TEST DATABASE (${SHOP ? 'SHOP' : 'FUEL STATION'}) — built ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`,
+    `KELETE TEST DATABASE (${SHOP ? 'SHOP' : 'FUEL STATION'}${DEMO ? ', DEMO WEEK' : ''}) — built ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`,
     `Folder: ${DIR}`,
     '',
     'Open the app at:',
@@ -270,6 +383,12 @@ async function main() {
     'HR & Payroll (menu: HR & Payroll, Administrator only): salaries set; Test Cashier was K150 short',
     '  on a cash report 3 days ago (comes off this month\'s pay); guard Joseph Banda has a K1,000 advance.',
     '',
+    ...(DEMO ? [
+      'Demo week: the last 6 days have till sales and saved cash reports' + (SHOP ? ' (yesterday left unreported on purpose).' : ','),
+      ...(SHOP ? [] : ['  and a closed pump shift each day by Test Attendant (one K200 short, which comes off his pay).']),
+      '  Dashboard and Profit show a full week: try the Fuel / Shop / Whole station switch.',
+      '',
+    ] : []),
     'Items and barcodes (type a barcode into the till search box and press Enter, or scan it)',
     ...ITEMS.flatMap((it) => [
       `  ${it.name}  (stock ${it.stock} ${it.units[0][0]}; ${CATEGORIES.find((c) => c.key === it.cat).name})`,
