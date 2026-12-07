@@ -34,7 +34,9 @@ export default function TrendBars({ rows, height = 190, today, part }) {
   const W = narrow ? 340 : 560, H = narrow ? 220 : height, padL = narrow ? 44 : 52, padB = 26, padT = 10;
   const plotH = H - padB - padT, slot = (W - padL) / bars.length, bw = Math.min(46, slot * 0.6);
   const y = (v) => padT + plotH - (v / max) * plotH;
-  const summary = bars.map((b) => `${dayName(b.date)} ${k(b.total)} (fuel ${k(b.fuel)}, shop ${k(b.shop)})`).join('; ');
+  // A one-sided view names only its own side (no "shop K0" in the Fuel view).
+  const sides = (b) => (part ? '' : ` (fuel ${k(b.fuel)}, shop ${k(b.shop)})`);
+  const summary = bars.map((b) => `${dayName(b.date)} ${k(b.total)}${sides(b)}`).join('; ');
   return (
     <figure className="k-trend" aria-label={`Takings this week: ${summary}`} role="img">
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
@@ -49,7 +51,7 @@ export default function TrendBars({ rows, height = 190, today, part }) {
           const isToday = b.date === today;
           return (
             <g key={b.date}>
-              <title>{`${dayName(b.date)} ${b.date}: ${k(b.total)} — fuel ${k(b.fuel)}, shop ${k(b.shop)}`}</title>
+              <title>{`${dayName(b.date)} ${b.date}: ${k(b.total)}${part ? '' : ` — fuel ${k(b.fuel)}, shop ${k(b.shop)}`}`}</title>
               <rect x={x} y={y(b.total)} width={bw} height={Math.max(0, y(b.fuel) - y(b.total))} rx="3" fill="#6d28d9" />
               <rect x={x} y={y(b.fuel)} width={bw} height={Math.max(0, y(0) - y(b.fuel))} rx="3" fill="#0e7490" />
               <rect x={x + bw * 0.12} y={y(b.total)} width={bw * 0.18} height={Math.max(0, y(0) - y(b.total))} fill="#fff" opacity=".18" />
@@ -59,8 +61,8 @@ export default function TrendBars({ rows, height = 190, today, part }) {
         })}
       </svg>
       <figcaption className="k-trend-legend">
-        <span><i style={{ background: '#0e7490' }} aria-hidden="true" />Fuel</span>
-        <span><i style={{ background: '#6d28d9' }} aria-hidden="true" />Shop</span>
+        {part !== 'shop' && <span><i style={{ background: '#0e7490' }} aria-hidden="true" />Fuel</span>}
+        {part !== 'fuel' && <span><i style={{ background: '#6d28d9' }} aria-hidden="true" />Shop</span>}
       </figcaption>
     </figure>
   );
