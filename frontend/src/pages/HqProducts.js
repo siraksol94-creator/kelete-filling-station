@@ -206,9 +206,19 @@ function ProductForm({ existing, onClose, onSaved, onError }) {
     try {
       const arr = existing?.units_json ? JSON.parse(existing.units_json) : [];
       if (!Array.isArray(arr) || arr.length === 0) return [];
-      return arr.slice(1).map(u => ({ name: u.name || '', conv: u.conv ?? u.factor ?? '' }));
+      return arr.slice(1).map(u => ({ name: u.name || '', conv: u.conv ?? u.factor ?? '', barcode: u.barcode || '' }));
     } catch { return []; }
   })();
+  // The base unit's own barcode (units_json[0]). Barcodes per unit: scanning
+  // one at the till sells 1 of that unit (ux/scanMatch.js).
+  const initialBaseBarcode = (() => {
+    try {
+      const arr = existing?.units_json ? JSON.parse(existing.units_json) : [];
+      return (Array.isArray(arr) && arr[0] && arr[0].barcode) || '';
+    } catch { return ''; }
+  })();
+  const [baseBarcode, setBaseBarcode] = useState(initialBaseBarcode);
+  const cleanBc = (v) => String(v || '').replace(/\s+/g, '');
 
   const [form, setForm] = useState({
     code:                       existing?.code                       || '',
@@ -231,7 +241,7 @@ function ProductForm({ existing, onClose, onSaved, onError }) {
   const [submitting, setSubmitting] = useState(false);
   const update = (field, v) => setForm(f => ({ ...f, [field]: v }));
 
-  const addPack = () => setPackagings(p => [...p, { name: '', conv: '' }]);
+  const addPack = () => setPackagings(p => [...p, { name: '', conv: '', barcode: '' }]);
   const setPack = (i, patch) => setPackagings(p => p.map((row, idx) => idx === i ? { ...row, ...patch } : row));
   const removePack = (i) => setPackagings(p => p.filter((_, idx) => idx !== i));
 
@@ -243,10 +253,19 @@ function ProductForm({ existing, onClose, onSaved, onError }) {
       if (!p.conv || parseFloat(p.conv) <= 0)          return onError(`Conversion factor for "${p.name}" must be > 0`);
       if (p.name.trim().toLowerCase() === form.unit.trim().toLowerCase()) return onError(`Packaging name "${p.name}" duplicates the base unit`);
     }
+    const seenBc = new Map();
+    for (const [unitName, bc] of [[form.unit.trim(), baseBarcode], ...packagings.map(p => [p.name.trim(), p.barcode])]) {
+      const b = cleanBc(bc);
+      if (!b) continue;
+      if (seenBc.has(b.toLowerCase())) return onError(`Barcode ${b} is on both "${seenBc.get(b.toLowerCase())}" and "${unitName}". Each unit needs its own barcode.`);
+      seenBc.set(b.toLowerCase(), unitName);
+    }
     // Build units_json: [base, ...extras] with conv stored as factor for compatibility.
+    // A barcode is stored only when one was given.
+    const withBc = (u, bc) => (cleanBc(bc) ? { ...u, barcode: cleanBc(bc) } : u);
     const unitsJson = JSON.stringify([
-      { name: form.unit.trim(), conv: 1, factor: 1, is_base: true },
-      ...packagings.map(p => ({ name: p.name.trim(), conv: parseFloat(p.conv), factor: parseFloat(p.conv) })),
+      withBc({ name: form.unit.trim(), conv: 1, factor: 1, is_base: true }, baseBarcode),
+      ...packagings.map(p => withBc({ name: p.name.trim(), conv: parseFloat(p.conv), factor: parseFloat(p.conv) }, p.barcode)),
     ]);
     setSubmitting(true);
     try {
@@ -296,8 +315,9 @@ function ProductForm({ existing, onClose, onSaved, onError }) {
             <Field label="Category *"><input type="text" value={form.category_name} onChange={e => update('category_name', e.target.value)} placeholder="e.g. Beer" style={inp} /></Field>
             <Field label="Main category"><input type="text" value={form.main_category_name} onChange={e => update('main_category_name', e.target.value)} placeholder="e.g. Beverage" style={inp} /></Field>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
             <Field label="Base Unit *"><input type="text" value={form.unit} onChange={e => update('unit', e.target.value)} placeholder="pcs / Bottle" style={inp} /></Field>
+            <Field label={`Barcode (${form.unit || 'pcs'})`}><input type="text" value={baseBarcode} onChange={e => setBaseBarcode(e.target.value)} placeholder="Scan or type — optional" autoComplete="off" style={inp} /></Field>
             <Field label="Default Unit (auto-selected on GRN/SIV/POS)">
               <select value={form.default_unit} onChange={e => update('default_unit', e.target.value)} style={inp}>
                 <option value="">— Use base unit ({form.unit || 'pcs'}) —</option>
@@ -318,9 +338,10 @@ function ProductForm({ existing, onClose, onSaved, onError }) {
             ) : (
               <div style={{ display: 'grid', gap: 6 }}>
                 {packagings.map((p, i) => (
-                  <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 6, alignItems: 'center' }}>
-                    <input type="text" value={p.name} onChange={e => setPack(i, { name: e.target.value })} placeholder="e.g. Box" style={inp} />
-                    <input type="number" step="any" min="0" value={p.conv} onChange={e => setPack(i, { conv: e.target.value })} placeholder={`How many ${form.unit || 'pcs'} per ${p.name || 'pack'}`} style={inp} />
+                  <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.2fr auto', gap: 6, alignItems: 'center' }}>
+                    <input type="text" value={p.name} onChange={e => setPack(i, { name: e.target.value })} placeholder="e.g. Box" aria-label="Packaging name" style={inp} />
+                    <input type="number" step="any" min="0" value={p.conv} onChange={e => setPack(i, { conv: e.target.value })} placeholder={`How many ${form.unit || 'pcs'} per ${p.name || 'pack'}`} aria-label="Conversion factor" style={inp} />
+                    <input type="text" value={p.barcode || ''} onChange={e => setPack(i, { barcode: e.target.value })} placeholder={`Barcode (${p.name || 'pack'}) — optional`} aria-label={`Barcode for ${p.name || 'packaging'}`} autoComplete="off" style={inp} />
                     <button type="button" onClick={() => removePack(i)} style={{ padding: '6px 10px', background: '#fee2e2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: 6, cursor: 'pointer', fontSize: 11 }}>✕</button>
                   </div>
                 ))}

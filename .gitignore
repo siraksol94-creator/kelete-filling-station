@@ -45,3 +45,6 @@ frontend/build.next/
 frontend/build.prev/
 frontend/build.failed/
 frontend/build.rolledback/
+
+# Throw-away test database (ops/test-db/make-test-db.js) — never committed.
+test-data/

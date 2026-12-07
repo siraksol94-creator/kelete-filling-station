@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getInventory, createOrder, getSettings, openCashDrawer, printReceipt, getQuickItems, addQuickItem, removeQuickItem, getCustomers, createCustomer, createDiscountRequest, getDiscountRequest, cancelDiscountRequest, getCurrentFxRate, triggerSyncNow, getEmptyVoucher, listEmptyVouchers, lookupZraCustomer } from '../services/api';
 import { isFuelSystemItem } from '../ux/itemRules';
+import { matchScan, barcodeText, unitForSearch } from '../ux/scanMatch';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { FiSearch, FiShoppingCart, FiX, FiDollarSign, FiUnlock, FiStar, FiFileText, FiTag } from 'react-icons/fi';
@@ -424,41 +425,17 @@ const POS = () => {
         if (barcodeTimer.current) clearTimeout(barcodeTimer.current);
         if (!rawCode) return;
 
-        let found = null;
-        let weight = null;
-
-        // 1) Try each product's configured UB barcode settings (weight-embedded barcodes)
-        for (const p of products) {
-          const qLen = parseInt(p.ub_quantity_length || 0);
-          if (qLen === 0) continue; // no weight barcode configured for this product
-
-          const numStart = parseInt(p.ub_number_start  ?? 1);
-          const numLen   = parseInt(p.ub_number_length  ?? 6);
-          if (rawCode.length < numStart + numLen) continue;
-
-          const extractedCode = rawCode.substring(numStart, numStart + numLen);
-          if (p.code && extractedCode.toLowerCase() === p.code.trim().toLowerCase()) {
-            // Code matched — extract weight using this product's settings
-            const qStart   = parseInt(p.ub_quantity_start ?? 7);
-            const decStart = parseInt(p.ub_decimal_start   ?? 2);
-            const weightStr = rawCode.substring(qStart, qStart + qLen);
-            if (weightStr.length === qLen) {
-              const formatted = weightStr.substring(0, decStart) + '.' + weightStr.substring(decStart);
-              weight = parseFloat(formatted);
-              found = p;
-              break;
-            }
-          }
-        }
-
-        // 2) If no weight-barcode match, fall back to direct product code match
-        if (!found) {
-          found = products.find(p => p.code && p.code.trim().toLowerCase() === rawCode.toLowerCase());
-        }
+        // Weighed-item barcode, then a unit's own barcode (the case barcode
+        // sells 1 case), then the item code — see ux/scanMatch.js.
+        const hit = matchScan(products, rawCode);
+        const found = hit ? hit.product : null;
+        const weight = hit ? hit.weight : null;
 
         if (found) {
-          addToCart(found, weight !== null ? weight : 1);
-          const label = weight !== null ? `${found.name} — ${weight.toFixed(3)} ${found.unit}` : found.name;
+          addToCart(found, hit.qty, hit.unit);
+          const label = weight !== null
+            ? `${found.name} — ${weight.toFixed(3)} ${found.unit}`
+            : hit.unit ? `${found.name} (1 ${hit.unit})` : found.name;
           showBarcodeMsg(`Added: ${label}`, 'success');
         } else {
           showBarcodeMsg('No Item found', 'error');
@@ -594,7 +571,7 @@ const POS = () => {
   const filteredProducts = products.filter(p => {
     const hasSalesStock = parseFloat(p.sales_balance || 0) > 0;
     const matchCategory = selectedCategory === 'All' || p.category_name === selectedCategory;
-    const matchSearch = matchTokens(search, p.name, p.code, p.barcode);
+    const matchSearch = matchTokens(search, p.name, p.code, p.barcode, barcodeText(p));
     return matchCategory && matchSearch && hasSalesStock;
   });
 
@@ -2899,7 +2876,22 @@ const POS = () => {
               search is empty. */}
           <div className="search-input-container" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <FiSearch style={{ color: '#64748b' }} />
-            <input ref={searchInputRef} type="text" placeholder="Search products by name..." value={search} onChange={e => setSearch(e.target.value)} style={{ flex: 1 }} />
+            <input ref={searchInputRef} type="text" placeholder="Search products by name or barcode..." value={search} onChange={e => setSearch(e.target.value)} style={{ flex: 1 }}
+              onKeyDown={e => {
+                // Enter on a barcode or item code (typed, or a scanner typing
+                // into this box) adds it straight away, in the scanned unit.
+                // Any other text: Enter does nothing, as before.
+                if (e.key !== 'Enter') return;
+                const hit = matchScan(products, search);
+                if (!hit) return;
+                e.preventDefault();
+                addToCart(hit.product, hit.qty, hit.unit);
+                const label = hit.weight !== null
+                  ? `${hit.product.name} — ${hit.weight.toFixed(3)} ${hit.product.unit}`
+                  : hit.unit ? `${hit.product.name} (1 ${hit.unit})` : hit.product.name;
+                showBarcodeMsg(`Added: ${label}`, 'success');
+                setSearch('');
+              }} />
             {search && (
               <button onClick={() => setSearch('')} title="Clear search"
                 style={{ padding: '4px 12px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#fff', color: '#64748b', cursor: 'pointer', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -2936,7 +2928,7 @@ const POS = () => {
                   return (
                     <button
                       key={qi.product_sync_id}
-                      onClick={() => addToCart(product)}
+                      onClick={() => addToCart(product, 1, unitForSearch(product, search))}
                       style={{
                         padding: '6px 14px', borderRadius: 20, fontSize: 13, fontWeight: 600, cursor: 'pointer',
                         background: salesBalance <= 0 ? '#fff5f5' : '#fef3c7',
