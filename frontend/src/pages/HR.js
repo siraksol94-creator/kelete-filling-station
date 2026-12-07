@@ -5,7 +5,7 @@
 // manager can waive them with a reason, advances come back in instalments,
 // and a finalised month is frozen and printed as payslips.
 import React, { useEffect, useState, useCallback } from 'react';
-import { FiUsers, FiPrinter, FiPlus, FiX, FiCheckCircle, FiRotateCcw, FiChevronDown, FiChevronRight, FiTrash2, FiEdit2 } from 'react-icons/fi';
+import { FiUsers, FiPrinter, FiPlus, FiX, FiCheckCircle, FiRotateCcw, FiTrash2, FiEdit2, FiShield } from 'react-icons/fi';
 import {
   hrStaff, hrAddStaff, hrUpdateStaff, hrPayroll, hrFinalise, hrReopen, hrAddAdjustment, hrDeleteAdjustment,
   hrWaive, hrDeleteWaiver, hrAdvances, hrAddAdvance, hrDeleteAdvance, hrLeave, hrAddLeave, hrDeleteLeave, getSettings,
@@ -46,7 +46,6 @@ export default function HR() {
   const [staff, setStaff] = useState([]);
   const [advances, setAdvances] = useState([]);
   const [leave, setLeave] = useState([]);
-  const [open, setOpen] = useState(null);           // payroll row expanded
   const [modal, setModal] = useState(null);         // { kind, ... }
   const [form, setForm] = useState({});
   const [error, setError] = useState('');
@@ -141,65 +140,37 @@ export default function HR() {
                 <thead><tr><th>Person</th><th>Job</th><th className="r">Basic</th><th className="r">Additions</th><th className="r">Shortages</th><th className="r">Advance</th><th className="r">Other</th><th className="r">Net pay</th><th className="r">Actions</th></tr></thead>
                 <tbody>
                   {pay.lines.map((l) => {
+                    // Everything about the person's month on this one row; hover a
+                    // figure for where it came from.
                     const d = l.details || {};
-                    const isOpen = open === l.staff_sync_id;
+                    const lines = (list, fmt) => (list || []).map(fmt).join('\n') || undefined;
+                    const waived = (d.shortages || []).reduce((t, x) => t + (Number(x.waived) || 0), 0);
+                    const advLeft = (d.advances || []).reduce((t, a) => t + Math.max(0, a.remaining_before - a.instalment), 0);
+                    const waivable = (d.shortages || []).filter((x) => x.deducted > 0);
+                    const adjustments = [...(d.additions || []), ...(d.other_deductions || [])];
                     return (
-                      <React.Fragment key={l.staff_sync_id}>
-                        <tr className={isOpen ? 'is-open' : ''}>
-                          <td>
-                            <button type="button" className="k-hr-expand" onClick={() => setOpen(isOpen ? null : l.staff_sync_id)} aria-expanded={isOpen}>
-                              {isOpen ? <FiChevronDown /> : <FiChevronRight />} <b>{l.name}</b>
-                            </button>
-                          </td>
-                          <td>{l.job_title || '—'}</td>
-                          <td className="r k-num">{kwacha(l.basic)}</td>
-                          <td className="r k-num">{l.additions ? kwacha(l.additions) : '—'}</td>
-                          <td className={`r k-num${l.shortages > 0 ? ' k-hr-neg' : ''}`}>{l.shortages ? `−${kwacha(l.shortages)}` : '—'}</td>
-                          <td className="r k-num">{l.advance ? `−${kwacha(l.advance)}` : '—'}</td>
-                          <td className="r k-num">{l.other_deductions ? `−${kwacha(l.other_deductions)}` : '—'}</td>
-                          <td className={`r k-num k-hr-net${l.net < 0 ? ' k-hr-neg' : ''}`}>{kwacha(l.net)}</td>
-                          <td className="r">
-                            <div className="k-sup-actions">
-                              {!final && <button type="button" onClick={() => openModal('adjust', { staff_sync_id: l.staff_sync_id, name: l.name, kind: 'Allowance', amount: '', note: '' })} title="Allowance, overtime, bonus or deduction"><FiPlus /> Add</button>}
-                              <button type="button" onClick={() => printSlips([l])} title="Payslip" aria-label={`Payslip for ${l.name}`}><FiPrinter /></button>
-                            </div>
-                          </td>
-                        </tr>
-                        {isOpen && (
-                          <tr className="k-hr-detail"><td colSpan={9}>
-                            <div className="k-hr-cols">
-                              <div>
-                                <h4>Shortages this month</h4>
-                                {!(d.shortages || []).length ? <p className="k-sup-sub">None.</p> : (
-                                  <ul>{d.shortages.map((s) => (
-                                    <li key={s.source_key}>
-                                      <span>{s.kind} · {s.date}</span>
-                                      <b>{kwacha(s.amount)}</b>
-                                      {s.waived > 0 && <em>waived {kwacha(s.waived)}{s.waiver_reason ? ` — ${s.waiver_reason}` : ''}</em>}
-                                      {!final && s.deducted > 0 && <button type="button" onClick={() => openModal('waive', { staff_sync_id: l.staff_sync_id, source_key: s.source_key, max: s.deducted, label: `${s.kind} ${s.date}`, amount: String(s.deducted), reason: '' })}>Waive…</button>}
-                                    </li>
-                                  ))}</ul>
-                                )}
-                              </div>
-                              <div>
-                                <h4>Additions and deductions</h4>
-                                {![...(d.additions || []), ...(d.other_deductions || [])].length ? <p className="k-sup-sub">None.</p> : (
-                                  <ul>{[...(d.additions || []), ...(d.other_deductions || [])].map((a) => (
-                                    <li key={a.sync_id}>
-                                      <span>{a.kind}{a.note ? ` — ${a.note}` : ''}</span><b>{a.kind === 'Deduction' ? '−' : '+'}{kwacha(a.amount)}</b>
-                                      {!final && <button type="button" onClick={() => remove(`this ${a.kind.toLowerCase()}`, () => hrDeleteAdjustment(a.sync_id))} aria-label="Remove"><FiTrash2 /></button>}
-                                    </li>
-                                  ))}</ul>
-                                )}
-                                {(d.advances || []).length > 0 && (<>
-                                  <h4>Advance repayments</h4>
-                                  <ul>{d.advances.map((a) => <li key={a.advance_sync_id}><span>{a.kind} {a.date}{a.reason ? ` — ${a.reason}` : ''}</span><b>−{kwacha(a.instalment)}</b><em>{kwacha(a.remaining_before)} left before this month</em></li>)}</ul>
-                                </>)}
-                              </div>
-                            </div>
-                          </td></tr>
-                        )}
-                      </React.Fragment>
+                      <tr key={l.staff_sync_id}>
+                        <td><b>{l.name}</b></td>
+                        <td>{l.job_title || '—'}</td>
+                        <td className="r k-num">{kwacha(l.basic)}</td>
+                        <td className="r k-num" title={lines(d.additions, (a) => `${a.kind}${a.note ? ` — ${a.note}` : ''}: ${kwacha(a.amount)}`)}>{l.additions ? `+${kwacha(l.additions)}` : '—'}</td>
+                        <td className={`r k-num${l.shortages > 0 ? ' k-hr-neg' : ''}`}
+                          title={lines(d.shortages, (x) => `${x.kind} ${x.date}: ${kwacha(x.amount)}${x.waived > 0 ? ` (${kwacha(x.waived)} waived${x.waiver_reason ? ` — ${x.waiver_reason}` : ''})` : ''}`)}>
+                          {l.shortages ? `−${kwacha(l.shortages)}` : '—'}{waived > 0 && <span className="k-hr-inline"> · {kwacha(waived)} waived</span>}
+                        </td>
+                        <td className="r k-num" title={lines(d.advances, (a) => `${a.kind} ${a.date}${a.reason ? ` — ${a.reason}` : ''}: ${kwacha(a.instalment)} this month`)}>
+                          {l.advance ? <>−{kwacha(l.advance)}<span className="k-hr-inline"> · {kwacha(advLeft)} left</span></> : '—'}
+                        </td>
+                        <td className="r k-num" title={lines(d.other_deductions, (a) => `Deduction${a.note ? ` — ${a.note}` : ''}: ${kwacha(a.amount)}`)}>{l.other_deductions ? `−${kwacha(l.other_deductions)}` : '—'}</td>
+                        <td className={`r k-num k-hr-net${l.net < 0 ? ' k-hr-neg' : ''}`}>{kwacha(l.net)}</td>
+                        <td className="r">
+                          <div className="k-sup-actions">
+                            {!final && <button type="button" onClick={() => openModal('adjust', { staff_sync_id: l.staff_sync_id, name: l.name, kind: 'Allowance', amount: '', note: '', existing: adjustments })} title="Allowance, overtime, bonus or deduction"><FiPlus /> Add</button>}
+                            {!final && waivable.length > 0 && <button type="button" onClick={() => openModal('waive', { staff_sync_id: l.staff_sync_id, name: l.name, options: waivable, source_key: waivable[0].source_key, amount: String(waivable[0].deducted), reason: '' })} title="Waive a shortage"><FiShield /> Waive</button>}
+                            <button type="button" onClick={() => printSlips([l])} title="Payslip" aria-label={`Payslip for ${l.name}`}><FiPrinter /></button>
+                          </div>
+                        </td>
+                      </tr>
                     );
                   })}
                 </tbody>
@@ -296,14 +267,28 @@ export default function HR() {
           <label>What<select value={form.kind} onChange={set('kind')}>{['Allowance', 'Overtime', 'Bonus', 'Deduction'].map((k) => <option key={k} value={k}>{k === 'Deduction' ? 'Deduction (comes off pay)' : `${k} (adds to pay)`}</option>)}</select></label>
           <label>Amount (K)<input type="number" min="0" step="0.01" value={form.amount} onChange={set('amount')} /></label>
           <label>Note<input type="text" value={form.note} onChange={set('note')} placeholder="e.g. 6 hours overtime, uniform" /></label>
+          {(form.existing || []).length > 0 && (
+            <div className="k-hr-existing">
+              <span>Already this month</span>
+              {form.existing.map((a) => (
+                <div key={a.sync_id}>
+                  <span>{a.kind}{a.note ? ` — ${a.note}` : ''}</span><b>{a.kind === 'Deduction' ? '−' : '+'}{kwacha(a.amount)}</b>
+                  <button type="button" aria-label="Remove" onClick={async () => { await remove(`this ${a.kind.toLowerCase()}`, () => hrDeleteAdjustment(a.sync_id)); setForm((f) => ({ ...f, existing: (f.existing || []).filter((x) => x.sync_id !== a.sync_id) })); }}><FiTrash2 /></button>
+                </div>
+              ))}
+            </div>
+          )}
           {error && <p className="k-hr-error" role="alert">{error}</p>}
         </Modal>
       )}
       {modal?.kind === 'waive' && (
-        <Modal title={`Waive shortage · ${form.label}`} onClose={() => setModal(null)} saving={saving} saveLabel="Waive"
+        <Modal title={`Waive a shortage · ${form.name}`} onClose={() => setModal(null)} saving={saving} saveLabel="Waive"
           onSave={() => save(() => hrWaive({ staff_sync_id: form.staff_sync_id, source_key: form.source_key, period, amount: form.amount, reason: form.reason }))}>
-          <p className="k-sup-sub">Up to {kwacha(form.max)} can be waived. What is waived is not taken from pay.</p>
-          <label>Amount to waive (K)<input type="number" min="0" step="0.01" max={form.max} value={form.amount} onChange={set('amount')} /></label>
+          <label>Shortage<select value={form.source_key} onChange={(e) => { const o = (form.options || []).find((x) => x.source_key === e.target.value); setForm((f) => ({ ...f, source_key: e.target.value, amount: o ? String(o.deducted) : f.amount })); }}>
+            {(form.options || []).map((o) => <option key={o.source_key} value={o.source_key}>{o.kind} {o.date} — {kwacha(o.deducted)} still deducted</option>)}
+          </select></label>
+          <p className="k-sup-sub">What is waived is not taken from pay.</p>
+          <label>Amount to waive (K)<input type="number" min="0" step="0.01" value={form.amount} onChange={set('amount')} /></label>
           <label>Reason (required)<input type="text" value={form.reason} onChange={set('reason')} placeholder="e.g. till miscount confirmed by manager" /></label>
           {error && <p className="k-hr-error" role="alert">{error}</p>}
         </Modal>

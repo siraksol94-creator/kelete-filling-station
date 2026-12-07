@@ -1780,3 +1780,10 @@
   .k-hr-table th, .k-hr-table td { white-space: nowrap; }
   .k-hr-table tr.k-hr-detail td { white-space: normal; }
 }
+/* HR payroll row: small extra detail on the same line (waived, left to repay). */
+.k-hr-inline { font-size: 12px; font-weight: 600; color: var(--k-ink-muted); }
+.k-hr-existing { display: grid; gap: 6px; border-top: 1px solid var(--k-line); padding-top: 10px; }
+.k-hr-existing > span { font-size: 12px; font-weight: 700; color: var(--k-ink-muted); text-transform: uppercase; letter-spacing: .04em; }
+.k-hr-existing > div { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.k-hr-existing > div b { margin-left: auto; }
+.k-hr-existing button { min-height: 30px; min-width: 32px; border: 1px solid #fecaca; border-radius: var(--k-radius-sm); background: #fff; color: var(--k-danger); cursor: pointer; }

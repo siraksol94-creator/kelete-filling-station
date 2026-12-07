@@ -587,6 +587,13 @@
    "covers": "HR, menu",
    "what": "Layout.js: HR & Payroll moves from above Messages to just above Settings (still only for the HR permission). pages/HR.js: Payroll gets a Job column instead of a second line under the name; Staff shows Job, Phone, NRC and Login in their own columns; HR table cells do not wrap on desktop (the opened detail row still wraps). No API change.",
    "migrations": []
+  },
+  {
+   "n": 79,
+   "subject": "HR payroll: each person's month on one line; no detail panel",
+   "covers": "HR",
+   "what": "pages/HR.js: the expandable panel under a payroll row (Shortages this month / Additions and deductions / Advance repayments, with None lines) is gone. The row itself carries the details on one line: additions +K…, shortages −K… · K… waived, advance −K… · K… left; hover a figure for where it came from. A Waive button appears on the row when the person has a shortage (pick which, amount, reason); the Add box lists the month's existing additions and deductions with a remove button. No API change.",
+   "migrations": []
   }
  ],
  "migrations": [
