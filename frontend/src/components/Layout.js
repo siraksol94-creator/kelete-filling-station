@@ -775,14 +775,6 @@ const Layout = () => {
             </div>
           )}
 
-          {/* HR & Payroll — only for people with the HR permission. */}
-          {hasPageAccess('HR') && (
-            <div className={`nav-item ${isActive('/hr') ? 'active' : ''}`} onClick={() => navigate('/hr')} title={collapsed ? 'HR & Payroll' : undefined} data-k-label="HR & Payroll">
-              <FiUsers className="nav-icon" />
-              {!collapsed && <span>HR &amp; Payroll</span>}
-            </div>
-          )}
-
           {/* 2026-09-14 — Messages: in-app chat for every signed-in user. */}
           <div className={`nav-item ${isActive('/messages') ? 'active' : ''}`} onClick={() => navigate('/messages')} title={collapsed ? 'Messages' : undefined} data-k-label="Messages">
             <FiMessageSquare className="nav-icon" />
@@ -1325,6 +1317,14 @@ const Layout = () => {
                   {pendingDiscountCount > 99 ? '99+' : pendingDiscountCount}
                 </span>
               )}
+            </div>
+          )}
+
+          {/* HR & Payroll — only for people with the HR permission. */}
+          {hasPageAccess('HR') && (
+            <div className={`nav-item ${isActive('/hr') ? 'active' : ''}`} onClick={() => navigate('/hr')} title={collapsed ? 'HR & Payroll' : undefined} data-k-label="HR & Payroll">
+              <FiUsers className="nav-icon" />
+              {!collapsed && <span>HR &amp; Payroll</span>}
             </div>
           )}
 

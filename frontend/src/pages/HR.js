@@ -138,7 +138,7 @@ export default function HR() {
           {pay.lines.length === 0 ? <div className="k-sup-empty">Nobody to pay. Add staff on the Staff tab and give them a salary.</div> : (
             <div className="table-container">
               <table className="data-table k-hr-table">
-                <thead><tr><th>Person</th><th className="r">Basic</th><th className="r">Additions</th><th className="r">Shortages</th><th className="r">Advance</th><th className="r">Other</th><th className="r">Net pay</th><th className="r">Actions</th></tr></thead>
+                <thead><tr><th>Person</th><th>Job</th><th className="r">Basic</th><th className="r">Additions</th><th className="r">Shortages</th><th className="r">Advance</th><th className="r">Other</th><th className="r">Net pay</th><th className="r">Actions</th></tr></thead>
                 <tbody>
                   {pay.lines.map((l) => {
                     const d = l.details || {};
@@ -150,8 +150,8 @@ export default function HR() {
                             <button type="button" className="k-hr-expand" onClick={() => setOpen(isOpen ? null : l.staff_sync_id)} aria-expanded={isOpen}>
                               {isOpen ? <FiChevronDown /> : <FiChevronRight />} <b>{l.name}</b>
                             </button>
-                            <div className="k-sup-sub">{l.job_title || ''}</div>
                           </td>
+                          <td>{l.job_title || '—'}</td>
                           <td className="r k-num">{kwacha(l.basic)}</td>
                           <td className="r k-num">{l.additions ? kwacha(l.additions) : '—'}</td>
                           <td className={`r k-num${l.shortages > 0 ? ' k-hr-neg' : ''}`}>{l.shortages ? `−${kwacha(l.shortages)}` : '—'}</td>
@@ -166,7 +166,7 @@ export default function HR() {
                           </td>
                         </tr>
                         {isOpen && (
-                          <tr className="k-hr-detail"><td colSpan={8}>
+                          <tr className="k-hr-detail"><td colSpan={9}>
                             <div className="k-hr-cols">
                               <div>
                                 <h4>Shortages this month</h4>
@@ -218,11 +218,13 @@ export default function HR() {
           </div>
           <div className="table-container">
             <table className="data-table k-hr-table">
-              <thead><tr><th>Name</th><th>Job</th><th>Login</th><th className="r">Basic salary</th><th className="r">Annual leave left</th><th>Status</th><th className="r">Edit</th></tr></thead>
+              <thead><tr><th>Name</th><th>Job</th><th>Phone</th><th>NRC</th><th>Login</th><th className="r">Basic salary</th><th className="r">Annual leave left</th><th>Status</th><th className="r">Edit</th></tr></thead>
               <tbody>{staff.map((s) => (
                 <tr key={s.sync_id} className={s.status === 'Active' ? '' : 'is-inactive'}>
-                  <td><b>{s.name}</b><div className="k-sup-sub">{[s.phone, s.nrc && `NRC ${s.nrc}`].filter(Boolean).join(' · ')}</div></td>
+                  <td><b>{s.name}</b></td>
                   <td>{s.job_title || '—'}</td>
+                  <td>{s.phone || '—'}</td>
+                  <td>{s.nrc || '—'}</td>
                   <td className="k-sup-sub">{s.login_email || 'no login'}</td>
                   <td className={`r k-num${!(s.basic_salary > 0) ? ' k-hr-warn' : ''}`}>{s.basic_salary > 0 ? kwacha(s.basic_salary) : 'not set'}</td>
                   <td className="r k-num">{s.annual_left} of {s.annual_leave_days} days</td>

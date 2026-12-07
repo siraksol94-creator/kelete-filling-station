@@ -1775,3 +1775,8 @@
 }
 /* Phones: a row's action buttons wrap instead of running off the card. */
 @media (max-width: 768px) { .k-sup-actions { flex-wrap: wrap; white-space: normal; justify-content: flex-start; } }
+/* HR tables: every row on one line (desktop); the opened detail row wraps. */
+@media (min-width: 769px) {
+  .k-hr-table th, .k-hr-table td { white-space: nowrap; }
+  .k-hr-table tr.k-hr-detail td { white-space: normal; }
+}
