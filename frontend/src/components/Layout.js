@@ -687,6 +687,7 @@ const Layout = () => {
       '/hq/zra-purchases': 'HQ ZRA Purchase Queue',
       '/hq/zra-imports': 'HQ ZRA Import Queue',
       '/messages': 'Messages',
+      '/hr': 'HR & Payroll',
       // UX-6 — pages that showed "Dashboard" as their title.
       '/fuel/shifts': 'Attendant Shifts', '/fuel/credit-sales': 'Credit Sales', '/fuel/onecard-sales': '1Card Sales',
       '/fuel/cash-report': 'Fuel Cash Report', '/fuel/deliveries': 'Fuel Deliveries', '/fuel/tanks': 'Tanks',
@@ -759,6 +760,14 @@ const Layout = () => {
             <div className={`nav-item ${isActive('/dashboard') ? 'active' : ''}`} onClick={() => navigate('/dashboard')} title={collapsed ? t('dashboard') : undefined} data-k-label={t('dashboard')}>
               <FiGrid className="nav-icon" />
               {!collapsed && <span>{t('dashboard')}</span>}
+            </div>
+          )}
+
+          {/* HR & Payroll — only for people with the HR permission. */}
+          {hasPageAccess('HR') && (
+            <div className={`nav-item ${isActive('/hr') ? 'active' : ''}`} onClick={() => navigate('/hr')} title={collapsed ? 'HR & Payroll' : undefined} data-k-label="HR & Payroll">
+              <FiUsers className="nav-icon" />
+              {!collapsed && <span>HR &amp; Payroll</span>}
             </div>
           )}
 

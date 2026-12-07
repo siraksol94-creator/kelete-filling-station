@@ -38,7 +38,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 451,
+ "endpoint_count": 466,
  "endpoints": [
   {
    "method": "GET",
@@ -455,6 +455,7 @@
     "fuel/tank-ledger",
     "fuel/tanks",
     "hq/grn-archive",
+    "hr",
     "pos",
     "pos/cash-report",
     "pos/cashier",
@@ -3342,6 +3343,216 @@
    ]
   },
   {
+   "method": "DELETE",
+   "path": "/hr/adjustments/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/adjustments",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/hr/advances/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hr/advances",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/advances",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/hr/leave/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hr/leave",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/leave",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/payroll/:p/finalise",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/payroll/:p/reopen",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hr/payroll/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "PUT",
+   "path": "/hr/staff/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hr/staff",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/staff",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/waivers",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
    "method": "GET",
    "path": "/inventory/bin-card",
    "perms": [
@@ -3772,6 +3983,7 @@
     "fuel/tank-ledger",
     "fuel/tanks",
     "hq/grn-archive",
+    "hr",
     "pos",
     "pos/cash-report",
     "pos/cashier",
@@ -3835,6 +4047,7 @@
     "fuel/tank-ledger",
     "fuel/tanks",
     "hq/grn-archive",
+    "hr",
     "pos",
     "pos/cash-report",
     "pos/cashier",
@@ -5051,6 +5264,7 @@
     "fuel/credit-sales",
     "fuel/onecard-sales",
     "hq/vat-report",
+    "hr",
     "pos",
     "pos/cash-report",
     "pos/cashier",

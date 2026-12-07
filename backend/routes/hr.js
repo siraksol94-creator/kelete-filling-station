@@ -1,0 +1,238 @@
+// HR & Payroll API (decision 2026-12-07). Every route needs the HR permission
+// (Administrators have it; anyone else only if granted in Users → "HR &
+// Payroll"). Salaries and deductions are never sent to anyone else.
+// Rows refer to each other by sync_id (see migration 21). Payroll arithmetic
+// is in services/hrPayroll.js.
+const router = require('express').Router();
+const db = require('../config/database');
+const { auth, requirePagePerm } = require('../middleware/auth');
+const syncConfig = require('../config/syncConfig');
+const { randomUUID } = require('crypto');
+const { businessDate } = require('../config/businessTime');
+const { payroll, monthBounds, ADDITION_KINDS, DEDUCTION_KINDS, r2 } = require('../services/hrPayroll');
+
+router.use(auth, requirePagePerm('HR'));
+
+const fail = (res, status, error) => res.status(status).json({ error });
+const ymd = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+const ym = (v) => /^\d{4}-\d{2}$/.test(String(v || ''));
+const who = (req) => [req.user.firstName || req.user.name, req.user.lastName].filter(Boolean).join(' ') || req.user.email || 'HR';
+function stamp(req) {
+  const { branchId, deviceId } = syncConfig.getConfig();
+  return { sync_id: randomUUID(), tenant_id: syncConfig.getTenantId(req), branch_id: branchId || null, device_id: deviceId || null };
+}
+function insert(table, row) {
+  const keys = Object.keys(row);
+  const info = db.prepare(`INSERT INTO ${table} (${keys.join(', ')}, synced, created_at, updated_at) VALUES (${keys.map(() => '?').join(', ')}, 0, datetime('now'), datetime('now'))`).run(...keys.map((k) => row[k]));
+  return db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(info.lastInsertRowid);
+}
+const softDelete = (table, syncId) => db.prepare(`UPDATE ${table} SET deleted_at = datetime('now'), updated_at = datetime('now'), synced = 0 WHERE sync_id = ? AND deleted_at IS NULL`).run(syncId).changes;
+const isFinal = (period) => !!db.prepare('SELECT 1 FROM hr_payroll_runs WHERE period = ? AND deleted_at IS NULL').get(period);
+const staffBySync = (s) => db.prepare('SELECT * FROM hr_staff WHERE sync_id = ? AND deleted_at IS NULL').get(s);
+const wrap = (fn) => (req, res) => { try { fn(req, res); } catch (e) { fail(res, e.status || 500, e.message); } };
+
+// ── Staff ───────────────────────────────────────────────────────────────────
+// Everyone with a login appears automatically (a staff record is made for a
+// user the first time HR is opened); others are added by hand.
+function ensureStaffForUsers(req) {
+  const users = db.prepare(`SELECT u.* FROM users u WHERE u.deleted_at IS NULL AND u.sync_id IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM hr_staff s WHERE s.user_sync_id = u.sync_id AND s.deleted_at IS NULL)`).all();
+  for (const u of users) {
+    insert('hr_staff', {
+      ...stamp(req), user_sync_id: u.sync_id,
+      name: [u.first_name, u.last_name].filter(Boolean).join(' ') || u.email, job_title: u.role || null, phone: u.phone || null,
+      status: String(u.status || 'Active') === 'Inactive' ? 'Left' : 'Active', basic_salary: 0,
+    });
+  }
+}
+
+router.get('/staff', wrap((req, res) => {
+  ensureStaffForUsers(req);
+  const year = String(req.query.year || businessDate().slice(0, 4));
+  const rows = db.prepare(`
+    SELECT s.*, u.email AS login_email, u.role AS login_role,
+           (SELECT COALESCE(SUM(l.days), 0) FROM hr_leave l WHERE l.staff_sync_id = s.sync_id AND l.deleted_at IS NULL
+              AND l.kind = 'Annual' AND substr(l.from_date, 1, 4) = ?) AS annual_taken
+      FROM hr_staff s LEFT JOIN users u ON u.sync_id = s.user_sync_id
+     WHERE s.deleted_at IS NULL ORDER BY (s.status = 'Active') DESC, s.name`).all(year);
+  res.json(rows.map((r) => ({ ...r, annual_left: r2((Number(r.annual_leave_days) || 0) - r.annual_taken) })));
+}));
+
+const STAFF_FIELDS = ['name', 'job_title', 'phone', 'nrc', 'napsa_no', 'bank_name', 'bank_account', 'next_of_kin', 'next_of_kin_phone',
+  'start_date', 'end_date', 'status', 'basic_salary', 'annual_leave_days', 'notes'];
+function cleanStaff(body, partial) {
+  const out = {};
+  for (const k of STAFF_FIELDS) {
+    if (body[k] === undefined) continue;
+    let v = body[k];
+    if (k === 'basic_salary' || k === 'annual_leave_days') {
+      v = Number(v);
+      if (!Number.isFinite(v) || v < 0) throw Object.assign(new Error(`${k === 'basic_salary' ? 'Basic salary' : 'Leave days'} must be 0 or more.`), { status: 400 });
+    } else if (k === 'start_date' || k === 'end_date') {
+      v = v ? String(v) : null;
+      if (v && !ymd(v)) throw Object.assign(new Error('Dates look like 2026-12-31.'), { status: 400 });
+    } else if (k === 'status') {
+      v = v === 'Left' ? 'Left' : 'Active';
+    } else {
+      v = v == null ? null : String(v).trim() || null;
+    }
+    out[k] = v;
+  }
+  if (!partial && !out.name) throw Object.assign(new Error('Give the person a name.'), { status: 400 });
+  if (out.name === null) throw Object.assign(new Error('Give the person a name.'), { status: 400 });
+  return out;
+}
+
+router.post('/staff', wrap((req, res) => {
+  const row = insert('hr_staff', { ...stamp(req), ...cleanStaff(req.body || {}, false) });
+  res.status(201).json(row);
+}));
+
+router.put('/staff/:sync', wrap((req, res) => {
+  const s = staffBySync(req.params.sync);
+  if (!s) return fail(res, 404, 'Not found.');
+  const patch = cleanStaff(req.body || {}, true);
+  if (patch.status === 'Left' && !patch.end_date && !s.end_date) patch.end_date = businessDate();
+  const keys = Object.keys(patch);
+  if (keys.length) db.prepare(`UPDATE hr_staff SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = datetime('now'), synced = 0 WHERE id = ?`).run(...keys.map((k) => patch[k]), s.id);
+  res.json(staffBySync(req.params.sync));
+}));
+
+// ── Payroll ─────────────────────────────────────────────────────────────────
+router.get('/payroll/:period', wrap((req, res) => res.json(payroll(db, req.params.period))));
+
+router.post('/payroll/:period/finalise', wrap((req, res) => {
+  const period = req.params.period;
+  monthBounds(period);
+  if (isFinal(period)) return fail(res, 409, `${period} is already finalised.`);
+  const p = payroll(db, period);
+  if (!p.lines.length) return fail(res, 400, 'Nobody to pay this month.');
+  const out = db.transaction(() => {
+    const run = insert('hr_payroll_runs', { ...stamp(req), period, status: 'Final', finalised_by: who(req), finalised_at: new Date().toISOString(),
+      total_gross: p.totals.gross, total_deductions: r2(p.totals.shortages + p.totals.advance + p.totals.other_deductions), total_net: p.totals.net });
+    for (const l of p.lines) {
+      insert('hr_payroll_lines', { ...stamp(req), run_sync_id: run.sync_id, staff_sync_id: l.staff_sync_id, period, name: l.name, job_title: l.job_title,
+        basic: l.basic, additions: l.additions, gross: l.gross, shortages: l.shortages, advance: l.advance, other_deductions: l.other_deductions, net: l.net,
+        details_json: JSON.stringify(l.details) });
+      for (const a of l.details.advances) {
+        if (a.instalment > 0) insert('hr_advance_repayments', { ...stamp(req), advance_sync_id: a.advance_sync_id, staff_sync_id: l.staff_sync_id, period, amount: a.instalment });
+      }
+    }
+    return run;
+  })();
+  res.status(201).json({ run: out, ...payroll(db, period) });
+}));
+
+// Undo a finalised month (Administrators only): the frozen lines and the
+// advance repayments it recorded are removed; the month becomes a draft again.
+router.post('/payroll/:period/reopen', wrap((req, res) => {
+  if (req.user.role !== 'Administrator') return fail(res, 403, 'Only an Administrator can reopen a finalised month.');
+  const period = req.params.period;
+  const run = db.prepare('SELECT * FROM hr_payroll_runs WHERE period = ? AND deleted_at IS NULL').get(period);
+  if (!run) return fail(res, 404, `${period} is not finalised.`);
+  db.transaction(() => {
+    db.prepare(`UPDATE hr_payroll_lines SET deleted_at = datetime('now'), updated_at = datetime('now'), synced = 0 WHERE run_sync_id = ? AND deleted_at IS NULL`).run(run.sync_id);
+    db.prepare(`UPDATE hr_advance_repayments SET deleted_at = datetime('now'), updated_at = datetime('now'), synced = 0 WHERE period = ? AND deleted_at IS NULL`).run(period);
+    softDelete('hr_payroll_runs', run.sync_id);
+  })();
+  res.json(payroll(db, period));
+}));
+
+// ── A month's additions and other deductions ───────────────────────────────
+router.post('/adjustments', wrap((req, res) => {
+  const { staff_sync_id, period, kind, amount, note } = req.body || {};
+  if (!staffBySync(staff_sync_id)) return fail(res, 400, 'Pick a person.');
+  if (!ym(period)) return fail(res, 400, 'Month must look like 2026-12.');
+  if (![...ADDITION_KINDS, ...DEDUCTION_KINDS].includes(kind)) return fail(res, 400, 'Pick Allowance, Overtime, Bonus or Deduction.');
+  const amt = r2(amount);
+  if (!(amt > 0)) return fail(res, 400, 'The amount must be more than 0.');
+  if (isFinal(period)) return fail(res, 409, `${period} is finalised. Reopen it first.`);
+  res.status(201).json(insert('hr_adjustments', { ...stamp(req), staff_sync_id, period, kind, amount: amt, note: note ? String(note).trim() : null, created_by: who(req) }));
+}));
+router.delete('/adjustments/:sync', wrap((req, res) => {
+  const a = db.prepare('SELECT * FROM hr_adjustments WHERE sync_id = ? AND deleted_at IS NULL').get(req.params.sync);
+  if (!a) return fail(res, 404, 'Not found.');
+  if (isFinal(a.period)) return fail(res, 409, `${a.period} is finalised. Reopen it first.`);
+  softDelete('hr_adjustments', a.sync_id);
+  res.json({ ok: true });
+}));
+
+// ── Waiving a shortage ──────────────────────────────────────────────────────
+router.post('/waivers', wrap((req, res) => {
+  const { staff_sync_id, source_key, period, amount, reason } = req.body || {};
+  if (!staffBySync(staff_sync_id)) return fail(res, 400, 'Pick a person.');
+  if (!ym(period)) return fail(res, 400, 'Month must look like 2026-12.');
+  if (!/^(cash_report|shift):[\w-]+$/.test(String(source_key || ''))) return fail(res, 400, 'Which shortage?');
+  if (!String(reason || '').trim()) return fail(res, 400, 'Say why it is waived.');
+  if (isFinal(period)) return fail(res, 409, `${period} is finalised. Reopen it first.`);
+  const p = payroll(db, period);
+  const line = p.lines.find((l) => l.staff_sync_id === staff_sync_id);
+  const sh = line && line.details.shortages.find((x) => x.source_key === source_key);
+  if (!sh) return fail(res, 400, 'That shortage is not on this person this month.');
+  const amt = r2(amount === undefined || amount === '' ? sh.amount : amount);
+  if (!(amt > 0) || amt > r2(sh.amount - sh.waived) + 0.004) return fail(res, 400, `Waive between K0.01 and K${r2(sh.amount - sh.waived).toFixed(2)}.`);
+  res.status(201).json(insert('hr_shortage_waivers', { ...stamp(req), staff_sync_id, source_key, period, amount: amt, reason: String(reason).trim(), waived_by: who(req) }));
+}));
+router.delete('/waivers/:sync', wrap((req, res) => {
+  const w = db.prepare('SELECT * FROM hr_shortage_waivers WHERE sync_id = ? AND deleted_at IS NULL').get(req.params.sync);
+  if (!w) return fail(res, 404, 'Not found.');
+  if (isFinal(w.period)) return fail(res, 409, `${w.period} is finalised. Reopen it first.`);
+  softDelete('hr_shortage_waivers', w.sync_id);
+  res.json({ ok: true });
+}));
+
+// ── Advances and staff loans ───────────────────────────────────────────────
+router.get('/advances', wrap((req, res) => {
+  const rows = db.prepare(`
+    SELECT a.*, s.name,
+           (SELECT COALESCE(SUM(r.amount), 0) FROM hr_advance_repayments r WHERE r.advance_sync_id = a.sync_id AND r.deleted_at IS NULL) AS repaid
+      FROM hr_advances a LEFT JOIN hr_staff s ON s.sync_id = a.staff_sync_id
+     WHERE a.deleted_at IS NULL ORDER BY a.date DESC, a.id DESC`).all();
+  res.json(rows.map((a) => ({ ...a, repaid: r2(a.repaid), remaining: r2(a.amount - a.repaid) })));
+}));
+router.post('/advances', wrap((req, res) => {
+  const { staff_sync_id, date, kind, amount, instalments, start_period, reason } = req.body || {};
+  if (!staffBySync(staff_sync_id)) return fail(res, 400, 'Pick a person.');
+  const d = date || businessDate();
+  if (!ymd(d)) return fail(res, 400, 'Dates look like 2026-12-31.');
+  const amt = r2(amount);
+  if (!(amt > 0)) return fail(res, 400, 'The amount must be more than 0.');
+  const n = parseInt(instalments, 10) || 1;
+  if (n < 1 || n > 60) return fail(res, 400, 'Pay it back over 1 to 60 months.');
+  const start = start_period || d.slice(0, 7);
+  if (!ym(start)) return fail(res, 400, 'Month must look like 2026-12.');
+  if (isFinal(start)) return fail(res, 409, `${start} is already finalised. Start the repayments from a later month.`);
+  res.status(201).json(insert('hr_advances', { ...stamp(req), staff_sync_id, date: d, kind: kind === 'Loan' ? 'Loan' : 'Advance', amount: amt, instalments: n, start_period: start, reason: reason ? String(reason).trim() : null, created_by: who(req) }));
+}));
+router.delete('/advances/:sync', wrap((req, res) => {
+  const a = db.prepare('SELECT * FROM hr_advances WHERE sync_id = ? AND deleted_at IS NULL').get(req.params.sync);
+  if (!a) return fail(res, 404, 'Not found.');
+  const repaid = db.prepare('SELECT COUNT(*) AS n FROM hr_advance_repayments WHERE advance_sync_id = ? AND deleted_at IS NULL').get(a.sync_id).n;
+  if (repaid) return fail(res, 409, 'Repayments have already been taken from pay; it cannot be deleted.');
+  softDelete('hr_advances', a.sync_id);
+  res.json({ ok: true });
+}));
+
+// ── Leave ───────────────────────────────────────────────────────────────────
+const LEAVE_KINDS = ['Annual', 'Sick', 'Unpaid', 'Other'];
+router.get('/leave', wrap((req, res) => {
+  const year = String(req.query.year || businessDate().slice(0, 4));
+  res.json(db.prepare(`SELECT l.*, s.name FROM hr_leave l LEFT JOIN hr_staff s ON s.sync_id = l.staff_sync_id
+    WHERE l.deleted_at IS NULL AND (substr(l.from_date, 1, 4) = ? OR substr(l.to_date, 1, 4) = ?) ORDER BY l.from_date DESC, l.id DESC`).all(year, year));
+}));
+router.post('/leave', wrap((req, res) => {
+  const { staff_sync_id, kind, from_date, to_date, days, note } = req.body || {};
+  if (!staffBySync(staff_sync_id)) return fail(res, 400, 'Pick a person.');
+  if (!ymd(from_date) || !ymd(to_date)) return fail(res, 400, 'Dates look like 2026-12-31.');
+  if (to_date < from_date) return fail(res, 400, 'The last day is before the first day.');
+  const calendar = Math.round((Date.parse(to_date) - Date.parse(from_date)) / 86400000) + 1;
+  const d = days === undefined || days === '' ? calendar : Number(days);
+  if (!(d > 0) || d > calendar) return fail(res, 400, `Days off must be between 0.5 and ${calendar}.`);
+  res.status(201).json(insert('hr_leave', { ...stamp(req), staff_sync_id, kind: LEAVE_KINDS.includes(kind) ? kind : 'Annual', from_date, to_date, days: d, note: note ? String(note).trim() : null, created_by: who(req) }));
+}));
+router.delete('/leave/:sync', wrap((req, res) => {
+  if (!softDelete('hr_leave', req.params.sync)) return fail(res, 404, 'Not found.');
+  res.json({ ok: true });
+}));
+
+module.exports = router;

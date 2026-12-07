@@ -564,6 +564,15 @@
    "covers": "Dashboard, Profit Report, Cash Book",
    "what": "ux/viewScope.js + ux/ScopeSwitch.js: a shop has one view (Shop); a fuel station picks Fuel (default), Shop or Whole station, remembered per screen on the device; head office keeps the whole picture. Profit Report (ux/profitModel.js scopeView): a shop shows only shop columns and goes down to net profit; at a fuel station Fuel and Shop each show their own side to gross profit (expenses are station-wide), Whole station as before; the print follows the view. Dashboard: Fuel view = forecourt with fuel takings only and the Fuel shortcut; Shop view = till shortcuts, shop takings this week and Shop & stock; Whole station as before. Cash Book: no Fuel takings filter at a shop. No migration, no API change.",
    "migrations": []
+  },
+  {
+   "n": 76,
+   "subject": "HR & Payroll: staff, payroll with shortages deducted, advances, leave (migration 21)",
+   "covers": "HR",
+   "what": "Migration 21 (additive, new tables only): hr_staff, hr_adjustments, hr_shortage_waivers, hr_advances, hr_advance_repayments, hr_leave, hr_payroll_runs, hr_payroll_lines; rows refer to each other by sync_id and all sync (routes/sync.js and services/syncService.js). routes/hr.js (/api/hr, HR permission; Administrators have it, others only if granted in Users): staff (every login listed automatically, others added by hand), payroll per month (services/hrPayroll.js: gross = basic + allowance/overtime/bonus; net = gross - shortages - advance instalments - other deductions; shortages = negative cash-report differences per cashier and negative closed attendant-shift variances; All-cashiers reports listed, not deducted; overs never paid; a manager waives with a reason), finalise (frozen lines + advance repayments) and reopen (Administrators), advances/loans in instalments, leave with annual days left. pages/HR.js with payslip print (ux/hrModel.js). Permission matrix: 15 HR endpoints, HR permission only.",
+   "migrations": [
+    21
+   ]
   }
  ],
  "migrations": [
@@ -646,6 +655,10 @@
   {
    "version": 20,
    "name": "show_weather"
+  },
+  {
+   "version": 21,
+   "name": "hr_tables"
   }
  ],
  "tag_patterns_that_trigger_old_workflows": [

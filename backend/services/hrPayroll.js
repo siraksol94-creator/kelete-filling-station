@@ -1,0 +1,135 @@
+// HR & Payroll — one month's pay per person (decision 2026-12-07).
+//
+//   gross = basic salary + additions (allowance / overtime / bonus)
+//   net   = gross − shortages (after waivers) − advance instalments − other deductions
+//
+// Shortages are found automatically, for people who have a login:
+//   • shop: a cash report for that cashier with a negative difference
+//     (cash_reports.cashier_id = the user; "All cashiers" reports, id 0,
+//     can't be put on one person — they are listed as unassigned, not deducted);
+//   • fuel: a closed attendant shift for that attendant with a negative
+//     variance (attendant_shifts.variance).
+// Over-collections are never paid out. A manager can waive all or part of any
+// shortage with a reason (hr_shortage_waivers, keyed by the shortage's source).
+// Advances / staff loans come back in equal instalments from their start
+// month until repaid; finalising a month records what was taken.
+// A finalised month is frozen (hr_payroll_lines) and is what payslips show.
+
+const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const hasTable = (db, t) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?").get(t);
+const hasCol = (db, t, c) => { try { return db.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c); } catch (_) { return false; } };
+
+const ADDITION_KINDS = ['Allowance', 'Overtime', 'Bonus'];
+const DEDUCTION_KINDS = ['Deduction'];
+
+function monthBounds(period) {
+  if (!/^\d{4}-\d{2}$/.test(String(period || ''))) throw Object.assign(new Error('Month must look like 2026-12.'), { status: 400 });
+  const [y, m] = period.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  return { from: `${period}-01`, to: last };
+}
+
+// Every shortage in the month, per user sync_id. Source keys are stable
+// across devices (they use sync_ids), so a waiver made on one PC applies on
+// every PC.
+function shortagesFor(db, period) {
+  const { from, to } = monthBounds(period);
+  const byUser = new Map();
+  const unassigned = [];
+  const add = (userSync, s) => {
+    if (!userSync) { unassigned.push(s); return; }
+    if (!byUser.has(userSync)) byUser.set(userSync, []);
+    byUser.get(userSync).push(s);
+  };
+  if (hasTable(db, 'cash_reports')) {
+    const rows = db.prepare(`
+      SELECT cr.sync_id, cr.date, cr.difference, cr.cashier_id, u.sync_id AS user_sync_id
+        FROM cash_reports cr LEFT JOIN users u ON u.id = cr.cashier_id
+       WHERE cr.deleted_at IS NULL AND cr.date BETWEEN ? AND ? AND cr.difference < -0.004`).all(from, to);
+    for (const r of rows) {
+      const s = { source_key: `cash_report:${r.sync_id}`, kind: 'Shop cash report', date: r.date, amount: r2(-r.difference) };
+      add(r.cashier_id ? r.user_sync_id : null, s);
+    }
+  }
+  if (hasTable(db, 'attendant_shifts') && hasCol(db, 'attendant_shifts', 'variance')) {
+    const dateExpr = hasCol(db, 'attendant_shifts', 'shift_date') ? 'COALESCE(s.shift_date, DATE(s.closed_at))' : 'DATE(s.closed_at)';
+    const rows = db.prepare(`
+      SELECT s.sync_id, ${dateExpr} AS date, s.variance, u.sync_id AS user_sync_id
+        FROM attendant_shifts s LEFT JOIN users u ON u.id = s.attendant_user_id
+       WHERE s.closed_at IS NOT NULL AND COALESCE(s.status, '') NOT IN ('Open', 'Deleted', 'Void')
+         AND s.variance < -0.004 AND ${dateExpr} BETWEEN ? AND ?`).all(from, to);
+    for (const r of rows) add(r.user_sync_id, { source_key: `shift:${r.sync_id}`, kind: 'Fuel shift', date: r.date, amount: r2(-r.variance) });
+  }
+  return { byUser, unassigned };
+}
+
+// What each advance still owes, and this month's instalment.
+function advanceInstalments(db, staffSync, period) {
+  const adv = db.prepare(`SELECT * FROM hr_advances WHERE staff_sync_id = ? AND deleted_at IS NULL AND start_period <= ? ORDER BY date, id`).all(staffSync, period);
+  const out = [];
+  for (const a of adv) {
+    const paid = db.prepare(`SELECT COALESCE(SUM(amount), 0) AS t FROM hr_advance_repayments WHERE advance_sync_id = ? AND deleted_at IS NULL AND period <> ?`).get(a.sync_id, period).t;
+    const remaining = r2(a.amount - paid);
+    if (remaining <= 0.004) continue;
+    const per = r2(a.amount / Math.max(1, Number(a.instalments) || 1));
+    out.push({ advance_sync_id: a.sync_id, kind: a.kind, date: a.date, reason: a.reason, amount: a.amount, remaining_before: remaining, instalment: r2(Math.min(per, remaining)) });
+  }
+  return out;
+}
+
+// The month for everyone: a frozen final run if there is one, else a draft.
+function payroll(db, period) {
+  monthBounds(period);
+  const run = db.prepare(`SELECT * FROM hr_payroll_runs WHERE period = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1`).get(period);
+  if (run) {
+    const lines = db.prepare(`SELECT * FROM hr_payroll_lines WHERE run_sync_id = ? AND deleted_at IS NULL ORDER BY name`).all(run.sync_id)
+      .map((l) => ({ ...l, details: safeJson(l.details_json) }));
+    // Unassigned shortages ("All cashiers" reports) are never deducted, so
+    // they are read live for information.
+    return { period, status: 'final', run, lines, unassigned: shortagesFor(db, period).unassigned, totals: totalsOf(lines) };
+  }
+  const { from, to } = monthBounds(period);
+  const staff = db.prepare(`SELECT * FROM hr_staff WHERE deleted_at IS NULL
+      AND (status = 'Active' OR (end_date IS NOT NULL AND end_date >= ?))
+      AND (start_date IS NULL OR start_date <= ?) ORDER BY name`).all(from, to);
+  const { byUser, unassigned } = shortagesFor(db, period);
+  const lines = staff.map((s) => lineFor(db, s, period, byUser));
+  return { period, status: 'draft', run: null, lines, unassigned, totals: totalsOf(lines) };
+}
+
+function lineFor(db, s, period, byUser) {
+  const adj = db.prepare(`SELECT * FROM hr_adjustments WHERE staff_sync_id = ? AND period = ? AND deleted_at IS NULL ORDER BY id`).all(s.sync_id, period);
+  const additions = adj.filter((a) => ADDITION_KINDS.includes(a.kind));
+  const otherDed = adj.filter((a) => DEDUCTION_KINDS.includes(a.kind));
+  const waivers = new Map();
+  for (const w of db.prepare(`SELECT * FROM hr_shortage_waivers WHERE staff_sync_id = ? AND deleted_at IS NULL`).all(s.sync_id)) {
+    waivers.set(w.source_key, { amount: r2((waivers.get(w.source_key)?.amount || 0) + w.amount), reason: w.reason, sync_id: w.sync_id });
+  }
+  const shortages = (s.user_sync_id ? byUser.get(s.user_sync_id) || [] : []).map((x) => {
+    const w = waivers.get(x.source_key);
+    const waived = r2(Math.min(x.amount, w ? w.amount : 0));
+    return { ...x, waived, waiver_reason: w ? w.reason : null, deducted: r2(x.amount - waived) };
+  });
+  const adv = advanceInstalments(db, s.sync_id, period);
+  const basic = r2(s.basic_salary);
+  const add = r2(additions.reduce((t, a) => t + a.amount, 0));
+  const gross = r2(basic + add);
+  const shortTotal = r2(shortages.reduce((t, x) => t + x.deducted, 0));
+  const advTotal = r2(adv.reduce((t, a) => t + a.instalment, 0));
+  const other = r2(otherDed.reduce((t, a) => t + a.amount, 0));
+  const net = r2(gross - shortTotal - advTotal - other);
+  return {
+    staff_sync_id: s.sync_id, name: s.name, job_title: s.job_title, user_sync_id: s.user_sync_id,
+    basic, additions: add, gross, shortages: shortTotal, advance: advTotal, other_deductions: other, net,
+    details: { additions, other_deductions: otherDed, shortages, advances: adv, below_zero: net < 0 },
+  };
+}
+
+function totalsOf(lines) {
+  const sum = (k) => r2(lines.reduce((t, l) => t + (Number(l[k]) || 0), 0));
+  return { people: lines.length, gross: sum('gross'), shortages: sum('shortages'), advance: sum('advance'), other_deductions: sum('other_deductions'), net: sum('net') };
+}
+
+function safeJson(s) { try { return s ? JSON.parse(s) : null; } catch (_) { return null; } }
+
+module.exports = { payroll, shortagesFor, advanceInstalments, monthBounds, ADDITION_KINDS, DEDUCTION_KINDS, r2 };

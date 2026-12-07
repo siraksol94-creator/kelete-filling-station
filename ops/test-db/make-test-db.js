@@ -188,6 +188,23 @@ async function yesterdaysUnreportedSale(call) {
   return yesterday;
 }
 
+// HR & Payroll: salaries, a guard without a login, a cash report where the
+// cashier was K150 short (3 days ago), and an advance for the guard.
+async function hrSeed(call, cashierId) {
+  const staff = await call('GET', '/api/hr/staff');
+  const byEmail = (e) => staff.find((s) => s.login_email === e);
+  await call('PUT', `/api/hr/staff/${byEmail(ADMIN.email).sync_id}`, { job_title: 'Station Manager', basic_salary: 6500, start_date: '2025-01-06' });
+  await call('PUT', `/api/hr/staff/${byEmail(CASHIER.email).sync_id}`, { job_title: 'Cashier', basic_salary: 3500, start_date: '2025-03-01', nrc: '234567/11/1' });
+  const guard = await call('POST', '/api/hr/staff', { name: 'Joseph Banda', job_title: 'Guard', basic_salary: 2500, start_date: '2025-05-12', phone: '+260 97 0000000' });
+  const d = new Date(businessDate() + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 3);
+  await call('POST', '/api/cash-reports', {
+    // kept inside this month, so it shows on this month's payroll
+    date: [d.toISOString().slice(0, 10), businessDate().slice(0, 8) + '01'].sort().pop(), cashier_id: cashierId, initial_change: 0, expenses: 0, pending: 0,
+    total: 850, after_change: 850, expected: 1000, difference: -150, status: 'Short', k_received: 850, cash: 850, comment: 'Test data: K150 short',
+  });
+  await call('POST', '/api/hr/advances', { staff_sync_id: guard.sync_id, kind: 'Advance', amount: 1000, instalments: 2, reason: 'School fees' });
+}
+
 async function main() {
   const server = http.createServer(app);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -216,6 +233,7 @@ async function main() {
   }
   // Opening stock lands in the store; the till sells from sales stock.
   await call('POST', '/api/products/bulk-siv-store-to-sales', { password: SIV_PASSWORD });
+  await hrSeed(call, cashierId);
   const inv = await call('GET', '/api/inventory');
   const sellable = inv.filter((p) => parseFloat(p.sales_balance) > 0).length;
   const owed = SHOP ? await yesterdaysUnreportedSale(call) : null;
@@ -243,6 +261,9 @@ async function main() {
       '  If you close one, open a new shift on Attendant Shifts before selling again.',
       '  At this fuel station the till hides BREAD LOAF (Bakery = shops only).',
     ]),
+    '',
+    'HR & Payroll (menu: HR & Payroll, Administrator only): salaries set; Test Cashier was K150 short',
+    '  on a cash report 3 days ago (comes off this month\'s pay); guard Joseph Banda has a K1,000 advance.',
     '',
     'Items and barcodes (type a barcode into the till search box and press Enter, or scan it)',
     ...ITEMS.flatMap((it) => [

@@ -20,6 +20,14 @@ const ACTIONS = ['View', 'Add', 'Edit', 'Delete'];
 // doesn't see irrelevant branch toggles and vice versa.
 const PAGE_GROUPS = [
   {
+    // HR & Payroll (2026-12-07): salaries, shortages deducted from pay,
+    // advances, leave. Nobody but Administrators unless ticked here.
+    group: 'HR',
+    pages: [
+      { key: 'HR', label: 'HR & Payroll (staff, salaries, payslips)', context: 'both' },
+    ],
+  },
+  {
     group: 'Dashboard',
     pages: [
       // Landing page for HQ operators — cross-branch snapshot. Ungated

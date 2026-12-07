@@ -366,4 +366,74 @@ module.exports = [
       if (!cols.includes('show_weather')) db.exec('ALTER TABLE business_settings ADD COLUMN show_weather INTEGER NOT NULL DEFAULT 0');
     },
   },
+  {
+    version: 21,
+    name: 'hr_tables',
+    // HR & Payroll (decision 2026-12-07; routes/hr.js, services/hrPayroll.js).
+    // New tables only. Every row carries the usual sync columns and refers to
+    // other rows by sync_id (staff_sync_id, user_sync_id, …), never by local
+    // id, because ids differ between a till and the VPS. All sync like
+    // cash_reports (routes/sync.js + services/syncService.js SYNC_TABLES).
+    //   hr_staff              one person: a login (user_sync_id) or not
+    //   hr_adjustments        a month's allowance / overtime / bonus / other deduction
+    //   hr_shortage_waivers   a manager waiving (part of) one shortage, with the reason
+    //   hr_advances           an advance or staff loan, paid back over N months
+    //   hr_advance_repayments what each finalised payroll took back
+    //   hr_leave              days off (annual / sick / unpaid / other)
+    //   hr_payroll_runs       one finalised month
+    //   hr_payroll_lines      that month's figures per person, frozen
+    up(db) {
+      const sync = `sync_id TEXT, tenant_id TEXT, branch_id TEXT, device_id TEXT, synced INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')), deleted_at TEXT`;
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS hr_staff (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_sync_id TEXT, name TEXT NOT NULL, job_title TEXT, phone TEXT, nrc TEXT, napsa_no TEXT,
+          bank_name TEXT, bank_account TEXT, next_of_kin TEXT, next_of_kin_phone TEXT,
+          start_date TEXT, end_date TEXT, status TEXT NOT NULL DEFAULT 'Active',
+          basic_salary REAL NOT NULL DEFAULT 0, annual_leave_days REAL NOT NULL DEFAULT 24, notes TEXT,
+          ${sync});
+        CREATE TABLE IF NOT EXISTS hr_adjustments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          staff_sync_id TEXT NOT NULL, period TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL DEFAULT 0, note TEXT, created_by TEXT,
+          ${sync});
+        CREATE TABLE IF NOT EXISTS hr_shortage_waivers (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          staff_sync_id TEXT NOT NULL, source_key TEXT NOT NULL, period TEXT NOT NULL, amount REAL NOT NULL DEFAULT 0, reason TEXT NOT NULL, waived_by TEXT,
+          ${sync});
+        CREATE TABLE IF NOT EXISTS hr_advances (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          staff_sync_id TEXT NOT NULL, date TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'Advance', amount REAL NOT NULL,
+          instalments INTEGER NOT NULL DEFAULT 1, start_period TEXT NOT NULL, reason TEXT, created_by TEXT,
+          ${sync});
+        CREATE TABLE IF NOT EXISTS hr_advance_repayments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          advance_sync_id TEXT NOT NULL, staff_sync_id TEXT NOT NULL, period TEXT NOT NULL, amount REAL NOT NULL,
+          ${sync});
+        CREATE TABLE IF NOT EXISTS hr_leave (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          staff_sync_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'Annual', from_date TEXT NOT NULL, to_date TEXT NOT NULL,
+          days REAL NOT NULL, note TEXT, created_by TEXT,
+          ${sync});
+        CREATE TABLE IF NOT EXISTS hr_payroll_runs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          period TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Final', finalised_by TEXT, finalised_at TEXT,
+          total_gross REAL NOT NULL DEFAULT 0, total_deductions REAL NOT NULL DEFAULT 0, total_net REAL NOT NULL DEFAULT 0,
+          ${sync});
+        CREATE TABLE IF NOT EXISTS hr_payroll_lines (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          run_sync_id TEXT NOT NULL, staff_sync_id TEXT NOT NULL, period TEXT NOT NULL, name TEXT, job_title TEXT,
+          basic REAL NOT NULL DEFAULT 0, additions REAL NOT NULL DEFAULT 0, gross REAL NOT NULL DEFAULT 0,
+          shortages REAL NOT NULL DEFAULT 0, advance REAL NOT NULL DEFAULT 0, other_deductions REAL NOT NULL DEFAULT 0,
+          net REAL NOT NULL DEFAULT 0, details_json TEXT,
+          ${sync});
+      `);
+      for (const t of ['hr_staff', 'hr_adjustments', 'hr_shortage_waivers', 'hr_advances', 'hr_advance_repayments', 'hr_leave', 'hr_payroll_runs', 'hr_payroll_lines']) {
+        db.exec(`CREATE INDEX IF NOT EXISTS idx_${t}_sync_id ON ${t} (sync_id)`);
+      }
+      db.exec('CREATE INDEX IF NOT EXISTS idx_hr_adjustments_period ON hr_adjustments (period, staff_sync_id)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_hr_leave_staff ON hr_leave (staff_sync_id, from_date)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_hr_lines_run ON hr_payroll_lines (run_sync_id)');
+    },
+  },
 ];
