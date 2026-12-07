@@ -603,6 +603,13 @@
    "migrations": [
     22
    ]
+  },
+  {
+   "n": 81,
+   "subject": "Menu label shows where the person works: a shop cashier at a fuel station reads Shop",
+   "covers": "Menu",
+   "what": "Layout.js: the label under the business name used the branch type for everyone; it now uses ux/viewScope.js badgeKindFor(kind, sides): a person with shop rights and no Fuel station right at a fuel station reads Shop; everyone else reads the branch (Fuel station / Shop / Head office). No API change.",
+   "migrations": []
   }
  ],
  "migrations": [

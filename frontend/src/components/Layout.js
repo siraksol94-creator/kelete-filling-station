@@ -19,6 +19,8 @@ import ChangePasswordModal from './ChangePasswordModal';
 // UX-6 — Find a screen, recently used screens, keyboard use of the menu.
 import MenuFinder, { useMenuKeyboard } from '../ux/MenuFinder';
 import { numericColumns } from '../ux/tableModel';
+import { useSides } from '../ux/ScopeSwitch';
+import { badgeKindFor } from '../ux/viewScope';
 import { branchKind, hasForecourt, KIND_LABEL } from '../ux/branchType';
 import { groupForPath, pushRecent, loadRecent, saveRecent } from '../ux/navModel';
 
@@ -62,6 +64,10 @@ const Layout = () => {
   // The Fuel Station menu needs a fuel station AND the person's "Fuel station"
   // right (Administrators have it). A shop cashier never sees it.
   const isFuelMode = hasForecourt(kind) && (isAllAccess() || hasPageAccess('Fuel'));
+  // The label under the business name: where this person works (a shop
+  // cashier at a fuel station reads "Shop").
+  const sides = useSides();
+  const badgeKind = badgeKindFor(kind, sides);
   // v1.3.2 — branches are pure POS / receive points. Several sidebar
   // entries (procurement, supplier mgmt, supplier AP, equity / loans /
   // shareholders, etc.) are HQ-only. When `branchOnly` is true we hide
@@ -731,7 +737,7 @@ const Layout = () => {
             <div className="sidebar-brand">
               <h2>Kelete{hq ? ' HQ' : ''}</h2>
               {/* 2026-11-28 — what kind of place this is, in its colour (ux/branchType.js) */}
-              <p><span className={`k-kind k-kind-${kind}`}>{KIND_LABEL[kind]}</span></p>
+              <p><span className={`k-kind k-kind-${badgeKind}`}>{KIND_LABEL[badgeKind]}</span></p>
             </div>
           )}
           {/* UX-6 — phones: a clear way out of the menu */}

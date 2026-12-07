@@ -97,3 +97,13 @@ test('rights: a Fuel right means nothing at a shop; someone with neither keeps t
   assert.deepEqual(scopesForUser('shop', { fuel: false, shop: false }), ['shop']);
   assert.deepEqual(scopesForUser('fuel', sidesFor({ kind: 'fuel', hasPage: has('AccountPayables') })), ['station']);
 });
+
+import { badgeKindFor } from '../../src/ux/viewScope';
+test('menu label: a shop cashier at a fuel station reads Shop; everyone else the branch', () => {
+  assert.equal(badgeKindFor('fuel', { fuel: false, shop: true }), 'shop');
+  assert.equal(badgeKindFor('fuel', { fuel: true, shop: false }), 'fuel');
+  assert.equal(badgeKindFor('fuel', { fuel: true, shop: true }), 'fuel');
+  assert.equal(badgeKindFor('fuel', { fuel: false, shop: false }), 'fuel');
+  assert.equal(badgeKindFor('shop', { fuel: false, shop: true }), 'shop');
+  assert.equal(badgeKindFor('hq', { fuel: false, shop: true }), 'hq');
+});

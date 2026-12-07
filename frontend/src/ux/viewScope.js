@@ -52,3 +52,11 @@ export function scopesForUser(kind, sides) {
   if (s.shop) return ['shop'];
   return ['station'];
 }
+
+// The label under the business name in the menu: where THIS person works.
+// A shop cashier at a fuel station reads "Shop", not "Fuel station".
+export function badgeKindFor(kind, sides) {
+  const s = sides || {};
+  if (kind === 'fuel' && !s.fuel && s.shop) return 'shop';
+  return kind;
+}
