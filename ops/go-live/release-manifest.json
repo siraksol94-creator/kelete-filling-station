@@ -594,6 +594,15 @@
    "covers": "HR",
    "what": "pages/HR.js: the expandable panel under a payroll row (Shortages this month / Additions and deductions / Advance repayments, with None lines) is gone. The row itself carries the details on one line: additions +K…, shortages −K… · K… waived, advance −K… · K… left; hover a figure for where it came from. A Waive button appears on the row when the person has a shortage (pick which, amount, reason); the Add box lists the month's existing additions and deductions with a remove button. No API change.",
    "migrations": []
+  },
+  {
+   "n": 80,
+   "subject": "Fuel station right: a shop cashier sees no fuel, a fuel attendant no shop (migration 22)",
+   "covers": "Rights, menu, Dashboard, fuel screens",
+   "what": "New right in Users: \"Fuel station\" (page key Fuel). Fuel screens (Attendant Shifts, Credit Sales, 1Card, Fuel Cash Report, Tanks, dips, ledger, Deliveries, Pumps, Fleet) need it (Administrators have every right; Fuel Grades stays Administrator-only); the Fuel Station menu needs it; the permission matrix makes 48 fuel endpoints Fuel-gated (were open to any logged-in user). Dashboard and Profit Report views follow each person's rights (ux/viewScope.js sidesFor / scopesForUser): shop rights only -> Shop view only; Fuel only -> Fuel view only; both or Administrator -> Fuel | Shop | Whole station. Migration 22 (only adds rights): at a fuel station every existing non-Administrator account without All is given Fuel:View/Add/Edit/Delete once, so nobody is locked out on upgrade; at a shop nothing changes. Test fixtures give the fuel test staff the right.",
+   "migrations": [
+    22
+   ]
   }
  ],
  "migrations": [
@@ -680,6 +689,10 @@
   {
    "version": 21,
    "name": "hr_tables"
+  },
+  {
+   "version": 22,
+   "name": "fuel_right_for_existing_staff"
   }
  ],
  "tag_patterns_that_trigger_old_workflows": [

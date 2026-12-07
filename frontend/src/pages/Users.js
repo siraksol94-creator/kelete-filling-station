@@ -28,6 +28,14 @@ const PAGE_GROUPS = [
     ],
   },
   {
+    // 2026-12-07 — the forecourt. Without it a person (a shop cashier) sees
+    // no fuel menu, no forecourt on the Dashboard and no fuel screens.
+    group: 'Fuel station',
+    pages: [
+      { key: 'Fuel', label: 'Fuel station (shifts, credit & 1Card tickets, fuel cash report, tanks)', context: 'branch' },
+    ],
+  },
+  {
     group: 'Dashboard',
     pages: [
       // Landing page for HQ operators — cross-branch snapshot. Ungated

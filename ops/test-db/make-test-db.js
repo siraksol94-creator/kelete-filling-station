@@ -37,6 +37,8 @@ const SHOP = process.argv.includes('--shop');
 
 const ADMIN = { email: 'admin@test.local', password: 'Test1234!' };
 const CASHIER = { email: 'cashier@test.local', password: 'Test1234!' };
+// A fuel attendant: the Fuel station right only, no shop rights (fuel stations only).
+const ATTENDANT = { email: 'attendant@test.local', password: 'Test1234!' };
 const BUSINESS = 'KELETE TEST DATA';
 const SIV_PASSWORD = '108120'; // the store → sales bulk transfer's built-in password (routes/products.js)
 
@@ -217,6 +219,7 @@ async function main() {
   await call('PUT', '/api/settings/business', { business_name: BUSINESS, business_type: SHOP ? 'grocery' : 'fuel' });
   const cashier = await call('POST', '/api/users', { firstName: 'Test', lastName: 'Cashier', email: CASHIER.email, password: CASHIER.password, role: 'Cashier', permissions: ['POS', 'CashReport:View', 'CashReport:Add'] });
   const cashierId = cashier.id || (cashier.user && cashier.user.id);
+  if (!SHOP) await call('POST', '/api/users', { firstName: 'Test', lastName: 'Attendant', email: ATTENDANT.email, password: ATTENDANT.password, role: 'Cashier', permissions: ['Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete'] });
   const tanks = SHOP ? null : await forecourt(call, first.user.id, cashierId);
   await suppliers(call, tanks);
 
@@ -250,7 +253,8 @@ async function main() {
     '',
     'Logins',
     `  Administrator  ${ADMIN.email}  /  ${ADMIN.password}`,
-    `  Cashier        ${CASHIER.email}  /  ${CASHIER.password}`,
+    `  Cashier        ${CASHIER.email}  /  ${CASHIER.password}   (shop cashier: till rights, no fuel)`,
+    ...(SHOP ? [] : [`  Attendant      ${ATTENDANT.email}  /  ${ATTENDANT.password}   (fuel attendant: Fuel station right, no shop)`]),
     ...(SHOP ? [
       '  Shop: no attendant shifts needed.',
       `  The cashier sold 2 x COLA on ${owed} and no cash report was saved, so the`,

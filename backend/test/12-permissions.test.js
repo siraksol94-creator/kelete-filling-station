@@ -72,9 +72,10 @@ describe('permissions work exactly as on the screens', () => {
     assert.ok(!denied(await app.request('PUT', '/api/products/999999', { token: tok.storeman, body: { name: 'x' } })));
     assert.ok(denied(await app.request('GET', '/api/payment-vouchers', { token: tok.storeman })));
   });
-  test('a user with no permissions keeps what every logged-in user sees (menu bar, messages, fuel screens)', async () => {
+  test('a user with no permissions keeps what every logged-in user sees (menu bar, messages) — but no fuel screens (2026-12-07)', async () => {
     assert.equal((await app.request('GET', '/api/notifications/badges', { token: tok.nothing })).status === 403, false);
-    assert.equal((await app.request('GET', '/api/fuel-grades', { token: tok.nothing })).status, 200);
+    // Fuel screens need the Fuel station right now (a shop cashier sees no fuel).
+    assert.ok(denied(await app.request('GET', '/api/fuel-grades', { token: tok.nothing })));
     assert.ok(denied(await app.request('GET', '/api/payment-vouchers', { token: tok.nothing })));
   });
   test('Administrators and "All" users are not limited', async () => {

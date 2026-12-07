@@ -76,3 +76,24 @@ test('cash book: a shop has no "Fuel takings" filter', () => {
   assert.ok(!cashFilters('shop').some((f) => f.key === 'fuel'));
   assert.ok(cashFilters('fuel').some((f) => f.key === 'fuel'));
 });
+
+// Who works where (2026-12-07).
+import { sidesFor, scopesForUser } from '../../src/ux/viewScope';
+const has = (...pages) => (p) => pages.includes(p);
+
+test('rights: a shop cashier sees only the shop; a fuel attendant only fuel; both or admin see all three views', () => {
+  const cashier = sidesFor({ kind: 'fuel', hasPage: has('POS', 'CashReport') });
+  assert.deepEqual(cashier, { fuel: false, shop: true });
+  assert.deepEqual(scopesForUser('fuel', cashier), ['shop']);
+  const attendant = sidesFor({ kind: 'fuel', hasPage: has('Fuel') });
+  assert.deepEqual(attendant, { fuel: true, shop: false });
+  assert.deepEqual(scopesForUser('fuel', attendant), ['fuel']);
+  assert.deepEqual(scopesForUser('fuel', sidesFor({ kind: 'fuel', hasPage: has('Fuel', 'POS') })), ['fuel', 'shop', 'station']);
+  assert.deepEqual(scopesForUser('fuel', sidesFor({ kind: 'fuel', allAccess: true })), ['fuel', 'shop', 'station']);
+});
+
+test('rights: a Fuel right means nothing at a shop; someone with neither keeps the whole picture', () => {
+  assert.deepEqual(sidesFor({ kind: 'shop', hasPage: has('Fuel') }), { fuel: false, shop: false });
+  assert.deepEqual(scopesForUser('shop', { fuel: false, shop: false }), ['shop']);
+  assert.deepEqual(scopesForUser('fuel', sidesFor({ kind: 'fuel', hasPage: has('AccountPayables') })), ['station']);
+});

@@ -24,3 +24,31 @@ export function showsPart(scope, part) {
   if (scope === 'station') return true;
   return part === scope;
 }
+
+// ── Who works where (decision 2026-12-07) ────────────────────────────────
+// A person's rights decide which side they see:
+//   fuel — the "Fuel station" right (Users → Fuel station), at a fuel station;
+//   shop — any shop right (the till, cash report, sales reports, shop stock…).
+// Administrators and "All" users have both. A shop cashier (shop rights, no
+// Fuel) never sees the forecourt; a fuel attendant (Fuel, no shop rights)
+// never sees the shop. Someone with neither (an accountant, say) keeps the
+// whole picture, as before.
+export const SHOP_PAGES = ['POS', 'Cashier', 'Dispatch', 'SalesReport', 'SalesInventory', 'CashReport', 'SalesBinCard',
+  'VATReport', 'SalesStockCard', 'QuickPrice', 'OpeningBalance', 'SalesReturns', 'EmptyVouchers', 'StockReconciliation',
+  'IncomingStock', 'BranchTransfers'];
+
+// hasPage(page) → does this person have any right on that page.
+export function sidesFor({ kind, allAccess = false, hasPage = () => false }) {
+  if (allAccess) return { fuel: kind === 'fuel', shop: true };
+  return { fuel: kind === 'fuel' && !!hasPage('Fuel'), shop: SHOP_PAGES.some((p) => hasPage(p)) };
+}
+
+// The views this person can pick at this branch (first = default).
+export function scopesForUser(kind, sides) {
+  if (kind !== 'fuel') return scopesFor(kind);
+  const s = sides || { fuel: true, shop: true };
+  if (s.fuel && s.shop) return ['fuel', 'shop', 'station'];
+  if (s.fuel) return ['fuel'];
+  if (s.shop) return ['shop'];
+  return ['station'];
+}

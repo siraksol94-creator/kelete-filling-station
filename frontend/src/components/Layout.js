@@ -59,7 +59,9 @@ const Layout = () => {
   // forecourt AND its shop; a shop has no fuel menu; head office never has fuel.
   // Sales and Store keep their own HQ / branch rules item by item, as before.
   const kind = branchKind({ hq, businessType });
-  const isFuelMode = hasForecourt(kind);
+  // The Fuel Station menu needs a fuel station AND the person's "Fuel station"
+  // right (Administrators have it). A shop cashier never sees it.
+  const isFuelMode = hasForecourt(kind) && (isAllAccess() || hasPageAccess('Fuel'));
   // v1.3.2 — branches are pure POS / receive points. Several sidebar
   // entries (procurement, supplier mgmt, supplier AP, equity / loans /
   // shareholders, etc.) are HQ-only. When `branchOnly` is true we hide

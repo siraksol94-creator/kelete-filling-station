@@ -436,4 +436,39 @@ module.exports = [
       db.exec('CREATE INDEX IF NOT EXISTS idx_hr_lines_run ON hr_payroll_lines (run_sync_id)');
     },
   },
+  {
+    version: 22,
+    name: 'fuel_right_for_existing_staff',
+    // The fuel screens used to be open to every logged-in user; from now on
+    // they need the "Fuel station" right (Users → Fuel station; decision
+    // 2026-12-07), so a shop cashier sees no fuel at all. So that nobody
+    // who uses them today is locked out by the upgrade, every existing
+    // non-Administrator account at a FUEL STATION is given that right once.
+    // An Administrator then takes it away from shop-only cashiers in Users.
+    // At a shop (business_type 'grocery') nothing changes. Only adds rights.
+    up(db) {
+      const ucols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+      if (!ucols.length || !ucols.includes('permissions')) return;
+      const bcols = db.prepare('PRAGMA table_info(business_settings)').all().map((c) => c.name);
+      if (bcols.includes('business_type')) {
+        const b = db.prepare('SELECT business_type FROM business_settings ORDER BY id ASC LIMIT 1').get();
+        if (String((b && b.business_type) || 'fuel').toLowerCase() === 'grocery') return;
+      }
+      const FUEL = ['Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete'];
+      const hasDeleted = ucols.includes('deleted_at');
+      const hasSynced = ucols.includes('synced');
+      const rows = db.prepare(`SELECT id, role, permissions FROM users${hasDeleted ? ' WHERE deleted_at IS NULL' : ''}`).all();
+      const upd = db.prepare(`UPDATE users SET permissions = ?${hasSynced ? ', synced = 0' : ''}${ucols.includes('updated_at') ? ", updated_at = datetime('now')" : ''} WHERE id = ?`);
+      for (const u of rows) {
+        if (u.role === 'Administrator') continue;
+        let perms = [];
+        try { perms = JSON.parse(u.permissions || '[]'); } catch (_) { perms = []; }
+        if (!Array.isArray(perms)) perms = [];
+        if (perms.includes('All') || perms.includes('Full Access')) continue;
+        const missing = FUEL.filter((p) => !perms.includes(p));
+        if (!missing.length || perms.includes('Fuel')) continue;
+        upd.run(JSON.stringify([...perms, ...missing]), u.id);
+      }
+    },
+  },
 ];
