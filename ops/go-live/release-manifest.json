@@ -557,6 +557,13 @@
    "covers": "Suppliers, Account Payables",
    "what": "GET /api/suppliers adds overdue / due_soon / later / no_terms, oldest_overdue_days and next_due_date per supplier (services/supplierDue.js): each GRN or fuel delivery is due on its date plus the supplier's payment terms (\"30 days\", \"2 weeks\", \"Cash on delivery\"…); payments, 1Card offsets and credit notes settle the oldest first; computed from the statement lines so it always adds up to the balance. Suppliers screen: an Overdue card (and what falls due in the next 7 days), an Overdue filter, a due line under each balance, Overdue / Due in 7 days in the exports, and a Pay button for suppliers we owe that opens Account Payables with that supplier's payment box (?pay=) and returns to Suppliers after saving. Pay shows only with AccountPayables:Add; no new API call from Suppliers, so no permission change. No migration.",
    "migrations": []
+  },
+  {
+   "n": 75,
+   "subject": "Fuel and shop kept apart: a shop never sees fuel; a fuel station switches Fuel | Shop | Whole station",
+   "covers": "Dashboard, Profit Report, Cash Book",
+   "what": "ux/viewScope.js + ux/ScopeSwitch.js: a shop has one view (Shop); a fuel station picks Fuel (default), Shop or Whole station, remembered per screen on the device; head office keeps the whole picture. Profit Report (ux/profitModel.js scopeView): a shop shows only shop columns and goes down to net profit; at a fuel station Fuel and Shop each show their own side to gross profit (expenses are station-wide), Whole station as before; the print follows the view. Dashboard: Fuel view = forecourt with fuel takings only and the Fuel shortcut; Shop view = till shortcuts, shop takings this week and Shop & stock; Whole station as before. Cash Book: no Fuel takings filter at a shop. No migration, no API change.",
+   "migrations": []
   }
  ],
  "migrations": [

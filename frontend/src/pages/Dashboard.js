@@ -8,6 +8,8 @@ import { SkeletonCards } from '../ux/components';
 import FuelLoader from '../ux/FuelLoader';
 import StationCockpit from '../ux/StationCockpit';
 import TrendBars from '../ux/TrendBars';
+import ScopeSwitch, { useScope } from '../ux/ScopeSwitch';
+import { showsPart } from '../ux/viewScope';
 import ShopStock from '../ux/ShopStock';
 import DashTray from '../ux/DashTray';
 import { businessToday } from '../utils/businessDate';
@@ -43,6 +45,9 @@ const Dashboard = () => {
   // 2026-11-28 — the forecourt (station cockpit, tanks, weather) only at a fuel
   // station; a shop and head office get the shop view only (ux/branchType.js).
   const forecourt = hasForecourt(branchKind({ hq: isHqHost(), businessType }));
+  // Fuel | Shop | Whole station (ux/viewScope.js). A fuel station picks; a
+  // shop is always Shop (no fuel parts at all); head office sees everything.
+  const [scope, setScope, , scopes] = useScope('dashboard');
   const [data, setData] = useState(emptyData);
   const [loading, setLoading] = useState(true);
 
@@ -84,24 +89,26 @@ const Dashboard = () => {
   const today = businessToday();
   return (
     <div className="page-content">
+      <div className="k-scope-bar"><ScopeSwitch scope={scope} setScope={setScope} scopes={scopes} label="Show the dashboard for" /></div>
+
       {/* UX-3 — station cockpit (fuel branches only; shop-only branches skip it) */}
-      {forecourt && data.station && <StationCockpit data={data} today={today} onNavigate={navigate} showWeather={weatherShown} />}
+      {forecourt && data.station && showsPart(scope, 'fuel') && <StationCockpit data={data} today={today} onNavigate={navigate} showWeather={weatherShown} scope={scope} />}
 
       {/* UX-12 — shortcuts tray (Point of Sale, Empty Vouchers; each only for users who can open it). */}
-      <DashTray onNavigate={navigate} />
+      <DashTray onNavigate={navigate} scope={scope} />
 
       {/* UX-4 — Shop & stock (fuel kept out; see ux/ShopStock.js). The older
           layout below is kept only for a server that doesn't send `shop`. */}
-      {data.shop && (
+      {data.shop && showsPart(scope, 'shop') && (
         <>
-          {!(forecourt && data.station) && (
+          {!(forecourt && data.station && scope === 'station') && (
             <section className="k-cockpit-card" style={{ marginBottom: 14 }}>
-              <header><h3>Takings this week</h3></header>
-              <TrendBars rows={data.salesTrend} today={today} />
+              <header><h3>{forecourt ? 'Shop takings this week' : 'Takings this week'}</h3></header>
+              <TrendBars rows={data.salesTrend} today={today} part="shop" />
             </section>
           )}
           <h3 className="k-section-title">Shop &amp; stock</h3>
-          <ShopStock data={data} onNavigate={navigate} showWeekTotal={forecourt && data.station ? undefined : data.weeklyRevenue} />
+          <ShopStock data={data} onNavigate={navigate} showWeekTotal={forecourt && data.station && scope === 'station' ? undefined : data.weeklyRevenue} />
         </>
       )}
       {!data.shop && (<>

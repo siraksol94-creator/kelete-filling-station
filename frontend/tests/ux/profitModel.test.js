@@ -41,7 +41,9 @@ test('no fuel: identical to the stored shop report', () => {
 test('month to date', () => {
   assert.deepEqual(
     stationMonth({ total_revenue: 9000, gross_profit: 3000, net_profit: 1000, total_difference: -40 }, { totals: { revenue: 50000, gross_profit: 6000, litres: 2000 }, credit_in_shop: 500 }),
-    { sales: 58500, gross: 8500, net: 6500, litres: 2000, stockDifference: -40 });
+    { sales: 58500, gross: 8500, net: 6500, litres: 2000, stockDifference: -40,
+      // each side on its own (Fuel / Shop views): shop less the credit-ticket fuel it held
+      shopSales: 8500, shopGross: 2500, fuelSales: 50000, fuelGross: 6000 });
 });
 
 test('month range is capped at today', () => {

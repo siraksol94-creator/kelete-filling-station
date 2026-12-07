@@ -27,7 +27,9 @@ function Card({ icon, title, action, onAction, children, className = '' }) {
 
 // showWeather: System Settings → "Show weather forecast" (ux/weatherVisibility.js).
 // Off: no weather card, and Tanks takes the whole row.
-export default function StationCockpit({ data, today, onNavigate = () => {}, showWeather = false }) {
+// scope: 'fuel' (Fuel view: fuel money only) or 'station' (fuel and shop).
+export default function StationCockpit({ data, today, onNavigate = () => {}, showWeather = false, scope = 'station' }) {
+  const fuelOnly = scope === 'fuel';
   const st = data.station;
   // UX-4: `takings` separates fuel credit tickets (FUEL- orders) from the shop.
   const split = data.takings ? takingsSplit(data.takings.total, data.takings.fuel) : takingsSplit(data.todaySales, data.todayFuelSales);
@@ -49,7 +51,11 @@ export default function StationCockpit({ data, today, onNavigate = () => {}, sho
       </div>
 
       <div className="k-cockpit-grid">
-        <Card icon={<FiDollarSign />} title="Takings today" className="k-span-4">
+        <Card icon={<FiDollarSign />} title={fuelOnly ? 'Fuel takings today' : 'Takings today'} className="k-span-4">
+          {fuelOnly ? (<>
+            <div className="k-big">{K(split.fuel)}</div>
+            <div className="k-muted" style={{ marginTop: 8 }}>fuel from closed shifts</div>
+          </>) : (<>
           <div className="k-big">{K(split.total)}</div>
           <div className="k-split" role="img" aria-label={`Fuel ${K(split.fuel)}, shop ${K(split.shop)}`}>
             <div className="k-split-fuel" style={{ width: `${split.fuelPct * 100}%` }} />
@@ -60,6 +66,7 @@ export default function StationCockpit({ data, today, onNavigate = () => {}, sho
             <div><dt><i className="k-dot-shop" aria-hidden="true" />Shop</dt><dd>{K(split.shop)}</dd></div>
           </dl>
           <div className="k-muted" style={{ marginTop: 8 }}>This week {K(data.weeklyRevenue)} · fuel from closed shifts</div>
+          </>)}
         </Card>
 
         <Card icon={<FiDroplet />} title={`Litres today · ${L(st.litres)}`} className="k-span-8">
@@ -110,8 +117,8 @@ export default function StationCockpit({ data, today, onNavigate = () => {}, sho
           )}
         </Card>
 
-        <Card icon={<FiBarChart2 />} title="Takings this week · fuel and shop" className="k-span-7">
-          <TrendBars rows={data.salesTrend} today={today} />
+        <Card icon={<FiBarChart2 />} title={fuelOnly ? 'Fuel takings this week' : 'Takings this week · fuel and shop'} className="k-span-7">
+          <TrendBars rows={data.salesTrend} today={today} part={fuelOnly ? 'fuel' : undefined} />
         </Card>
       </div>
     </div>

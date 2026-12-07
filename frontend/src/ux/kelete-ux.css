@@ -1704,3 +1704,13 @@
 .k-due-line.is-none { color: #64748b; font-style: italic; }
 .k-sup-actions button.pay { background: #15803d; border-color: #15803d; color: #fff; font-weight: 700; }
 .k-sup-actions button.pay:hover { background: #166534; }
+
+/* Fuel | Shop | Whole station switch (ux/ScopeSwitch.js, 2026-12-07). */
+.k-scope { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--k-line); border-radius: var(--k-radius-pill); background: var(--k-surface); }
+.k-scope-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 14px; border: 0; border-radius: var(--k-radius-pill); background: transparent; color: var(--k-ink-muted); font-weight: 700; font-size: 13px; cursor: pointer; }
+.k-scope-btn:hover { background: var(--k-surface-3); color: var(--k-ink); }
+.k-scope-btn:focus-visible { outline: 2px solid var(--k-accent); outline-offset: 2px; }
+.k-scope-btn.is-on.is-fuel { background: var(--k-fuel, #0e7490); color: #fff; }
+.k-scope-btn.is-on.is-shop { background: var(--k-shop, #6d28d9); color: #fff; }
+.k-scope-btn.is-on.is-station { background: var(--k-ink); color: #fff; }
+.k-scope-bar { display: flex; justify-content: flex-end; margin: 0 0 12px; }
