@@ -126,7 +126,7 @@ export default function HR() {
           <section className="k-sup-kpis" aria-label="Month totals">
             <div className="k-sup-kpi"><span>People</span><strong>{pay.totals.people}</strong><em>{periodLabel(period)}</em></div>
             <div className="k-sup-kpi"><span>Gross pay</span><strong>{kwacha(pay.totals.gross)}</strong><em>salaries + allowances</em></div>
-            <div className={`k-sup-kpi${pay.totals.shortages > 0 ? ' is-late' : ''}`}><span>Shortages deducted</span><strong>{kwacha(pay.totals.shortages)}</strong><em>advances {kwacha(pay.totals.advance)} · other {kwacha(pay.totals.other_deductions)}</em></div>
+            <div className={`k-sup-kpi${pay.totals.shortages > 0 ? ' is-late' : ''}`}><span>Shortages deducted</span><strong>{kwacha(pay.totals.shortages)}</strong><em>advance repaid {kwacha(pay.totals.advance)} · other deductions {kwacha(pay.totals.other_deductions)}</em></div>
             <div className="k-sup-kpi is-net"><span>Net to pay</span><strong>{kwacha(pay.totals.net)}</strong><em>{final ? 'frozen' : 'changes until finalised'}</em></div>
           </section>
 
@@ -137,7 +137,7 @@ export default function HR() {
           {pay.lines.length === 0 ? <div className="k-sup-empty">Nobody to pay. Add staff on the Staff tab and give them a salary.</div> : (
             <div className="table-container">
               <table className="data-table k-hr-table">
-                <thead><tr><th>Person</th><th>Job</th><th className="r">Basic</th><th className="r">Additions</th><th className="r">Shortages</th><th className="r">Advance</th><th className="r">Other</th><th className="r">Net pay</th><th className="r">Actions</th></tr></thead>
+                <thead><tr><th>Person</th><th>Job</th><th className="r">Basic<br />salary</th><th className="r" title="Allowances, overtime and bonuses added this month">Extra<br />pay +</th><th className="r" title="Money missing from this person's cash reports or pump shifts">Shortages −</th><th className="r" title="This month's part of an advance or loan being paid back">Advance<br />repaid −</th><th className="r" title="Other deductions added with Add → Deduction">Other<br />deductions −</th><th className="r">Net<br />pay</th><th className="r">Actions</th></tr></thead>
                 <tbody>
                   {pay.lines.map((l) => {
                     // Everything about the person's month on this one row; hover a
@@ -175,6 +175,7 @@ export default function HR() {
                   })}
                 </tbody>
               </table>
+              <p className="k-hr-note k-hr-formula"><b>Net pay</b> = Basic salary <b>+</b> Extra pay (allowance, overtime, bonus) <b>−</b> Shortages (short cash reports and pump shifts) <b>−</b> Advance repaid (this month's part of an advance or loan, with what is still owed) <b>−</b> Other deductions (added with Add → Deduction).</p>
             </div>
           )}
         </>
