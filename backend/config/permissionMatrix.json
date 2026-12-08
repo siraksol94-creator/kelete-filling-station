@@ -39,7 +39,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 466,
+ "endpoint_count": 467,
  "endpoints": [
   {
    "method": "GET",
@@ -3637,7 +3637,7 @@
   },
   {
    "method": "POST",
-   "path": "/hr/payroll/:p/finalise",
+   "path": "/hr/payroll/:p/approve",
    "perms": [
     "HR",
     "HR:Add",
@@ -3652,6 +3652,20 @@
   {
    "method": "POST",
    "path": "/hr/payroll/:p/reopen",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/payroll/:p/undo/:p",
    "perms": [
     "HR",
     "HR:Add",

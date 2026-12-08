@@ -95,36 +95,64 @@ test('additions and other deductions for the month', async () => {
   assert.deepEqual([l.basic, l.additions, l.gross, l.other_deductions, l.net], [2500, 300, 2800, 100, 2700]);
 });
 
-test('an advance is paid back in instalments; finalising a month freezes it and records the repayment', async () => {
+const vouchers = (cat) => app.db.prepare("SELECT * FROM payment_vouchers WHERE category = ? AND deleted_at IS NULL ORDER BY id").all(cat);
+
+test('an advance leaves the Cash Book when it is given and comes back from pay in instalments', async () => {
   const g = (ok(await hr('GET', '/staff'), 'staff')).find((s) => s.name === 'Joseph Banda');
-  ok(await hr('POST', '/advances', { staff_sync_id: g.sync_id, amount: 1000, instalments: 2, start_period: PERIOD, reason: 'School fees' }), 'advance');
-  let l = await line(g.sync_id);
+  const adv = ok(await hr('POST', '/advances', { staff_sync_id: g.sync_id, amount: 1000, instalments: 2, start_period: PERIOD, reason: 'School fees', paid_from: 'Cash' }), 'advance');
+  assert.ok(adv.pv_number, 'the advance has a payment voucher');
+  const pv = vouchers('Staff advances').find((v) => v.sync_id === adv.pv_sync_id);
+  assert.equal(pv.amount, 1000);
+  assert.equal(pv.paid_to, 'Joseph Banda');
+  assert.match(pv.description, /School fees/);
+  const l = await line(g.sync_id);
   assert.equal(l.advance, 500);
   assert.equal(l.net, 2200);
-
-  const fin = ok(await hr('POST', `/payroll/${PERIOD}/finalise`), 'finalise');
-  assert.equal(fin.status, 'final');
-  assert.equal((await hr('POST', `/payroll/${PERIOD}/finalise`)).status, 409, 'not twice');
-  assert.equal((await hr('POST', '/adjustments', { staff_sync_id: g.sync_id, period: PERIOD, kind: 'Bonus', amount: 50 })).status, 409, 'a final month cannot change');
-  // Changing the salary now does not change the finalised month.
-  ok(await hr('PUT', `/staff/${g.sync_id}`, { basic_salary: 9999 }), 'raise');
-  l = await line(g.sync_id);
-  assert.equal(l.net, 2200);
-
-  const adv = ok(await hr('GET', '/advances'), 'advances').find((a) => a.reason === 'School fees');
-  assert.deepEqual([adv.repaid, adv.remaining], [500, 500]);
-  assert.equal((await hr('DELETE', `/advances/${adv.sync_id}`)).status, 409, 'cannot delete once repayments were taken');
-  // Next month takes the rest, the month after nothing.
-  assert.equal((await line(g.sync_id, nextMonth(PERIOD))).advance, 500);
 });
 
-test('reopening a finalised month (Administrators only) makes it a draft again and undoes its repayments', async () => {
+test('approving one person\'s pay freezes it and pays the net through the Cash Book', async () => {
+  const g = (ok(await hr('GET', '/staff'), 'staff')).find((s) => s.name === 'Joseph Banda');
+  const p = ok(await hr('POST', `/payroll/${PERIOD}/approve`, { staff_sync_ids: [g.sync_id], paid_from: 'Bank' }), 'approve');
+  assert.equal(p.status, 'part');
+  const l = p.lines.find((x) => x.staff_sync_id === g.sync_id);
+  assert.ok(l.paid && l.paid.pv_number, 'paid, with its voucher');
+  const pv = vouchers('Salaries').find((v) => v.sync_id === l.paid.pv_sync_id);
+  assert.equal(pv.amount, 2200, 'the voucher is the net pay');
+  assert.equal(pv.paid_from, 'Bank');
+  assert.match(pv.description, /basic K2,500\.00 \+ extra pay K300\.00 − advance repaid K500\.00 − other deductions K100\.00 = net K2,200\.00/);
+  // Locked: no changes, no second payment.
+  assert.equal((await hr('POST', '/adjustments', { staff_sync_id: g.sync_id, period: PERIOD, kind: 'Bonus', amount: 50 })).status, 409);
+  assert.equal((await hr('POST', `/payroll/${PERIOD}/approve`, { staff_sync_ids: [g.sync_id] })).status, 400, 'not twice');
+  ok(await hr('PUT', `/staff/${g.sync_id}`, { basic_salary: 9999 }), 'raise');
+  assert.equal((await line(g.sync_id)).net, 2200, 'a raise now does not change an approved month');
+  const a = ok(await hr('GET', '/advances'), 'advances').find((x) => x.reason === 'School fees');
+  assert.deepEqual([a.repaid, a.remaining], [500, 500]);
+  assert.equal((await hr('DELETE', `/advances/${a.sync_id}`)).status, 409, 'cannot delete once repayments were taken');
+  assert.equal((await line(g.sync_id, nextMonth(PERIOD))).advance, 500, 'next month takes the rest');
+});
+
+test('approve all pays everyone not yet paid, one voucher each', async () => {
+  const before = vouchers('Salaries').length;
+  const p = ok(await hr('POST', `/payroll/${PERIOD}/approve`, { all: true, paid_from: 'Cash' }), 'approve all');
+  assert.equal(p.status, 'paid');
+  const withPay = p.approved.filter((x) => x.net > 0).length;
+  assert.equal(vouchers('Salaries').length, before + withPay);
+  assert.equal(p.totals.paid_people, p.lines.length);
+  assert.equal((await hr('POST', `/payroll/${PERIOD}/approve`, { all: true })).status, 400, 'nobody left');
+});
+
+test('undoing an approval (Administrators only) cancels its Cash Book payment and the repayments', async () => {
+  const g = (ok(await hr('GET', '/staff'), 'staff')).find((s) => s.name === 'Joseph Banda');
+  const l = await line(g.sync_id);
   app.db.prepare("UPDATE users SET permissions = ? WHERE id = ?").run(JSON.stringify(['HR']), staff.users.supervisor.id);
-  assert.equal((await as('supervisor')('POST', `/payroll/${PERIOD}/reopen`)).status, 403);
-  const p = ok(await hr('POST', `/payroll/${PERIOD}/reopen`), 'reopen');
-  assert.equal(p.status, 'draft');
-  const adv = ok(await hr('GET', '/advances'), 'advances').find((a) => a.reason === 'School fees');
-  assert.equal(adv.repaid, 0);
+  assert.equal((await as('supervisor')('POST', `/payroll/${PERIOD}/undo/${g.sync_id}`)).status, 403);
+  const p = ok(await hr('POST', `/payroll/${PERIOD}/undo/${g.sync_id}`), 'undo');
+  assert.equal(p.status, 'part');
+  assert.ok(!vouchers('Salaries').some((v) => v.sync_id === l.paid.pv_sync_id), 'its voucher is cancelled');
+  const cancelled = app.db.prepare('SELECT delete_reason FROM payment_vouchers WHERE sync_id = ?').get(l.paid.pv_sync_id);
+  assert.match(cancelled.delete_reason, /undone/);
+  const a = ok(await hr('GET', '/advances'), 'advances').find((x) => x.reason === 'School fees');
+  assert.equal(a.repaid, 0);
 });
 
 test('leave: days taken come off the year\'s annual leave', async () => {

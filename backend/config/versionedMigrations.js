@@ -471,4 +471,24 @@ module.exports = [
       }
     },
   },
+  {
+    version: 23,
+    name: 'hr_pay_cash_book',
+    // HR pay approved per person, paid through the Cash Book (decision
+    // 2026-12-07). Approving a person's pay freezes it (hr_payroll_lines,
+    // as finalising did) and writes a payment voucher, category Salaries;
+    // giving an advance writes one too, category Staff advances. These
+    // columns link each HR row to its voucher. Only adds columns.
+    up(db) {
+      const add = (table, cols) => {
+        const have = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+        if (!have.length) return;
+        for (const [name, type] of cols) if (!have.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+      };
+      add('hr_payroll_lines', [['pv_sync_id', 'TEXT'], ['pv_number', 'TEXT'], ['paid_from', 'TEXT'], ['pay_date', 'TEXT'], ['approved_by', 'TEXT'], ['approved_at', 'TEXT']]);
+      add('hr_advances', [['pv_sync_id', 'TEXT'], ['pv_number', 'TEXT'], ['paid_from', 'TEXT']]);
+      try { db.exec('CREATE INDEX IF NOT EXISTS idx_hr_lines_period ON hr_payroll_lines (period, staff_sync_id)'); } catch (_) { /* table missing */ }
+    },
+  },
 ];
+

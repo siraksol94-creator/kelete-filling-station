@@ -917,6 +917,9 @@ export const hrUpdateStaff = (syncId, data) => api.put(`/hr/staff/${encodeURICom
 export const hrPayroll = (period) => api.get(`/hr/payroll/${period}`);
 export const hrFinalise = (period) => api.post(`/hr/payroll/${period}/finalise`);
 export const hrReopen = (period) => api.post(`/hr/payroll/${period}/reopen`);
+// Approve pay (one person, some, or all) — paid through the Cash Book.
+export const hrApprove = (period, data) => api.post(`/hr/payroll/${period}/approve`, data);
+export const hrUndoApproval = (period, staffSyncId) => api.post(`/hr/payroll/${period}/undo/${encodeURIComponent(staffSyncId)}`);
 export const hrAddAdjustment = (data) => api.post('/hr/adjustments', data);
 export const hrDeleteAdjustment = (syncId) => api.delete(`/hr/adjustments/${encodeURIComponent(syncId)}`);
 export const hrWaive = (data) => api.post('/hr/waivers', data);

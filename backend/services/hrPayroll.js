@@ -93,8 +93,30 @@ function payroll(db, period) {
       AND (status = 'Active' OR (end_date IS NOT NULL AND end_date >= ?))
       AND (start_date IS NULL OR start_date <= ?) ORDER BY name`).all(from, to);
   const { byUser, unassigned } = shortagesFor(db, period);
-  const lines = staff.map((s) => lineFor(db, s, period, byUser));
-  return { period, status: 'draft', run: null, lines, unassigned, totals: totalsOf(lines) };
+  // Pay approved one person at a time (migration 23, routes/hr.js approve):
+  // that person's figures are frozen and paid through the Cash Book; the
+  // rest stay live until they are approved too.
+  const approved = approvedLines(db, period);
+  const lines = staff.map((s) => approved.get(s.sync_id) || lineFor(db, s, period, byUser));
+  // Someone approved this month who has since left still shows.
+  for (const [sync, l] of approved) if (!staff.some((s) => s.sync_id === sync)) lines.push(l);
+  lines.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const paid = lines.filter((l) => l.paid).length;
+  const status = !lines.length || !paid ? 'draft' : paid === lines.length ? 'paid' : 'part';
+  return { period, status, run: null, lines, unassigned, totals: { ...totalsOf(lines), paid_people: paid, paid_net: r2(lines.filter((l) => l.paid).reduce((t, l) => t + (Number(l.net) || 0), 0)) } };
+}
+
+function approvedLines(db, period) {
+  const out = new Map();
+  if (!hasCol(db, 'hr_payroll_lines', 'approved_at')) return out;
+  const rows = db.prepare(`SELECT * FROM hr_payroll_lines WHERE period = ? AND deleted_at IS NULL AND approved_at IS NOT NULL ORDER BY id`).all(period);
+  for (const l of rows) {
+    out.set(l.staff_sync_id, {
+      ...l, details: safeJson(l.details_json) || {},
+      paid: { pv_number: l.pv_number, pv_sync_id: l.pv_sync_id, paid_from: l.paid_from, pay_date: l.pay_date, approved_by: l.approved_by, approved_at: l.approved_at },
+    });
+  }
+  return out;
 }
 
 function lineFor(db, s, period, byUser) {
@@ -132,4 +154,4 @@ function totalsOf(lines) {
 
 function safeJson(s) { try { return s ? JSON.parse(s) : null; } catch (_) { return null; } }
 
-module.exports = { payroll, shortagesFor, advanceInstalments, monthBounds, ADDITION_KINDS, DEDUCTION_KINDS, r2 };
+module.exports = { payroll, approvedLines, shortagesFor, advanceInstalments, monthBounds, ADDITION_KINDS, DEDUCTION_KINDS, r2 };

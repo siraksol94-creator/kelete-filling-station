@@ -603,6 +603,15 @@
    "covers": "Menu",
    "what": "Layout.js: the label under the business name used the branch type for everyone; it now uses ux/viewScope.js badgeKindFor(kind, sides): a person with shop rights and no Fuel station right at a fuel station reads Shop; everyone else reads the branch (Fuel station / Shop / Head office). No API change.",
    "migrations": []
+  },
+  {
+   "n": 81,
+   "subject": "HR: approve pay per person or all at once, paid through the Cash Book (migration 23)",
+   "covers": "HR & Payroll, Cash Book, Payment Vouchers, profit",
+   "what": "HR Payroll: an Approve button per person and Approve & pay all replace Finalise month. Approving freezes that person's month (hr_payroll_lines, as finalising did), records advance repayments, and writes a payment voucher (category Salaries, amount = net pay, paid from Cash / Bank / Mobile money) whose description shows basic + extra pay - shortages - advance repaid - other deductions = net; it shows in the Cash Book, expenses and profit. An approved person can no longer be changed (adjustments, waivers, advances starting that month: 409). Administrators can undo one approval: the voucher is cancelled (soft delete with reason), repayments removed. Giving an advance writes a voucher too (Staff advances); removing an unrepaid advance cancels it. Daily expense limit does not apply (the HR approval is the approval). New routes POST /api/hr/payroll/:period/approve and /undo/:staff (HR permission; undo Administrator only). Old finalise/reopen routes kept for months finalised before. Migration 23 only adds columns (voucher links on hr_payroll_lines and hr_advances).",
+   "migrations": [
+    23
+   ]
   }
  ],
  "migrations": [
@@ -693,6 +702,10 @@
   {
    "version": 22,
    "name": "fuel_right_for_existing_staff"
+  },
+  {
+   "version": 23,
+   "name": "hr_pay_cash_book"
   }
  ],
  "tag_patterns_that_trigger_old_workflows": [
