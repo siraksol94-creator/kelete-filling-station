@@ -29,6 +29,25 @@ const { getJwtSecret } = require('../config/secrets');
 const { randomUUID } = require('crypto');
 const { masterDb, listTenants } = require('../config/masterDb');
 const { getTenantDb } = require('../config/tenantDb');
+const { checkOwnBarcodes, findBarcodeClash, clashMessage } = require('../utils/unitBarcodes');
+
+// Barcodes per unit (utils/unitBarcodes.js). HQ owns them; they reach the
+// branches inside units_json. Returns { unitsJson } with the barcodes cleaned
+// (spaces removed, blanks dropped), or { error: { status, body } }.
+function hqBarcodes(unitsJson, excludeSyncId) {
+  if (!unitsJson) return { unitsJson: null };
+  let units;
+  try { units = JSON.parse(unitsJson); } catch (_) { return { unitsJson }; }
+  if (!Array.isArray(units)) return { unitsJson };
+  const own = checkOwnBarcodes(units);
+  if (own) return { error: { status: 400, body: { error: own, code: 'BARCODE_INVALID' } } };
+  if (units.some(u => u && u.barcode)) {
+    const rows = masterDb.prepare(`SELECT sync_id, name, code, units_json FROM hq_products WHERE status != 'Deleted'`).all();
+    const clash = findBarcodeClash(rows, units, { excludeSyncId });
+    if (clash) return { error: { status: 409, body: { error: clashMessage(clash), code: 'BARCODE_TAKEN' } } };
+  }
+  return { unitsJson: JSON.stringify(units) };
+}
 
 function hqAuth(req, res, next) {
   try {
@@ -278,6 +297,8 @@ router.post('/', hqAuth, (req, res) => {
     if (!String(category_name || '').trim()) return res.status(400).json({ error: 'Pick a category for this item.', code: 'CATEGORY_REQUIRED' });
     const dup = masterDb.prepare(`SELECT id FROM hq_products WHERE LOWER(name) = LOWER(?) AND status != 'Deleted'`).get(name.trim());
     if (dup) return res.status(400).json({ error: 'A product with this name already exists in the HQ master' });
+    const bc = hqBarcodes(units_json, null);
+    if (bc.error) return res.status(bc.error.status).json(bc.error.body);
 
     const syncId = randomUUID();
     const createdBy     = req.user.id || null;
@@ -294,7 +315,7 @@ router.post('/', hqAuth, (req, res) => {
       syncId, code || null, name.trim(),
       category_name || null, main_category_name || null,
       unit || 'pcs',
-      units_json || null,
+      bc.unitsJson,
       (status === 'Inactive' ? 'Inactive' : 'Active'),
       image_url || null,
       default_unit || null,
@@ -335,6 +356,8 @@ router.put('/:id', hqAuth, (req, res) => {
       const dup = masterDb.prepare(`SELECT id FROM hq_products WHERE LOWER(name) = LOWER(?) AND id != ?`).get(name.trim(), req.params.id);
       if (dup) return res.status(400).json({ error: 'Another HQ product already uses this name' });
     }
+    const bc = hqBarcodes(units_json, row.sync_id);
+    if (bc.error) return res.status(bc.error.status).json(bc.error.body);
     masterDb.prepare(`
       UPDATE hq_products
          SET code = ?, name = ?, category_name = ?, main_category_name = ?,
@@ -347,7 +370,7 @@ router.put('/:id', hqAuth, (req, res) => {
     `).run(
       code || null, name.trim(),
       category_name || null, main_category_name || null,
-      unit || 'pcs', units_json || null,
+      unit || 'pcs', bc.unitsJson,
       (status === 'Inactive' ? 'Inactive' : 'Active'),
       image_url || null,
       default_unit || null,

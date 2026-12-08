@@ -68,6 +68,7 @@ const Shareholders = lazyPage(() => import('./pages/Shareholders'));
 const PendingApprovals = lazyPage(() => import('./pages/PendingApprovals'));
 const LoanAccount = lazyPage(() => import('./pages/LoanAccount'));
 const ProfitReport = lazyPage(() => import('./pages/ProfitReport'));
+const HR = lazyPage(() => import('./pages/HR'));
 const Suppliers = lazyPage(() => import('./pages/Suppliers'));
 const Customers = lazyPage(() => import('./pages/Customers'));
 const Profile = lazyPage(() => import('./pages/Profile'));
@@ -153,6 +154,8 @@ const broaderPerms = ['Sales','Stock','GRN','SIV','Accounting','Suppliers','Cust
 
 const CUSTOM_PRIORITY = [
   { page: 'POS',              path: '/pos' },
+  // A fuel attendant (Fuel station right, no till) starts on Attendant Shifts.
+  { page: 'Fuel',             path: '/fuel/shifts' },
   { page: 'SalesReport',      path: '/pos/sales-report' },
   { page: 'SalesInventory',   path: '/pos/sales-inventory' },
   { page: 'SalesStockCard',   path: '/pos/sales-stock-card' },
@@ -358,6 +361,8 @@ function AppRoutes() {
         <Route path="dashboard" element={<PermRoute allAccessOnly><Dashboard /></PermRoute>} />
         {/* 2026-09-14 — Messages: every signed-in user, HQ and depots. */}
         <Route path="messages" element={<Messages />} />
+        {/* HR & Payroll: only with the HR permission (Administrators have it). */}
+        <Route path="hr" element={<PermRoute perms={['HR', 'HR:View', 'HR:Add', 'HR:Edit', 'HR:Delete']}><HR /></PermRoute>} />
         <Route path="pos" element={<PermRoute perms={['POS','Sales','POS:View','POS:Add','POS:Edit','POS:Delete']}><POS /></PermRoute>} />
         <Route path="pos/cashier"  element={<PermRoute perms={['Cashier','Cashier:View','Cashier:Add','Cashier:Edit','Cashier:Delete']}><Cashier /></PermRoute>} />
         <Route path="pos/dispatch" element={<PermRoute perms={['Dispatch','Dispatch:View','Dispatch:Add','Dispatch:Edit','Dispatch:Delete']}><Dispatch /></PermRoute>} />
@@ -435,24 +440,26 @@ function AppRoutes() {
         <Route path="settings/users" element={<PermRoute allAccessOnly adminOnly><Users /></PermRoute>} />
         <Route path="settings/backups" element={<PermRoute allAccessOnly adminOnly><Backups /></PermRoute>} />
         <Route path="approvals/discounts" element={<PermRoute allAccessOnly adminOnly><PendingApprovals /></PermRoute>} />
-        {/* Kelete fuel-station modules */}
-        <Route path="fuel/shifts"        element={<AttendantShifts />} />
-        <Route path="fuel/credit-sales"  element={<CreditSales />} />
-        <Route path="fuel/onecard-sales" element={<OneCardSales />} />
-        <Route path="fuel/cash-report"   element={<FuelCashReport />} />
+        {/* Kelete fuel-station modules. Each needs the "Fuel station" right (Users → Fuel
+            station; Administrators have it): a shop cashier without it never sees them.
+            The rights are written out in full so ops/permissions/build-matrix.js reads them. */}
+        <Route path="fuel/shifts"        element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><AttendantShifts /></PermRoute>} />
+        <Route path="fuel/credit-sales"  element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><CreditSales /></PermRoute>} />
+        <Route path="fuel/onecard-sales" element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><OneCardSales /></PermRoute>} />
+        <Route path="fuel/cash-report"   element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><FuelCashReport /></PermRoute>} />
         {/* Tank Dips and Tank Ledger URLs are bookmarkable but render
             the Tanks page (which detects the path and opens the right tab). */}
-        <Route path="fuel/tank-dips"     element={<Tanks />} />
-        <Route path="fuel/tank-ledger"   element={<Tanks />} />
+        <Route path="fuel/tank-dips"     element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><Tanks /></PermRoute>} />
+        <Route path="fuel/tank-ledger"   element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><Tanks /></PermRoute>} />
         {/* Fuel Station access (decision 2026-11-18): deliveries for Managers / Supervisors /
             Administrators; prices (grades) for Administrators; Pumps & Nozzles opens for
             Managers / Supervisors in meter-correction-only mode (set-up is Administrator-only).
             Tanks: tank management for Administrators only (dips and ledger as before). */}
-        <Route path="fuel/deliveries"    element={<RoleRoute roles={SUPERVISOR_ROLES}><FuelDeliveries /></RoleRoute>} />
-        <Route path="fuel/tanks"         element={<Tanks />} />
-        <Route path="fuel/pumps"         element={<RoleRoute roles={SUPERVISOR_ROLES}><PumpsNozzles /></RoleRoute>} />
-        <Route path="fuel/grades"        element={<PermRoute adminOnly><FuelGrades /></PermRoute>} />
-        <Route path="fuel/fleet"         element={<FleetCustomers />} />
+        <Route path="fuel/deliveries"    element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><RoleRoute roles={SUPERVISOR_ROLES}><FuelDeliveries /></RoleRoute></PermRoute>} />
+        <Route path="fuel/tanks"         element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><Tanks /></PermRoute>} />
+        <Route path="fuel/pumps"         element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><RoleRoute roles={SUPERVISOR_ROLES}><PumpsNozzles /></RoleRoute></PermRoute>} />
+        <Route path="fuel/grades"        element={<PermRoute adminOnly><FuelGrades /></PermRoute>} />   {/* prices: Administrators only (they have every right) */}
+        <Route path="fuel/fleet"         element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><FleetCustomers /></PermRoute>} />
         <Route path="no-access" element={
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '60vh', color: '#64748b', textAlign: 'center' }}>
             <div style={{ fontSize: 48, marginBottom: 16 }}>🔒</div>

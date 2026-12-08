@@ -23,7 +23,7 @@ function Tile({ tone, icon, title, sub, badge, badgeZero, onClick }) {
   );
 }
 
-export default function DashTray({ onNavigate = () => {} }) {
+export default function DashTray({ onNavigate = () => {}, scope = 'station' }) {
   const { hasPageAccess } = useAuth();
   const { businessType } = useCurrency();
   const hq = isHqHost();
@@ -32,6 +32,7 @@ export default function DashTray({ onNavigate = () => {} }) {
     kind: branchKind({ hq, businessType }),
     canPos: hasPageAccess('POS'),
     canVouchers: hasPageAccess('EmptyVouchers'),
+    scope,
   });
   const showVouchers = tiles.includes('vouchers');
   const [open, setOpen] = useState(null); // null = not loaded / not allowed

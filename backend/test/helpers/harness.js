@@ -106,6 +106,17 @@ function setupEnv({ till = false } = {}) {
     delete process.env.JWT_SECRET; // a till generates its own (S3)
     delete process.env.DB_PATH;    // a till keeps kelete.db in userData
   }
+  // A developer's own backend/.env must not leak in: server.js loads it at
+  // require time, and dotenv fills every key the harness just cleared (a
+  // till's JWT_SECRET/DB_PATH above, or a local KELETE_FUEL_SYNC=off), which
+  // made the till and sync suites fail on any machine with a real .env.
+  // Tests set everything they need here, so .env is not read at all.
+  require('dotenv').config = () => ({ parsed: {} });
+  // Same for a developer's own <repo>/master.db: config/masterDb.js copies it
+  // into any MASTER_DB_PATH that does not exist yet (a one-time rescue for
+  // old tills), so every test began with a copy of the local HQ data. An
+  // empty file is an empty SQLite database and stops the copy.
+  if (!fs.existsSync(env.MASTER_DB_PATH)) fs.writeFileSync(env.MASTER_DB_PATH, '');
   installNetworkGuard();
   return { dir };
 }

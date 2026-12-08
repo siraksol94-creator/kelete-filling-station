@@ -94,7 +94,11 @@ router.put('/business', auth, (req, res) => {
             daily_expense_limit,
             // Business Type — 'fuel' (fuel station: forecourt + shop) or
             // 'grocery' (shop only). Administrators only. See ux/branchType.js.
-            business_type } = req.body;
+            business_type,
+            // Show ZRA Smart Invoice menus and boxes (migration 19). Administrators only.
+            show_zra,
+            // Show the weather forecast card on the Station Dashboard (migration 20). Administrators only.
+            show_weather } = req.body;
     // Only update currencies if the caller explicitly sent them; otherwise leave whatever's stored.
     const currenciesJson = currencies !== undefined ? JSON.stringify(normaliseCurrencies(currencies)) : null;
     let existing = db.prepare('SELECT * FROM business_settings LIMIT 1').get();
@@ -219,6 +223,16 @@ router.put('/business', auth, (req, res) => {
       if (business_type !== undefined && req.user?.role === 'Administrator') {
         const bt = String(business_type || 'fuel').toLowerCase();
         sets.push('business_type=?'); vals.push(bt === 'grocery' ? 'grocery' : 'fuel');
+      }
+      // show_zra: whether ZRA Smart Invoice menus and boxes are shown while
+      // ZRA itself is not switched on. Administrators only, like business_type.
+      if (show_zra !== undefined && req.user?.role === 'Administrator') {
+        const on = show_zra === true || show_zra === 1 || show_zra === '1';
+        sets.push('show_zra=?'); vals.push(on ? 1 : 0);
+      }
+      if (show_weather !== undefined && req.user?.role === 'Administrator') {
+        const on = show_weather === true || show_weather === 1 || show_weather === '1';
+        sets.push('show_weather=?'); vals.push(on ? 1 : 0);
       }
       // legacy_procurement_enabled re-exposes the legacy GRN + Suppliers
       // sidebar entries on a branch (hidden by v1.3.2 lockdown). Useful

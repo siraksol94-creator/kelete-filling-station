@@ -18,6 +18,7 @@ const balanceSQL = (tenantId) => ({
     p.product_type,
     p.ub_number_start, p.ub_number_length, p.ub_quantity_start, p.ub_quantity_length, p.ub_decimal_start,
     c.id AS category_id, c.name AS category_name, c.color AS category_color,
+    c.sold_at AS category_sold_at,
     COALESCE(store_agg.store_balance, 0) AS store_balance,
     COALESCE(sales_agg.sales_balance, 0) AS sales_balance,
     COALESCE(opening_agg.opening_balance, 0) AS opening_balance,

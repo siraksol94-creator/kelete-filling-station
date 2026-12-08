@@ -1,0 +1,173 @@
+// HR & Payroll (decision 2026-12-07): staff (logins + others), payroll with
+// shortages deducted automatically (manager can waive), advances paid back
+// over months, leave, and an HR permission nobody else has.
+const { setupEnv } = require('./helpers/harness');
+setupEnv();
+
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { startApp } = require('./helpers/app');
+const { seedStaff } = require('./helpers/fixtures');
+const { businessDate } = require('../config/businessTime');
+const { randomUUID } = require('crypto');
+
+const TODAY = businessDate();
+const PERIOD = TODAY.slice(0, 7);
+const nextMonth = (p, n = 1) => { const [y, m] = p.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+let app, staff;
+const as = (who) => (m, url, body) => app.request(m, `/api/hr${url}`, { token: staff.tokens[who], body });
+const hr = as('owner');
+const ok = (r, what) => { assert.ok(r.status < 300, `${what}: ${r.status} ${r.text}`); return r.body; };
+
+before(async () => { app = await startApp(); staff = await seedStaff(app); });
+after(async () => { await app.close(); });
+
+const person = async (emailLike) => (ok(await hr('GET', '/staff'), 'staff')).find((s) => s.login_email === emailLike);
+const line = async (sync, period = PERIOD) => ok(await hr('GET', `/payroll/${period}`), 'payroll').lines.find((l) => l.staff_sync_id === sync);
+
+test('only HR can see HR: a cashier and a manager without the permission get 403', async () => {
+  assert.equal((await as('cashier')('GET', '/staff')).status, 403);
+  assert.equal((await as('supervisor')('GET', '/staff')).status, 403);
+  assert.equal((await as('cashier')('GET', `/payroll/${PERIOD}`)).status, 403);
+  assert.equal((await hr('GET', '/staff')).status, 200);
+});
+
+test('granting HR in Users lets that person in', async () => {
+  app.db.prepare("UPDATE users SET permissions = ? WHERE id = ?").run(JSON.stringify(['HR']), staff.users.supervisor.id);
+  assert.equal((await as('supervisor')('GET', '/staff')).status, 200);
+  app.db.prepare("UPDATE users SET permissions = '[]' WHERE id = ?").run(staff.users.supervisor.id);
+});
+
+test('staff: every login is on the list automatically; others are added by hand', async () => {
+  const list = ok(await hr('GET', '/staff'), 'staff');
+  for (const e of ['owner', 'cashier', 'att1']) assert.ok(list.some((s) => s.login_email === e), e);
+  const guard = ok(await hr('POST', '/staff', { name: 'Joseph Banda', job_title: 'Guard', basic_salary: 2500, nrc: '123456/10/1' }), 'guard');
+  assert.equal(guard.user_sync_id, null);
+  assert.equal((await hr('POST', '/staff', { name: '' })).status, 400);
+  assert.equal((await hr('POST', '/staff', { name: 'X', basic_salary: -1 })).status, 400);
+  // Opening HR again does not duplicate anyone.
+  const again = ok(await hr('GET', '/staff'), 'again');
+  assert.equal(again.filter((s) => s.login_email === 'cashier').length, 1);
+});
+
+test('payroll: a shop cash-report shortage comes off the cashier\'s pay; an over is never paid; a waiver reduces it', async () => {
+  const c = await person('cashier');
+  ok(await hr('PUT', `/staff/${c.sync_id}`, { basic_salary: 3000 }), 'salary');
+  const cr = (diff, cashier) => app.db.prepare(`INSERT INTO cash_reports (date, difference, cashier_id, status, sync_id, created_at, updated_at, total, expected)
+    VALUES (?, ?, ?, 'Short', ?, datetime('now'), datetime('now'), 0, 0)`).run(TODAY.slice(0, 8) + '01', diff, cashier, randomUUID());
+  cr(-120, staff.users.cashier.id);
+  app.db.prepare(`INSERT INTO cash_reports (date, difference, cashier_id, status, sync_id, created_at, updated_at, total, expected)
+    VALUES (?, 40, ?, 'Over', ?, datetime('now'), datetime('now'), 0, 0)`).run(TODAY.slice(0, 8) + '02', staff.users.cashier.id, randomUUID());
+  cr(-75, 0); // "All cashiers": can't be put on one person
+  let l = await line(c.sync_id);
+  assert.equal(l.shortages, 120);
+  assert.equal(l.net, 2880);
+  const p = ok(await hr('GET', `/payroll/${PERIOD}`), 'payroll');
+  assert.ok(p.unassigned.some((u) => u.amount === 75), 'the All-cashiers shortage is listed, not deducted');
+
+  const key = l.details.shortages[0].source_key;
+  assert.equal((await hr('POST', '/waivers', { staff_sync_id: c.sync_id, source_key: key, period: PERIOD, amount: 20 })).status, 400, 'a reason is required');
+  ok(await hr('POST', '/waivers', { staff_sync_id: c.sync_id, source_key: key, period: PERIOD, amount: 20, reason: 'Till miscount confirmed' }), 'waiver');
+  l = await line(c.sync_id);
+  assert.equal(l.shortages, 100);
+  assert.equal(l.net, 2900);
+  assert.equal(l.details.shortages[0].waiver_reason, 'Till miscount confirmed');
+  assert.equal((await hr('POST', '/waivers', { staff_sync_id: c.sync_id, source_key: key, period: PERIOD, amount: 200, reason: 'x' })).status, 400, 'cannot waive more than is left');
+});
+
+test('payroll: a fuel shift shortage comes off the attendant\'s pay', async () => {
+  const a = await person('att1');
+  ok(await hr('PUT', `/staff/${a.sync_id}`, { basic_salary: 2800 }), 'salary');
+  app.db.prepare(`INSERT INTO attendant_shifts (attendant_user_id, status, opened_at, closed_at, shift_date, expected_cash, actual_cash, variance, sync_id, created_at, updated_at)
+    VALUES (?, 'Closed', datetime('now'), datetime('now'), ?, 1000, 950, -50, ?, datetime('now'), datetime('now'))`).run(staff.users.att1.id, TODAY, randomUUID());
+  const l = await line(a.sync_id);
+  assert.equal(l.shortages, 50);
+  assert.equal(l.details.shortages[0].kind, 'Fuel shift');
+  assert.equal(l.net, 2750);
+});
+
+test('additions and other deductions for the month', async () => {
+  const g = (ok(await hr('GET', '/staff'), 'staff')).find((s) => s.name === 'Joseph Banda');
+  ok(await hr('POST', '/adjustments', { staff_sync_id: g.sync_id, period: PERIOD, kind: 'Overtime', amount: 300, note: '6 hours' }), 'overtime');
+  ok(await hr('POST', '/adjustments', { staff_sync_id: g.sync_id, period: PERIOD, kind: 'Deduction', amount: 100, note: 'Uniform' }), 'deduction');
+  assert.equal((await hr('POST', '/adjustments', { staff_sync_id: g.sync_id, period: PERIOD, kind: 'Gift', amount: 5 })).status, 400);
+  const l = await line(g.sync_id);
+  assert.deepEqual([l.basic, l.additions, l.gross, l.other_deductions, l.net], [2500, 300, 2800, 100, 2700]);
+});
+
+const vouchers = (cat) => app.db.prepare("SELECT * FROM payment_vouchers WHERE category = ? AND deleted_at IS NULL ORDER BY id").all(cat);
+
+test('an advance leaves the Cash Book when it is given and comes back from pay in instalments', async () => {
+  const g = (ok(await hr('GET', '/staff'), 'staff')).find((s) => s.name === 'Joseph Banda');
+  const adv = ok(await hr('POST', '/advances', { staff_sync_id: g.sync_id, amount: 1000, instalments: 2, start_period: PERIOD, reason: 'School fees', paid_from: 'Cash' }), 'advance');
+  assert.ok(adv.pv_number, 'the advance has a payment voucher');
+  const pv = vouchers('Staff advances').find((v) => v.sync_id === adv.pv_sync_id);
+  assert.equal(pv.amount, 1000);
+  assert.equal(pv.paid_to, 'Joseph Banda');
+  assert.match(pv.description, /School fees/);
+  const l = await line(g.sync_id);
+  assert.equal(l.advance, 500);
+  assert.equal(l.net, 2200);
+});
+
+test('approving one person\'s pay freezes it and pays the net through the Cash Book', async () => {
+  const g = (ok(await hr('GET', '/staff'), 'staff')).find((s) => s.name === 'Joseph Banda');
+  const p = ok(await hr('POST', `/payroll/${PERIOD}/approve`, { staff_sync_ids: [g.sync_id], paid_from: 'Bank' }), 'approve');
+  assert.equal(p.status, 'part');
+  const l = p.lines.find((x) => x.staff_sync_id === g.sync_id);
+  assert.ok(l.paid && l.paid.pv_number, 'paid, with its voucher');
+  const pv = vouchers('Salaries').find((v) => v.sync_id === l.paid.pv_sync_id);
+  assert.equal(pv.amount, 2200, 'the voucher is the net pay');
+  assert.equal(pv.paid_from, 'Bank');
+  assert.match(pv.description, /basic K2,500\.00 \+ extra pay K300\.00 − advance repaid K500\.00 − other deductions K100\.00 = net K2,200\.00/);
+  // Locked: no changes, no second payment.
+  assert.equal((await hr('POST', '/adjustments', { staff_sync_id: g.sync_id, period: PERIOD, kind: 'Bonus', amount: 50 })).status, 409);
+  assert.equal((await hr('POST', `/payroll/${PERIOD}/approve`, { staff_sync_ids: [g.sync_id] })).status, 400, 'not twice');
+  ok(await hr('PUT', `/staff/${g.sync_id}`, { basic_salary: 9999 }), 'raise');
+  assert.equal((await line(g.sync_id)).net, 2200, 'a raise now does not change an approved month');
+  const a = ok(await hr('GET', '/advances'), 'advances').find((x) => x.reason === 'School fees');
+  assert.deepEqual([a.repaid, a.remaining], [500, 500]);
+  assert.equal((await hr('DELETE', `/advances/${a.sync_id}`)).status, 409, 'cannot delete once repayments were taken');
+  assert.equal((await line(g.sync_id, nextMonth(PERIOD))).advance, 500, 'next month takes the rest');
+});
+
+test('approve all pays everyone not yet paid, one voucher each', async () => {
+  const before = vouchers('Salaries').length;
+  const p = ok(await hr('POST', `/payroll/${PERIOD}/approve`, { all: true, paid_from: 'Cash' }), 'approve all');
+  assert.equal(p.status, 'paid');
+  const withPay = p.approved.filter((x) => x.net > 0).length;
+  assert.equal(vouchers('Salaries').length, before + withPay);
+  assert.equal(p.totals.paid_people, p.lines.length);
+  assert.equal((await hr('POST', `/payroll/${PERIOD}/approve`, { all: true })).status, 400, 'nobody left');
+});
+
+test('undoing an approval (Administrators only) cancels its Cash Book payment and the repayments', async () => {
+  const g = (ok(await hr('GET', '/staff'), 'staff')).find((s) => s.name === 'Joseph Banda');
+  const l = await line(g.sync_id);
+  app.db.prepare("UPDATE users SET permissions = ? WHERE id = ?").run(JSON.stringify(['HR']), staff.users.supervisor.id);
+  assert.equal((await as('supervisor')('POST', `/payroll/${PERIOD}/undo/${g.sync_id}`)).status, 403);
+  const p = ok(await hr('POST', `/payroll/${PERIOD}/undo/${g.sync_id}`), 'undo');
+  assert.equal(p.status, 'part');
+  assert.ok(!vouchers('Salaries').some((v) => v.sync_id === l.paid.pv_sync_id), 'its voucher is cancelled');
+  const cancelled = app.db.prepare('SELECT delete_reason FROM payment_vouchers WHERE sync_id = ?').get(l.paid.pv_sync_id);
+  assert.match(cancelled.delete_reason, /undone/);
+  const a = ok(await hr('GET', '/advances'), 'advances').find((x) => x.reason === 'School fees');
+  assert.equal(a.repaid, 0);
+});
+
+test('leave: days taken come off the year\'s annual leave', async () => {
+  const c = await person('cashier');
+  ok(await hr('POST', '/leave', { staff_sync_id: c.sync_id, kind: 'Annual', from_date: `${PERIOD}-10`, to_date: `${PERIOD}-12` }), 'leave');
+  assert.equal((await hr('POST', '/leave', { staff_sync_id: c.sync_id, from_date: `${PERIOD}-12`, to_date: `${PERIOD}-10` })).status, 400);
+  ok(await hr('POST', '/leave', { staff_sync_id: c.sync_id, kind: 'Sick', from_date: `${PERIOD}-15`, to_date: `${PERIOD}-15` }), 'sick');
+  const s = await person('cashier');
+  assert.equal(s.annual_taken, 3, 'sick leave does not use annual leave');
+  assert.equal(s.annual_left, 21);
+});
+
+test('HR tables travel with sync', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'routes', 'sync.js'), 'utf8');
+  for (const t of ['hr_staff', 'hr_adjustments', 'hr_shortage_waivers', 'hr_advances', 'hr_advance_repayments', 'hr_leave', 'hr_payroll_runs', 'hr_payroll_lines']) {
+    assert.ok(src.includes(`'${t}'`), t);
+  }
+});

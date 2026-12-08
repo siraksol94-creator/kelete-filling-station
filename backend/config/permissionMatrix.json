@@ -3,6 +3,7 @@
  "note": "Do not edit by hand: re-run the script after changing frontend screens or services/api.js.",
  "legacy_map": {
   "POS": "POS",
+  "Fuel": "Fuel",
   "SalesReport": "Sales",
   "SalesInventory": "Sales",
   "CashReport": "Sales",
@@ -38,7 +39,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 450,
+ "endpoint_count": 467,
  "endpoints": [
   {
    "method": "GET",
@@ -301,7 +302,13 @@
   {
    "method": "POST",
    "path": "/attendant-shifts/:p/close",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/shifts"
    ]
@@ -309,7 +316,13 @@
   {
    "method": "POST",
    "path": "/attendant-shifts/:p/credit-sales",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/credit-sales",
     "fuel/onecard-sales",
@@ -319,7 +332,13 @@
   {
    "method": "POST",
    "path": "/attendant-shifts/:p/delete",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/shifts"
    ]
@@ -327,7 +346,13 @@
   {
    "method": "POST",
    "path": "/attendant-shifts/:p/finalize",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/cash-report"
    ]
@@ -335,7 +360,13 @@
   {
    "method": "POST",
    "path": "/attendant-shifts/:p/reopen",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/shifts"
    ]
@@ -343,7 +374,13 @@
   {
    "method": "GET",
    "path": "/attendant-shifts/:p",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/shifts"
    ]
@@ -351,7 +388,13 @@
   {
    "method": "GET",
    "path": "/attendant-shifts/all-tickets",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/credit-sales",
     "fuel/onecard-sales"
@@ -360,7 +403,13 @@
   {
    "method": "DELETE",
    "path": "/attendant-shifts/credit-sales/:p",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/credit-sales",
     "fuel/onecard-sales"
@@ -369,7 +418,13 @@
   {
    "method": "GET",
    "path": "/attendant-shifts/daily-rollup",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/cash-report"
    ]
@@ -377,7 +432,13 @@
   {
    "method": "GET",
    "path": "/attendant-shifts/day-summary",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/cash-report"
    ]
@@ -385,7 +446,13 @@
   {
    "method": "POST",
    "path": "/attendant-shifts/open",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/shifts"
    ]
@@ -393,7 +460,13 @@
   {
    "method": "GET",
    "path": "/attendant-shifts",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/cash-report",
     "fuel/credit-sales",
@@ -440,6 +513,8 @@
     "accounting/cash-receipts",
     "accounting/credit-notes",
     "accounting/dividend-account",
+    "accounting/fx-rates",
+    "accounting/hq-deposits",
     "accounting/loans",
     "accounting/payment-vouchers",
     "accounting/profit-report",
@@ -453,9 +528,11 @@
     "fuel/tank-ledger",
     "fuel/tanks",
     "hq/grn-archive",
+    "hr",
     "pos",
     "pos/cash-report",
     "pos/cashier",
+    "pos/dispatch",
     "pos/sales-bin-card",
     "pos/sales-inventory",
     "pos/sales-report",
@@ -998,6 +1075,21 @@
   {
    "method": "GET",
    "path": "/cash-reports/daily",
+   "perms": [
+    "CashReport:Add",
+    "CashReport:Delete",
+    "CashReport:Edit",
+    "CashReport:View",
+    "Reports",
+    "Sales"
+   ],
+   "screens": [
+    "pos/cash-report"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/cash-reports/missing",
    "perms": [
     "CashReport:Add",
     "CashReport:Delete",
@@ -2064,7 +2156,13 @@
   {
    "method": "POST",
    "path": "/fleet-customers/:p/vehicles",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/fleet"
    ]
@@ -2072,7 +2170,13 @@
   {
    "method": "DELETE",
    "path": "/fleet-customers/:p",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/fleet"
    ]
@@ -2080,7 +2184,13 @@
   {
    "method": "GET",
    "path": "/fleet-customers/:p",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/fleet"
    ]
@@ -2088,7 +2198,13 @@
   {
    "method": "PUT",
    "path": "/fleet-customers/:p",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/fleet"
    ]
@@ -2096,7 +2212,13 @@
   {
    "method": "POST",
    "path": "/fleet-customers/merge/apply",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/fleet"
    ]
@@ -2104,7 +2226,13 @@
   {
    "method": "GET",
    "path": "/fleet-customers/merge/log",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/fleet"
    ]
@@ -2112,7 +2240,13 @@
   {
    "method": "GET",
    "path": "/fleet-customers/merge/plan",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/fleet"
    ]
@@ -2120,7 +2254,13 @@
   {
    "method": "POST",
    "path": "/fleet-customers/merge/undo",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/fleet"
    ]
@@ -2128,7 +2268,13 @@
   {
    "method": "DELETE",
    "path": "/fleet-customers/vehicles/:p",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/fleet"
    ]
@@ -2136,7 +2282,13 @@
   {
    "method": "PUT",
    "path": "/fleet-customers/vehicles/:p",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/fleet"
    ]
@@ -2144,7 +2296,13 @@
   {
    "method": "GET",
    "path": "/fleet-customers",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/fleet"
    ]
@@ -2152,7 +2310,13 @@
   {
    "method": "POST",
    "path": "/fleet-customers",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/fleet"
    ]
@@ -2160,7 +2324,13 @@
   {
    "method": "DELETE",
    "path": "/fuel-deliveries/:p",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/deliveries"
    ]
@@ -2168,7 +2338,13 @@
   {
    "method": "GET",
    "path": "/fuel-deliveries",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/deliveries"
    ]
@@ -2176,7 +2352,13 @@
   {
    "method": "POST",
    "path": "/fuel-deliveries",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/deliveries"
    ]
@@ -2200,7 +2382,13 @@
   {
    "method": "GET",
    "path": "/fuel-grades",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/grades",
     "fuel/tank-dips",
@@ -2230,7 +2418,13 @@
   {
    "method": "POST",
    "path": "/fuel-shift-approvals/:p/:p/approve",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/cash-report"
    ]
@@ -2238,7 +2432,13 @@
   {
    "method": "POST",
    "path": "/fuel-shift-approvals/:p/:p/un-approve",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/cash-report"
    ]
@@ -3324,6 +3524,230 @@
    ]
   },
   {
+   "method": "DELETE",
+   "path": "/hr/adjustments/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/adjustments",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/hr/advances/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hr/advances",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/advances",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/hr/leave/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hr/leave",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/leave",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/payroll/:p/approve",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/payroll/:p/reopen",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/payroll/:p/undo/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hr/payroll/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "PUT",
+   "path": "/hr/staff/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hr/staff",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/staff",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/waivers",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
    "method": "GET",
    "path": "/inventory/bin-card",
    "perms": [
@@ -3739,6 +4163,8 @@
     "accounting/cash-receipts",
     "accounting/credit-notes",
     "accounting/dividend-account",
+    "accounting/fx-rates",
+    "accounting/hq-deposits",
     "accounting/loans",
     "accounting/payment-vouchers",
     "accounting/profit-report",
@@ -3752,9 +4178,11 @@
     "fuel/tank-ledger",
     "fuel/tanks",
     "hq/grn-archive",
+    "hr",
     "pos",
     "pos/cash-report",
     "pos/cashier",
+    "pos/dispatch",
     "pos/sales-bin-card",
     "pos/sales-inventory",
     "pos/sales-report",
@@ -3799,6 +4227,8 @@
     "accounting/cash-receipts",
     "accounting/credit-notes",
     "accounting/dividend-account",
+    "accounting/fx-rates",
+    "accounting/hq-deposits",
     "accounting/loans",
     "accounting/payment-vouchers",
     "accounting/profit-report",
@@ -3812,9 +4242,11 @@
     "fuel/tank-ledger",
     "fuel/tanks",
     "hq/grn-archive",
+    "hr",
     "pos",
     "pos/cash-report",
     "pos/cashier",
+    "pos/dispatch",
     "pos/sales-bin-card",
     "pos/sales-inventory",
     "pos/sales-report",
@@ -4656,7 +5088,13 @@
   {
    "method": "DELETE",
    "path": "/pumps/:p",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/pumps"
    ]
@@ -4664,7 +5102,13 @@
   {
    "method": "PUT",
    "path": "/pumps/:p",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/pumps"
    ]
@@ -4672,7 +5116,13 @@
   {
    "method": "DELETE",
    "path": "/pumps/nozzles/:p",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/pumps"
    ]
@@ -4680,7 +5130,13 @@
   {
    "method": "PUT",
    "path": "/pumps/nozzles/:p",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/pumps"
    ]
@@ -4688,7 +5144,13 @@
   {
    "method": "GET",
    "path": "/pumps/nozzles/list",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/credit-sales",
     "fuel/onecard-sales",
@@ -4698,7 +5160,13 @@
   {
    "method": "POST",
    "path": "/pumps/nozzles",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/pumps"
    ]
@@ -4706,7 +5174,13 @@
   {
    "method": "GET",
    "path": "/pumps",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/pumps",
     "fuel/shifts"
@@ -4715,7 +5189,13 @@
   {
    "method": "POST",
    "path": "/pumps",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/pumps"
    ]
@@ -5027,6 +5507,7 @@
     "fuel/credit-sales",
     "fuel/onecard-sales",
     "hq/vat-report",
+    "hr",
     "pos",
     "pos/cash-report",
     "pos/cashier",
@@ -5287,7 +5768,13 @@
   {
    "method": "GET",
    "path": "/station-day",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/cash-report",
     "fuel/shifts"
@@ -5701,7 +6188,13 @@
   {
    "method": "GET",
    "path": "/tank-dips",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/tank-dips",
     "fuel/tank-ledger",
@@ -5711,7 +6204,13 @@
   {
    "method": "POST",
    "path": "/tank-dips",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/tank-dips",
     "fuel/tank-ledger",
@@ -5721,7 +6220,13 @@
   {
    "method": "GET",
    "path": "/tanks/:p/bin-card",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/tank-dips",
     "fuel/tank-ledger",
@@ -5731,7 +6236,13 @@
   {
    "method": "DELETE",
    "path": "/tanks/:p",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/tank-dips",
     "fuel/tank-ledger",
@@ -5741,7 +6252,13 @@
   {
    "method": "PUT",
    "path": "/tanks/:p",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/tank-dips",
     "fuel/tank-ledger",
@@ -5751,7 +6268,13 @@
   {
    "method": "GET",
    "path": "/tanks/group/:p/bin-card",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/tank-dips",
     "fuel/tank-ledger",
@@ -5761,7 +6284,13 @@
   {
    "method": "GET",
    "path": "/tanks/insights",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/tank-dips",
     "fuel/tank-ledger",
@@ -5771,7 +6300,13 @@
   {
    "method": "GET",
    "path": "/tanks",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/deliveries",
     "fuel/pumps",
@@ -5784,7 +6319,13 @@
   {
    "method": "POST",
    "path": "/tanks",
-   "any": true,
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
    "screens": [
     "fuel/tank-dips",
     "fuel/tank-ledger",
@@ -5965,7 +6506,19 @@
   {
    "method": "GET",
    "path": "/users",
-   "any": true,
+   "perms": [
+    "CashReport:Add",
+    "CashReport:Delete",
+    "CashReport:Edit",
+    "CashReport:View",
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View",
+    "Reports",
+    "Sales"
+   ],
    "screens": [
     "fuel/shifts",
     "pos/cash-report",

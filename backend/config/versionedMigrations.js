@@ -339,4 +339,156 @@ module.exports = [
       }
     },
   },
+  {
+    version: 19,
+    name: 'show_zra',
+    // ZRA Smart Invoice is kept off for now (decision 2026-12-07): its menu
+    // entries and screens' ZRA boxes are hidden unless this switch is on
+    // (System Settings) — or the branch already has ZRA switched on
+    // (zra_enabled), so working invoicing never disappears. Default 0 =
+    // hidden. Additive.
+    up(db) {
+      const cols = db.prepare('PRAGMA table_info(business_settings)').all().map(c => c.name);
+      if (!cols.length) return;
+      if (!cols.includes('show_zra')) db.exec('ALTER TABLE business_settings ADD COLUMN show_zra INTEGER NOT NULL DEFAULT 0');
+    },
+  },
+  {
+    version: 20,
+    name: 'show_weather',
+    // The weather forecast card on the Station Dashboard is hidden unless
+    // this switch is on (System Settings; decision 2026-12-07). Hidden, not
+    // removed: the card, the weather service and the saved location stay.
+    // Default 0 = hidden. Additive.
+    up(db) {
+      const cols = db.prepare('PRAGMA table_info(business_settings)').all().map(c => c.name);
+      if (!cols.length) return;
+      if (!cols.includes('show_weather')) db.exec('ALTER TABLE business_settings ADD COLUMN show_weather INTEGER NOT NULL DEFAULT 0');
+    },
+  },
+  {
+    version: 21,
+    name: 'hr_tables',
+    // HR & Payroll (decision 2026-12-07; routes/hr.js, services/hrPayroll.js).
+    // New tables only. Every row carries the usual sync columns and refers to
+    // other rows by sync_id (staff_sync_id, user_sync_id, …), never by local
+    // id, because ids differ between a till and the VPS. All sync like
+    // cash_reports (routes/sync.js + services/syncService.js SYNC_TABLES).
+    //   hr_staff              one person: a login (user_sync_id) or not
+    //   hr_adjustments        a month's allowance / overtime / bonus / other deduction
+    //   hr_shortage_waivers   a manager waiving (part of) one shortage, with the reason
+    //   hr_advances           an advance or staff loan, paid back over N months
+    //   hr_advance_repayments what each finalised payroll took back
+    //   hr_leave              days off (annual / sick / unpaid / other)
+    //   hr_payroll_runs       one finalised month
+    //   hr_payroll_lines      that month's figures per person, frozen
+    up(db) {
+      const sync = `sync_id TEXT, tenant_id TEXT, branch_id TEXT, device_id TEXT, synced INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')), deleted_at TEXT`;
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS hr_staff (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_sync_id TEXT, name TEXT NOT NULL, job_title TEXT, phone TEXT, nrc TEXT, napsa_no TEXT,
+          bank_name TEXT, bank_account TEXT, next_of_kin TEXT, next_of_kin_phone TEXT,
+          start_date TEXT, end_date TEXT, status TEXT NOT NULL DEFAULT 'Active',
+          basic_salary REAL NOT NULL DEFAULT 0, annual_leave_days REAL NOT NULL DEFAULT 24, notes TEXT,
+          ${sync});
+        CREATE TABLE IF NOT EXISTS hr_adjustments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          staff_sync_id TEXT NOT NULL, period TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL DEFAULT 0, note TEXT, created_by TEXT,
+          ${sync});
+        CREATE TABLE IF NOT EXISTS hr_shortage_waivers (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          staff_sync_id TEXT NOT NULL, source_key TEXT NOT NULL, period TEXT NOT NULL, amount REAL NOT NULL DEFAULT 0, reason TEXT NOT NULL, waived_by TEXT,
+          ${sync});
+        CREATE TABLE IF NOT EXISTS hr_advances (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          staff_sync_id TEXT NOT NULL, date TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'Advance', amount REAL NOT NULL,
+          instalments INTEGER NOT NULL DEFAULT 1, start_period TEXT NOT NULL, reason TEXT, created_by TEXT,
+          ${sync});
+        CREATE TABLE IF NOT EXISTS hr_advance_repayments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          advance_sync_id TEXT NOT NULL, staff_sync_id TEXT NOT NULL, period TEXT NOT NULL, amount REAL NOT NULL,
+          ${sync});
+        CREATE TABLE IF NOT EXISTS hr_leave (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          staff_sync_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'Annual', from_date TEXT NOT NULL, to_date TEXT NOT NULL,
+          days REAL NOT NULL, note TEXT, created_by TEXT,
+          ${sync});
+        CREATE TABLE IF NOT EXISTS hr_payroll_runs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          period TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Final', finalised_by TEXT, finalised_at TEXT,
+          total_gross REAL NOT NULL DEFAULT 0, total_deductions REAL NOT NULL DEFAULT 0, total_net REAL NOT NULL DEFAULT 0,
+          ${sync});
+        CREATE TABLE IF NOT EXISTS hr_payroll_lines (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          run_sync_id TEXT NOT NULL, staff_sync_id TEXT NOT NULL, period TEXT NOT NULL, name TEXT, job_title TEXT,
+          basic REAL NOT NULL DEFAULT 0, additions REAL NOT NULL DEFAULT 0, gross REAL NOT NULL DEFAULT 0,
+          shortages REAL NOT NULL DEFAULT 0, advance REAL NOT NULL DEFAULT 0, other_deductions REAL NOT NULL DEFAULT 0,
+          net REAL NOT NULL DEFAULT 0, details_json TEXT,
+          ${sync});
+      `);
+      for (const t of ['hr_staff', 'hr_adjustments', 'hr_shortage_waivers', 'hr_advances', 'hr_advance_repayments', 'hr_leave', 'hr_payroll_runs', 'hr_payroll_lines']) {
+        db.exec(`CREATE INDEX IF NOT EXISTS idx_${t}_sync_id ON ${t} (sync_id)`);
+      }
+      db.exec('CREATE INDEX IF NOT EXISTS idx_hr_adjustments_period ON hr_adjustments (period, staff_sync_id)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_hr_leave_staff ON hr_leave (staff_sync_id, from_date)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_hr_lines_run ON hr_payroll_lines (run_sync_id)');
+    },
+  },
+  {
+    version: 22,
+    name: 'fuel_right_for_existing_staff',
+    // The fuel screens used to be open to every logged-in user; from now on
+    // they need the "Fuel station" right (Users → Fuel station; decision
+    // 2026-12-07), so a shop cashier sees no fuel at all. So that nobody
+    // who uses them today is locked out by the upgrade, every existing
+    // non-Administrator account at a FUEL STATION is given that right once.
+    // An Administrator then takes it away from shop-only cashiers in Users.
+    // At a shop (business_type 'grocery') nothing changes. Only adds rights.
+    up(db) {
+      const ucols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+      if (!ucols.length || !ucols.includes('permissions')) return;
+      const bcols = db.prepare('PRAGMA table_info(business_settings)').all().map((c) => c.name);
+      if (bcols.includes('business_type')) {
+        const b = db.prepare('SELECT business_type FROM business_settings ORDER BY id ASC LIMIT 1').get();
+        if (String((b && b.business_type) || 'fuel').toLowerCase() === 'grocery') return;
+      }
+      const FUEL = ['Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete'];
+      const hasDeleted = ucols.includes('deleted_at');
+      const hasSynced = ucols.includes('synced');
+      const rows = db.prepare(`SELECT id, role, permissions FROM users${hasDeleted ? ' WHERE deleted_at IS NULL' : ''}`).all();
+      const upd = db.prepare(`UPDATE users SET permissions = ?${hasSynced ? ', synced = 0' : ''}${ucols.includes('updated_at') ? ", updated_at = datetime('now')" : ''} WHERE id = ?`);
+      for (const u of rows) {
+        if (u.role === 'Administrator') continue;
+        let perms = [];
+        try { perms = JSON.parse(u.permissions || '[]'); } catch (_) { perms = []; }
+        if (!Array.isArray(perms)) perms = [];
+        if (perms.includes('All') || perms.includes('Full Access')) continue;
+        const missing = FUEL.filter((p) => !perms.includes(p));
+        if (!missing.length || perms.includes('Fuel')) continue;
+        upd.run(JSON.stringify([...perms, ...missing]), u.id);
+      }
+    },
+  },
+  {
+    version: 23,
+    name: 'hr_pay_cash_book',
+    // HR pay approved per person, paid through the Cash Book (decision
+    // 2026-12-07). Approving a person's pay freezes it (hr_payroll_lines,
+    // as finalising did) and writes a payment voucher, category Salaries;
+    // giving an advance writes one too, category Staff advances. These
+    // columns link each HR row to its voucher. Only adds columns.
+    up(db) {
+      const add = (table, cols) => {
+        const have = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+        if (!have.length) return;
+        for (const [name, type] of cols) if (!have.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+      };
+      add('hr_payroll_lines', [['pv_sync_id', 'TEXT'], ['pv_number', 'TEXT'], ['paid_from', 'TEXT'], ['pay_date', 'TEXT'], ['approved_by', 'TEXT'], ['approved_at', 'TEXT']]);
+      add('hr_advances', [['pv_sync_id', 'TEXT'], ['pv_number', 'TEXT'], ['paid_from', 'TEXT']]);
+      try { db.exec('CREATE INDEX IF NOT EXISTS idx_hr_lines_period ON hr_payroll_lines (period, staff_sync_id)'); } catch (_) { /* table missing */ }
+    },
+  },
 ];
+

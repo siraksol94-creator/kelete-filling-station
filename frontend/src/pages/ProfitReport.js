@@ -8,7 +8,9 @@ import { useAuth } from '../context/AuthContext';
 import { businessToday } from '../utils/businessDate';
 import { PageHero } from '../ux/ForecourtKit';
 import { fmtL } from '../ux/forecourt';
-import { stationPL, stationMonth, monthRange, quickRanges, marginBar } from '../ux/profitModel';
+import { stationPL, stationMonth, monthRange, quickRanges, marginBar, scopeView } from '../ux/profitModel';
+import ScopeSwitch, { useScope } from '../ux/ScopeSwitch';
+import { SCOPE_LABEL } from '../ux/viewScope';
 
 // Profit Report — Shop | Fuel | Station total (see ux/profitModel.js).
 // Shop figures are the stored daily profit, unchanged; fuel comes from closed
@@ -68,6 +70,17 @@ const ProfitReport = () => {
   const month = stationMonth(monthly, fuelMonth);
   const grades = fuel.grades || [];
   const ft = fuel.totals || {};
+  // Fuel | Shop | Whole station (ux/viewScope.js): a shop only ever sees the
+  // shop; a fuel station picks. Screen and print draw the same `view`.
+  const [scope, setScope, kind, scopes] = useScope('profit');
+  const view = scopeView({ pl, month, fuelTotals: ft, fuelShifts: fuel.shifts || 0, scope, kind });
+  const showsFuel = view.columns.includes('fuel');
+  const COL_LABEL = { shop: 'Shop', fuel: 'Fuel', station: 'Station' };
+  const tileText = (x) => x.value == null ? '—'
+    : x.kind === 'litres' ? fmtL(x.value, 0)
+    : x.kind === 'perLitre' ? `${money(x.value, true)} / L`
+    : x.kind === 'percent' ? `${(x.value * 100).toFixed(1)}%`
+    : money(x.value, !!x.signed);
   const bestPerLitre = Math.max(0, ...grades.map(g => g.margin_per_litre || 0));
   const rangeLabel = from === to ? from : `${from} → ${to}`;
   const monthLabel = (to || from).slice(0, 7);
@@ -89,9 +102,9 @@ const ProfitReport = () => {
     const bizAddr = esc(businessInfo?.business_address || '');
     const bizPhone = esc(businessInfo?.business_phone || '');
     const pc = (v, row) => (v == null ? '—' : esc(money(v, row.op === '±' || row.total)));
-    const plRows = pl.rows.map(r => `<tr style="border-bottom:1px solid #e2e8f0${r.total ? ';background:#f1f5f9' : ''}">
+    const plRows = view.rows.map(r => `<tr style="border-bottom:1px solid #e2e8f0${r.total ? ';background:#f1f5f9' : ''}">
       <td style="padding:6px 10px;font-weight:${r.total ? 700 : 500}">${r.op ? r.op + ' ' : ''}${esc(r.label)}</td>
-      ${['shop', 'fuel', 'station'].map(k => `<td style="padding:6px 10px;text-align:right;font-family:monospace;font-weight:${r.total || k === 'station' ? 700 : 500}">${pc(r[k], r)}</td>`).join('')}
+      ${view.columns.map(k => `<td style="padding:6px 10px;text-align:right;font-family:monospace;font-weight:${r.total || k === 'station' ? 700 : 500}">${pc(r.values[k], r)}</td>`).join('')}
     </tr>`).join('');
     const gradeRows = grades.map(g => `<tr style="border-bottom:1px solid #e2e8f0">
       <td style="padding:6px 10px;font-weight:600">${esc(g.name)}${g.estimated_litres > 0 ? ' *' : ''}</td>
@@ -103,9 +116,9 @@ const ProfitReport = () => {
     </tr>`).join('');
     const th = (s, right = true) => `<th style="padding:7px 10px;text-align:${right ? 'right' : 'left'};font-size:9px;letter-spacing:.6px;text-transform:uppercase;border-bottom:1.5px solid #000">${s}</th>`;
     const notes = [
-      pl.credit > 0 ? `${esc(money(pl.credit))} of credit-ticket fuel is shown under Fuel, not Shop (the shop's stored sales held it with no cost).` : '',
-      ft.estimated_litres > 0 ? `* ${esc(fmtL(ft.estimated_litres, 2))} closed before fuel costs were frozen at shift close; costed at today's average cost.` : '',
-      fuelError ? 'Fuel figures could not be loaded; Fuel column shows zero.' : '',
+      pl.credit > 0 && showsFuel ? `${esc(money(pl.credit))} of credit-ticket fuel is shown under Fuel, not Shop (the shop's stored sales held it with no cost).` : '',
+      ft.estimated_litres > 0 && view.showGrades ? `* ${esc(fmtL(ft.estimated_litres, 2))} closed before fuel costs were frozen at shift close; costed at today's average cost.` : '',
+      fuelError && showsFuel ? 'Fuel figures could not be loaded; Fuel column shows zero.' : '',
     ].filter(Boolean).map(x => `<div style="font-size:9.5px;margin-top:4px">${x}</div>`).join('');
 
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Profit Report — ${esc(rangeLabel)}</title><style>
@@ -122,27 +135,28 @@ const ProfitReport = () => {
         <div style="text-align:right">
           <div style="font-size:9px;letter-spacing:2px;text-transform:uppercase;margin-bottom:3px">Profit Report</div>
           <div style="font-size:14px;font-weight:700">${esc(rangeLabel)}</div>
+          <div style="font-size:10px;font-weight:700;margin-top:2px">${esc(view.title)}</div>
           <div style="font-size:9px;margin-top:3px">Printed: ${esc(printedAt)}</div>
         </div>
       </div>
       <table style="margin:10px 0 4px"><tr>
-        ${[['Station sales', money(pl.sales)], ['Station gross profit', money(pl.gross, true)], ['Station net profit', money(pl.net, true)], ['Fuel margin per litre', ft.litres > 0 ? `${money(ft.margin_per_litre, true)} / L` : '—']]
+        ${(view.kpis ? view.kpis.map(k => [k.label, tileText(k)]) : [['Station sales', money(pl.sales)], ['Station gross profit', money(pl.gross, true)], ['Station net profit', money(pl.net, true)], ['Fuel margin per litre', ft.litres > 0 ? `${money(ft.margin_per_litre, true)} / L` : '—']])
           .map(([l, v]) => `<td style="border:1px solid #000;padding:8px 10px"><div style="font-size:9px;letter-spacing:.6px;text-transform:uppercase;font-weight:700;color:#334155;margin-bottom:3px">${l}</div><div style="font-size:14px;font-weight:800;font-family:monospace">${esc(v)}</div></td>`).join('')}
       </tr></table>
       <div class="h">${t('breakdown')} — ${esc(rangeLabel)}</div>
       <div style="border:1.5px solid #000"><table>
-        <thead><tr>${th('', false)}${th('Shop')}${th('Fuel')}${th('Station')}</tr></thead>
+        <thead><tr>${th('', false)}${view.columns.map(c => th(COL_LABEL[c])).join('')}</tr></thead>
         <tbody>${plRows}</tbody>
       </table></div>
-      <div class="h">Fuel by grade</div>
+      ${view.showGrades ? `<div class="h">Fuel by grade</div>
       <div style="border:1.5px solid #000"><table>
         <thead><tr>${th('Grade', false)}${th('Litres')}${th('Sales')}${th('Cost')}${th('Margin')}${th('Per litre')}</tr></thead>
         <tbody>${gradeRows || '<tr><td colspan="6" style="padding:12px;text-align:center">No closed shifts in this period.</td></tr>'}</tbody>
-      </table></div>
+      </table></div>` : ''}
       ${notes}
       <div class="h">${esc(monthLabel)} — ${t('monthToDate')}</div>
       <table><tr>
-        ${[['Station sales', money(month.sales)], ['Station gross profit', money(month.gross, true)], ['Station net profit', money(month.net, true)], ['Fuel litres', fmtL(month.litres, 0)], ['Stock difference (shop)', money(month.stockDifference, true)]]
+        ${view.month.map(m => [m.label, tileText(m)])
           .map(([l, v]) => `<td style="border:1px solid #000;padding:8px 10px"><div style="font-size:9px;letter-spacing:.6px;text-transform:uppercase;font-weight:700;color:#334155;margin-bottom:3px">${l}</div><div style="font-size:12.5px;font-weight:800;font-family:monospace">${esc(v)}</div></td>`).join('')}
       </tr></table>
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;margin-top:24px;margin-bottom:12px">
@@ -169,11 +183,13 @@ const ProfitReport = () => {
   return (
     <div className="page-content k-pr">
       <PageHero icon={<FiTrendingUp />} title={t('profitReport')}
-        subtitle={`Shop, fuel and the whole station · ${rangeLabel}`}
+        subtitle={`${view.title} · ${rangeLabel}`}
         actions={<>
           <button type="button" onClick={() => load(from, to)} className="k-fc-btn-ghost" disabled={loading}><FiRefreshCw size={14} /> {t('refresh')}</button>
           <button type="button" onClick={handlePrintReport} className="k-fc-btn-hero" disabled={loading}><FiPrinter size={15} /> Print Report</button>
         </>} />
+
+      <div className="k-scope-bar"><ScopeSwitch scope={scope} setScope={setScope} scopes={scopes} label="Show the profit of" /></div>
 
       {/* Period */}
       <div className="k-pr-toolbar">
@@ -198,7 +214,18 @@ const ProfitReport = () => {
         <div className="k-pr-loading" role="status">{t('loading')}</div>
       ) : (
         <>
-          {/* Headline */}
+          {/* Headline — per view; the Whole station keeps its split bar */}
+          {view.kpis ? (
+          <section className="k-pr-kpis" aria-label="Headline figures">
+            {view.kpis.map((k, i) => (
+              <div key={k.key} className={`k-pr-kpi${i === 0 ? ' is-main' : ''}`}>
+                <span>{k.label}</span>
+                <strong className={k.signed && Number(k.value) < 0 ? 'is-neg' : ''}>{tileText(k)}</strong>
+                {k.sub && <em>{k.sub.text}{k.sub.value != null ? <> · <b>{money(k.sub.value)}</b></> : null}</em>}
+              </div>
+            ))}
+          </section>
+          ) : (
           <section className="k-pr-kpis" aria-label="Headline figures">
             <div className="k-pr-kpi is-main">
               <span>Station net profit</span>
@@ -225,6 +252,7 @@ const ProfitReport = () => {
               <em>{ft.litres > 0 ? <>on <b>{fmtL(ft.litres, 0)}</b> sold · {fuel.shifts} {fuel.shifts === 1 ? 'shift' : 'shifts'}</> : 'no closed shifts in this period'}</em>
             </div>
           </section>
+          )}
 
           {/* Shop | Fuel | Station */}
           <section className="k-pr-card">
@@ -234,24 +262,22 @@ const ProfitReport = () => {
                 <thead>
                   <tr>
                     <th scope="col"><span className="k-sr-only">Line</span></th>
-                    <th scope="col"><FiShoppingBag aria-hidden="true" /> Shop</th>
-                    <th scope="col"><FiDroplet aria-hidden="true" /> Fuel</th>
-                    <th scope="col" className="is-station">Station</th>
+                    {view.columns.includes('shop') && <th scope="col"><FiShoppingBag aria-hidden="true" /> Shop</th>}
+                    {view.columns.includes('fuel') && <th scope="col"><FiDroplet aria-hidden="true" /> Fuel</th>}
+                    {view.columns.includes('station') && <th scope="col" className="is-station">Station</th>}
                   </tr>
                 </thead>
                 <tbody>
-                  {pl.rows.map(r => (
+                  {view.rows.map(r => (
                     <tr key={r.key} className={r.total ? 'is-total' : ''}>
                       <th scope="row"><span className="k-pr-op" aria-hidden="true">{r.op}</span>{r.label}</th>
-                      <td>{cell(r.shop, r)}</td>
-                      <td>{cell(r.fuel, r)}</td>
-                      <td className="is-station">{cell(r.station, r)}</td>
+                      {view.columns.map(c => <td key={c} className={c === 'station' ? 'is-station' : undefined}>{cell(r.values[c], r)}</td>)}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            {(pl.credit > 0 || fuelError) && (
+            {showsFuel && (pl.credit > 0 || fuelError) && (
               <div className="k-pr-notes">
                 {pl.credit > 0 && <p><FiInfo aria-hidden="true" /> <b>{money(pl.credit)}</b> of credit-ticket fuel is shown under Fuel, not Shop. The shop's stored sales held it with no cost behind it, so it is counted once, with its cost.</p>}
                 {fuelError && <p className="is-warn"><FiInfo aria-hidden="true" /> Fuel figures could not be loaded, so the Fuel column shows zero. Try Refresh.</p>}
@@ -259,7 +285,8 @@ const ProfitReport = () => {
             )}
           </section>
 
-          {/* Fuel by grade */}
+          {/* Fuel by grade — only where fuel is in view */}
+          {view.showGrades && (
           <section className="k-pr-card">
             <header><h3>Fuel by grade</h3><span>litres from closed shifts · testing litres excluded</span></header>
             {grades.length === 0 ? (
@@ -313,16 +340,15 @@ const ProfitReport = () => {
               </div>
             )}
           </section>
+          )}
 
           {/* Month to date */}
           <section className="k-pr-card">
-            <header><h3>{monthLabel} — {t('monthToDate')}</h3><span>shop + fuel</span></header>
+            <header><h3>{monthLabel} — {t('monthToDate')}</h3><span>{scope === 'station' ? 'shop + fuel' : SCOPE_LABEL[scope].toLowerCase()}</span></header>
             <div className="k-pr-month">
-              <div><span>Station sales</span><strong>{money(month.sales)}</strong></div>
-              <div><span>Station gross profit</span><strong className={month.gross < 0 ? 'is-neg' : ''}>{money(month.gross, true)}</strong></div>
-              <div><span>Station net profit</span><strong className={month.net < 0 ? 'is-neg' : ''}>{money(month.net, true)}</strong></div>
-              <div><span>Fuel sold</span><strong>{fmtL(month.litres, 0)}</strong></div>
-              <div><span>Stock difference (shop)</span><strong className={month.stockDifference < 0 ? 'is-neg' : ''}>{money(month.stockDifference, true)}</strong></div>
+              {view.month.map(m => (
+                <div key={m.label}><span>{m.label}</span><strong className={m.signed && Number(m.value) < 0 ? 'is-neg' : ''}>{tileText(m)}</strong></div>
+              ))}
             </div>
           </section>
         </>

@@ -7,6 +7,7 @@ const { recalculateDailyProfit } = require('../config/profitHelper');
 const { getHostSlug } = require('../middleware/hqPush');
 // 2026-09-11 — Cash Report → PENDING deposits to HQ (per-depot switch).
 const autoDeposit = require('../services/autoDeposit');
+const shopTill = require('../services/shopTill');
 // v1.8.67 — HQ Deposit math removed from Cash Report (per user: in real
 // operations the cashier hands cash to the manager, who later sends to
 // HQ — so the deposit never affects the till count). The deposit still
@@ -30,6 +31,19 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
     query += ' ORDER BY cr.date DESC';
     const rows = db.prepare(query).all(...params);
     res.json(rows);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Shops: the days still waiting for a cash report, per cashier (last 30
+// days, before today). A cashier with one cannot sell on a new day until it
+// is saved (routes/orders.js, services/shopTill.js). Fuel stations close
+// money through attendant shifts instead, so they get { shop: false }.
+router.get('/missing', auth, readOnlyGuard, (req, res) => {
+  try {
+    const shop = shopTill.isShop(db);
+    res.json({ shop, missing: shop ? shopTill.missingCashReports(db, req.user.tenantId) : [] });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

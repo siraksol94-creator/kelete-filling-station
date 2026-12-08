@@ -6,6 +6,9 @@
 //   money(12.5)  // → "$12.50"  (uses primary symbol + 2 decimals)
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { getSettings } from '../services/api';
+import { useAuth } from './AuthContext';
+import { zraShown as zraShownFor } from '../ux/zraVisibility';
+import { weatherShown as weatherShownFor } from '../ux/weatherVisibility';
 
 const DEFAULTS = [{ code: 'ZMW', symbol: 'K', is_primary: true }];
 
@@ -53,6 +56,8 @@ const CurrencyContext = createContext({
   // whose settings have not loaded yet shows the Fuel Station sidebar (the
   // shipped behaviour), not a flash of empty-looking grocery nav.
   businessType: 'fuel',
+  zraShown: false,          // ux/zraVisibility.js
+  weatherShown: false,      // ux/weatherVisibility.js
   refresh: () => {},
 });
 
@@ -74,6 +79,10 @@ export const CurrencyProvider = ({ children }) => {
   const [autoDeposit, setAutoDeposit] = useState(false);
   const [legacyProcurementEnabled, setLegacyProcurementEnabled] = useState(false);
   const [businessType, setBusinessType] = useState('fuel');
+  // ZRA Smart Invoice menus and boxes (ux/zraVisibility.js). Hidden by default.
+  const [zraShown, setZraShown] = useState(false);
+  // The weather forecast card on the Station Dashboard. Hidden by default.
+  const [weatherShown, setWeatherShown] = useState(false);
 
   const refresh = useCallback(async () => {
     // Skip the API call when the user isn't logged in — otherwise the 401 response
@@ -95,10 +104,17 @@ export const CurrencyProvider = ({ children }) => {
       setAutoDeposit(!!parseInt(biz.auto_deposit_enabled || 0, 10));
       const bt = String(biz.business_type || 'fuel').toLowerCase();
       setBusinessType(bt === 'grocery' ? 'grocery' : 'fuel');
+      setZraShown(zraShownFor(biz));
+      setWeatherShown(weatherShownFor(biz));
     } catch { /* keep defaults */ }
   }, []);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  // Re-read on every login, not only when the page loads. The page usually
+  // loads on the sign-in screen with no token, so this skipped, and after
+  // signing in a SHOP kept the defaults (business type 'fuel': Fuel Station
+  // menu, forecourt, fuel-only items on the till) until a full reload.
+  const { token } = useAuth();
+  useEffect(() => { refresh(); }, [refresh, token]);
 
   const primary = currencies.find(c => c.is_primary) || currencies[0] || DEFAULTS[0];
   const symbol = primary.symbol;
@@ -119,6 +135,8 @@ export const CurrencyProvider = ({ children }) => {
       methodShown: (m) => { const k = methodKeyOf(m); return !k || shownMethods.includes(k); },
       legacyProcurementEnabled,
       businessType,
+      zraShown,
+      weatherShown,
       refresh,
     }}>
       {children}

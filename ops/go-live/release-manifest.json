@@ -511,6 +511,107 @@
    "migrations": [
     18
    ]
+  },
+  {
+   "n": 69,
+   "subject": "Barcodes per unit; separate test database; test isolation fixes",
+   "covers": "Items, POS, tests",
+   "what": "Each unit of an item (bottle, case) can carry its own barcode inside units_json (no migration). Item Details and HQ Products: a Barcode box per unit; save refuses a barcode on two units or another item (utils/unitBarcodes.js). POS: a scan or Enter in the search box checks weighed-item barcodes, then unit barcodes, then the item code (ux/scanMatch.js); the case barcode sells 1 case. ops/test-db/make-test-db.js + START-KELETE-TEST.bat: throw-away test database. Test harness: backend/.env and the local master.db no longer leak into tests. No migration.",
+   "migrations": []
+  },
+  {
+   "n": 70,
+   "subject": "Shops can sell; till shows only what the branch sells; dev fixes",
+   "covers": "Shop POS, Cash Report",
+   "what": "Shops (business_type grocery) sell without an attendant shift; a cashier cannot sell on a new day until the cash report for their last sales day is saved (CASH_REPORT_DUE; services/shopTill.js); GET /api/cash-reports/missing and a box on Cash Report. The till hides items whose category is not sold at this kind of branch (ux/itemRules.js sellsHere). CurrencyContext re-reads settings on every login (a shop showed fuel menus until a reload). Launchers set REACT_APP_API_URL=/api. No migration.",
+   "migrations": []
+  },
+  {
+   "n": 71,
+   "subject": "ZRA Smart Invoice hidden unless switched on (migration 19)",
+   "covers": "ZRA, menus, settings",
+   "what": "Migration 19 (additive): business_settings.show_zra (default 0). Administrators switch it in System Settings. While off, and ZRA is not already switched on for the branch (zra_enabled), the ZRA Smart Invoice menu, the HQ ZRA Purchase/Import queues, the ZRA box on Item Details and the TPIN check on Customers are hidden (ux/zraVisibility.js). The till already followed zra_enabled.",
+   "migrations": [
+    19
+   ]
+  },
+  {
+   "n": 72,
+   "subject": "Weather forecast card hidden unless switched on (migration 20)",
+   "covers": "Station Dashboard, settings",
+   "what": "Migration 20 (additive): business_settings.show_weather (default 0). Administrators switch it in System Settings. While off, the Station Dashboard does not draw the weather card (so the weather service is not asked) and Tanks takes the whole row (ux/weatherVisibility.js, StationCockpit showWeather). Nothing removed: the card, the weather service and the saved location stay.",
+   "migrations": [
+    20
+   ]
+  },
+  {
+   "n": 73,
+   "subject": "Suppliers: what is overdue and due soon, and a Pay button",
+   "covers": "Suppliers, Account Payables",
+   "what": "GET /api/suppliers adds overdue / due_soon / later / no_terms, oldest_overdue_days and next_due_date per supplier (services/supplierDue.js): each GRN or fuel delivery is due on its date plus the supplier's payment terms (\"30 days\", \"2 weeks\", \"Cash on delivery\"…); payments, 1Card offsets and credit notes settle the oldest first; computed from the statement lines so it always adds up to the balance. Suppliers screen: an Overdue card (and what falls due in the next 7 days), an Overdue filter, a due line under each balance, Overdue / Due in 7 days in the exports, and a Pay button for suppliers we owe that opens Account Payables with that supplier's payment box (?pay=) and returns to Suppliers after saving. Pay shows only with AccountPayables:Add; no new API call from Suppliers, so no permission change. No migration. Same commit: Suppliers: totals card splits fuel only / shop only / both (the Fuel and Shop filters each include both, and now say so); the TPIN cell reads \"TPIN 1000000001 · 30 days\" or just the terms; no lone dash under names without contact details (ux/supplierRules.js supplierKinds, contactLine, tpinTerms). POS: Enter in the search box on a code that matches nothing says \"No item found\", or \"<item> is not sold at this branch\" when the item is hidden here; a name search that still shows items is unchanged. No migration.",
+   "migrations": []
+  },
+  {
+   "n": 74,
+   "subject": "Fuel and shop kept apart: a shop never sees fuel; a fuel station switches Fuel | Shop | Whole station",
+   "covers": "Dashboard, Profit Report, Cash Book",
+   "what": "ux/viewScope.js + ux/ScopeSwitch.js: a shop has one view (Shop); a fuel station picks Fuel (default), Shop or Whole station, remembered per screen on the device; head office keeps the whole picture. Profit Report (ux/profitModel.js scopeView): a shop shows only shop columns and goes down to net profit; at a fuel station Fuel and Shop each show their own side to gross profit (expenses are station-wide), Whole station as before; the print follows the view. Dashboard: Fuel view = forecourt with fuel takings only and the Fuel shortcut; Shop view = till shortcuts, shop takings this week and Shop & stock; Whole station as before. Cash Book: no Fuel takings filter at a shop. No migration, no API change.",
+   "migrations": []
+  },
+  {
+   "n": 75,
+   "subject": "HR & Payroll: staff, payroll with shortages deducted, advances, leave (migration 21)",
+   "covers": "HR",
+   "what": "Migration 21 (additive, new tables only): hr_staff, hr_adjustments, hr_shortage_waivers, hr_advances, hr_advance_repayments, hr_leave, hr_payroll_runs, hr_payroll_lines; rows refer to each other by sync_id and all sync (routes/sync.js and services/syncService.js). routes/hr.js (/api/hr, HR permission; Administrators have it, others only if granted in Users): staff (every login listed automatically, others added by hand), payroll per month (services/hrPayroll.js: gross = basic + allowance/overtime/bonus; net = gross - shortages - advance instalments - other deductions; shortages = negative cash-report differences per cashier and negative closed attendant-shift variances; All-cashiers reports listed, not deducted; overs never paid; a manager waives with a reason), finalise (frozen lines + advance repayments) and reopen (Administrators), advances/loans in instalments, leave with annual days left. pages/HR.js with payslip print (ux/hrModel.js). Permission matrix: 15 HR endpoints, HR permission only.",
+   "migrations": [
+    21
+   ]
+  },
+  {
+   "n": 76,
+   "subject": "Uniform tables: one design for every data table; numbers right aligned; money always K12,345.00",
+   "covers": "All screens with .data-table",
+   "what": "One shared design for .data-table (ux/kelete-ux.css), desktop only: framed card (.table-container and .data-table-container defined; a bare table gets the frame itself), grey header in small bold capitals, lightly alternating rows with a hover highlight, even-width digits, bold totals row. Number and money columns are right aligned on every screen: Layout.js marks them data-k-num using ux/tableModel.js (a column is numeric when every filled cell is an amount; codes, dates, phones and TPINs are not). Phones keep their card layout; action buttons wrap on phones. Account Payables shows Kwacha with two decimals (was K127,500 / K0); Cash Report history signs read +K700.00 / −K150.00 (was K-150.00). Test DB: the K150-short cash report saved as Cash Report saves a counted drawer. No API change.",
+   "migrations": []
+  },
+  {
+   "n": 77,
+   "subject": "HR: menu item just above Settings; every HR table row on one line",
+   "covers": "HR, menu",
+   "what": "Layout.js: HR & Payroll moves from above Messages to just above Settings (still only for the HR permission). pages/HR.js: Payroll gets a Job column instead of a second line under the name; Staff shows Job, Phone, NRC and Login in their own columns; HR table cells do not wrap on desktop (the opened detail row still wraps). No API change.",
+   "migrations": []
+  },
+  {
+   "n": 78,
+   "subject": "HR payroll: each person's month on one line; no detail panel",
+   "covers": "HR",
+   "what": "pages/HR.js: the expandable panel under a payroll row (Shortages this month / Additions and deductions / Advance repayments, with None lines) is gone. The row itself carries the details on one line: additions +K…, shortages −K… · K… waived, advance −K… · K… left; hover a figure for where it came from. A Waive button appears on the row when the person has a shortage (pick which, amount, reason); the Add box lists the month's existing additions and deductions with a remove button. No API change.",
+   "migrations": []
+  },
+  {
+   "n": 79,
+   "subject": "Fuel station right: a shop cashier sees no fuel, a fuel attendant no shop (migration 22)",
+   "covers": "Rights, menu, Dashboard, fuel screens",
+   "what": "New right in Users: \"Fuel station\" (page key Fuel). Fuel screens (Attendant Shifts, Credit Sales, 1Card, Fuel Cash Report, Tanks, dips, ledger, Deliveries, Pumps, Fleet) need it (Administrators have every right; Fuel Grades stays Administrator-only); the Fuel Station menu needs it; the permission matrix makes 48 fuel endpoints Fuel-gated (were open to any logged-in user). Dashboard and Profit Report views follow each person's rights (ux/viewScope.js sidesFor / scopesForUser): shop rights only -> Shop view only; Fuel only -> Fuel view only; both or Administrator -> Fuel | Shop | Whole station. Migration 22 (only adds rights): at a fuel station every existing non-Administrator account without All is given Fuel:View/Add/Edit/Delete once, so nobody is locked out on upgrade; at a shop nothing changes. Test fixtures give the fuel test staff the right.",
+   "migrations": [
+    22
+   ]
+  },
+  {
+   "n": 80,
+   "subject": "Menu label shows where the person works: a shop cashier at a fuel station reads Shop",
+   "covers": "Menu",
+   "what": "Layout.js: the label under the business name used the branch type for everyone; it now uses ux/viewScope.js badgeKindFor(kind, sides): a person with shop rights and no Fuel station right at a fuel station reads Shop; everyone else reads the branch (Fuel station / Shop / Head office). No API change.",
+   "migrations": []
+  },
+  {
+   "n": 81,
+   "subject": "HR: approve pay per person or all at once, paid through the Cash Book (migration 23)",
+   "covers": "HR & Payroll, Cash Book, Payment Vouchers, profit",
+   "what": "HR Payroll: an Approve button per person and Approve & pay all replace Finalise month. Approving freezes that person's month (hr_payroll_lines, as finalising did), records advance repayments, and writes a payment voucher (category Salaries, amount = net pay, paid from Cash / Bank / Mobile money) whose description shows basic + extra pay - shortages - advance repaid - other deductions = net; it shows in the Cash Book, expenses and profit. An approved person can no longer be changed (adjustments, waivers, advances starting that month: 409). Administrators can undo one approval: the voucher is cancelled (soft delete with reason), repayments removed. Giving an advance writes a voucher too (Staff advances); removing an unrepaid advance cancels it. Daily expense limit does not apply (the HR approval is the approval). New routes POST /api/hr/payroll/:period/approve and /undo/:staff (HR permission; undo Administrator only). Old finalise/reopen routes kept for months finalised before. Migration 23 only adds columns (voucher links on hr_payroll_lines and hr_advances).",
+   "migrations": [
+    23
+   ]
   }
  ],
  "migrations": [
@@ -585,6 +686,26 @@
   {
    "version": 18,
    "name": "supplier_details"
+  },
+  {
+   "version": 19,
+   "name": "show_zra"
+  },
+  {
+   "version": 20,
+   "name": "show_weather"
+  },
+  {
+   "version": 21,
+   "name": "hr_tables"
+  },
+  {
+   "version": 22,
+   "name": "fuel_right_for_existing_staff"
+  },
+  {
+   "version": 23,
+   "name": "hr_pay_cash_book"
   }
  ],
  "tag_patterns_that_trigger_old_workflows": [

@@ -837,6 +837,7 @@ app.use('/api/fuel-profit', require('./routes/fuelProfit'));   // Profit Report 
 app.use('/api/settings', require('./routes/settings'));
 app.use('/api/inventory', require('./routes/inventory'));
 app.use('/api/cash-reports', require('./routes/cashReport'));
+app.use('/api/hr', require('./routes/hr'));   // HR & Payroll (HR permission)
 app.use('/api/currency-exchanges', require('./routes/currencyExchanges'));
 app.use('/api/stock-adjustments', require('./routes/stockAdjustments'));
 app.use('/api/stock-reconciliation', require('./routes/stockReconciliation'));
