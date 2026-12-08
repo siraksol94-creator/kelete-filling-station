@@ -445,13 +445,7 @@ const SystemSettings = () => {
                   </div>
                 </Row>
               )}
-              {isAdmin && (
-                <Row admin title="Show ZRA Smart Invoice" help={form.zraOn
-                  ? 'ZRA is switched on for this branch, so its menus and boxes always show.'
-                  : 'Off: the ZRA Smart Invoice menu, the HQ ZRA queues, the ZRA box on Item Details and the TPIN check on Customers are hidden. Turn on to set ZRA up (Settings → ZRA Smart Invoice). Save, then the menu updates.'}>
-                  <Switch on={form.showZra || form.zraOn} disabled={form.zraOn} onChange={set('showZra')} label="Show ZRA Smart Invoice" />
-                </Row>
-              )}
+              {/* 2026-12-08 — ZRA always shows (ux/zraVisibility.js); no switch. */}
               {isAdmin && (
                 <Row admin title="Show weather forecast" help="The weather card on a fuel station's Dashboard: the forecast and what it means for the fuel. Off: the card is hidden and the weather service is not asked. Nothing is deleted; turn on and save to bring it back.">
                   <Switch on={form.showWeather} onChange={set('showWeather')} label="Show weather forecast" />

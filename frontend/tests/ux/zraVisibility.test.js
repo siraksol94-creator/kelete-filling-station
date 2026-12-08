@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { zraShown } from '../../src/ux/zraVisibility';
 
-test('hidden by default (new installs, and settings from before the switch)', () => {
-  assert.equal(zraShown({}), false);
-  assert.equal(zraShown(null), false);
-  assert.equal(zraShown({ show_zra: 0, zra_enabled: 0 }), false);
+test('ZRA always shows, whatever the old switch says (decision 2026-12-08)', () => {
+  assert.equal(zraShown({}), true);
+  assert.equal(zraShown(null), true);
+  assert.equal(zraShown({ show_zra: 0, zra_enabled: 0 }), true);
 });
 
 test('shown when the switch is on', () => {

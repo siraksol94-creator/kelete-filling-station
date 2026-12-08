@@ -6,9 +6,10 @@
 //     invoicing never disappears.
 // The till's own ZRA parts already follow zra_enabled alone (POS.js).
 // Pure; tested in tests/ux/zraVisibility.test.js.
-const on = (v) => v === true || v === 1 || v === '1';
-
-export function zraShown(business) {
-  const b = business || {};
-  return on(b.show_zra) || on(b.zra_enabled);
+//
+// 2026-12-08 — the owner decided ZRA stays on at all times: its menus and
+// boxes always show, and the System Settings switch is gone. show_zra is
+// kept in the database (nothing is removed) but no longer read.
+export function zraShown() {
+  return true;
 }
