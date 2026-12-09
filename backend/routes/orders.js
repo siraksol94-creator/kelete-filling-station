@@ -62,6 +62,20 @@ const isYmd = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
 // count. ?shop=1 leaves them out. Without it the routes answer as before.
 const NOT_FUEL_ORDER = "COALESCE(o.order_number, '') NOT LIKE 'FUEL-%'";
 const shopOnly = (req) => String(req.query.shop || '') === '1';
+// 2026-12-09 — an order's trading day (the day its cash is counted on): the
+// day the app gave it, else its Zambian date. See services/shopDay.
+const TRADING_DAY = "COALESCE(o.business_date, DATE(o.created_at, '+120 minutes'))";
+// day_from / day_to (YYYY-MM-DD trading days) take the place of the older
+// from / to UTC times, so By Item agrees with the Profit and Cash Reports.
+function dayWindow(req, params) {
+  const df = isYmd(req.query.day_from) ? req.query.day_from : null;
+  const dt = isYmd(req.query.day_to) ? req.query.day_to : null;
+  if (!df && !dt) return null;
+  let w = '';
+  if (df) { w += ` AND ${TRADING_DAY} >= ?`; params.push(df); }
+  if (dt) { w += ` AND ${TRADING_DAY} <= ?`; params.push(dt); }
+  return w;
+}
 
 router.get('/', auth, readOnlyGuard, (req, res) => {
   try {
@@ -77,8 +91,10 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
       params.push(`%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
       limit = 'LIMIT 500';
     } else {
-      if (from) { where += " AND o.created_at >= date(?, '-1 day')"; params.push(from); }
-      if (to) { where += " AND o.created_at < date(?, '+2 day')"; params.push(to); }
+      // 2026-12-09 — or whose trading day is in range: a shop sale made this
+      // morning into a cashier's still-open day belongs to that earlier day.
+      if (from) { where += ` AND (o.created_at >= date(?, '-1 day') OR ${TRADING_DAY} >= ?)`; params.push(from, from); }
+      if (to) { where += ` AND (o.created_at < date(?, '+2 day') OR ${TRADING_DAY} <= ?)`; params.push(to, to); }
     }
     // v1.13.50 — attach per-order COGS derived from stock_movements.cost_at_sale
     // (stamped by trg_stamp_cost_at_sale on every sale/sale_reverse). NET math
@@ -1303,8 +1319,12 @@ router.get('/product-breakdown', auth, readOnlyGuard, (req, res) => {
     // from / to are ISO datetimes (UTC) sent by the frontend so the comparison
     // works regardless of the user's timezone. Comparing strings is safe here
     // because SQLite stores datetimes as ISO 8601.
-    if (from) { sql += ' AND o.created_at >= ?'; params.push(from); }
-    if (to)   { sql += ' AND o.created_at <= ?'; params.push(to); }
+    const byDay = dayWindow(req, params);
+    if (byDay != null) sql += byDay;
+    else {
+      if (from) { sql += ' AND o.created_at >= ?'; params.push(from); }
+      if (to)   { sql += ' AND o.created_at <= ?'; params.push(to); }
+    }
     if (userId && userId !== 'all') { sql += ' AND o.created_by = ?'; params.push(userId); }
     sql += ' ORDER BY o.created_at ASC';
     const rows = db.prepare(sql).all(...params);
@@ -1350,8 +1370,12 @@ router.get('/product-summary', auth, readOnlyGuard, (req, res) => {
     // from / to are ISO datetimes (UTC) sent by the frontend so the comparison
     // works regardless of the user's timezone. Comparing strings is safe here
     // because SQLite stores datetimes as ISO 8601.
-    if (from) { sql += ' AND o.created_at >= ?'; params.push(from); }
-    if (to)   { sql += ' AND o.created_at <= ?'; params.push(to); }
+    const byDay = dayWindow(req, params);
+    if (byDay != null) sql += byDay;
+    else {
+      if (from) { sql += ' AND o.created_at >= ?'; params.push(from); }
+      if (to)   { sql += ' AND o.created_at <= ?'; params.push(to); }
+    }
     if (userId && userId !== 'all') { sql += ' AND o.created_by = ?'; params.push(userId); }
     sql += ' GROUP BY oi.product_name, p.category_id, c.name, c.main_category_id, p.unit, p.alt_unit, p.conversion_factor, p.units_json, p.default_unit ORDER BY total_revenue DESC';
     const rows = db.prepare(sql).all(...params);

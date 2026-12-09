@@ -511,8 +511,9 @@ export const getReconciliation = (id) => api.get(`/stock-reconciliation/${id}`);
 export const createReconciliation = (data) => api.post('/stock-reconciliation', data);
 export const deleteReconciliation = (id) => api.delete(`/stock-reconciliation/${id}`);
 // shop: 1 leaves fuel credit tickets (FUEL-…) out: the Sales Report is the shop's.
-export const getOrderProductSummary = (from, to, userId) => api.get('/orders/product-summary', { params: { from, to, userId, shop: 1 } });
-export const getProductBreakdown = (productName, from, to, userId) => api.get('/orders/product-breakdown', { params: { productName, from, to, userId, shop: 1 } });
+// day_from / day_to (trading days) win over from / to on servers that know them.
+export const getOrderProductSummary = (from, to, userId, dayFrom, dayTo) => api.get('/orders/product-summary', { params: { from, to, userId, shop: 1, day_from: dayFrom || undefined, day_to: dayTo || undefined } });
+export const getProductBreakdown = (productName, from, to, userId, dayFrom, dayTo) => api.get('/orders/product-breakdown', { params: { productName, from, to, userId, shop: 1, day_from: dayFrom || undefined, day_to: dayTo || undefined } });
 
 // GRN
 export const getGRNs = () => api.get('/grn');

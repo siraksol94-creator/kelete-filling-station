@@ -3,12 +3,13 @@ import { FiPlus, FiX, FiPlay, FiStopCircle, FiClock, FiCheckCircle, FiTrash2, Fi
 import { getShifts, getShift, openShift, closeShift, getNozzles, getTanks, getPumpsWithNozzles, addShiftCreditSale, reopenShift, deleteShift } from '../services/fuelApi';
 import { getUsers, getCustomers } from '../services/api';
 import { S } from './fuelStyles';
-import { businessToday } from '../utils/businessDate';
+import { businessToday, stationTime } from '../utils/businessDate';
 import { useHotkeys } from '../ux/useHotkeys';
 import { closeChecklist, cleanStreak, shiftSummary, formatKwacha } from '../ux/fuelProgress';
 import { fmtK, fmtDay } from '../ux/forecourt';
-// UX-10 — "Thu 19 Nov · 06:02" for a shift's open / close stamp (shown as stored).
-const whenOf = (stamp) => { const t = String(stamp || ''); return t ? `${fmtDay(t.slice(0, 10))} · ${t.slice(11, 16)}` : '—'; };
+// UX-10 — "Thu 19 Nov · 06:02" for a shift's open / close stamp, on the
+// station's clock (stored in UTC; 2026-12-09 it was shown as stored, 2 h early).
+const whenOf = (stamp) => { const t = stationTime(stamp); return t ? `${fmtDay(t.day)} · ${t.hm}` : '—'; };
 import { Checklist, ProgressBar, ShortcutHelp, ShortcutHint, SummaryStrip, Kbd } from '../ux/components';
 import FuelLoader from '../ux/FuelLoader';
 import AttendantAvatar, { Celebration } from '../ux/AttendantAvatar';
@@ -353,7 +354,7 @@ export default function AttendantShifts() {
                 </td>
                 <td style={{ ...S.td, whiteSpace: 'nowrap' }}>{whenOf(s.opened_at)}</td>
                 <td style={{ ...S.td, whiteSpace: 'nowrap' }}>{s.closed_at ? whenOf(s.closed_at) : '—'}</td>
-                <td style={{ ...S.tdR, whiteSpace: 'nowrap' }}>{formatKwacha(Number((s.expected_cash || 0) + Number(s.payment_swipes || 0) + Number(s.payment_1card || 0) + Number(s.payment_mobile || 0) + Number(s.payment_credit ?? s.payment_other ?? 0) + (s.payment_credit != null ? Number(s.payment_other || 0) : 0)))}</td>
+                <td style={{ ...S.tdR, whiteSpace: 'nowrap' }}>{s.gross_total != null ? formatKwacha(s.gross_total) : formatKwacha(Number((s.expected_cash || 0) + Number(s.payment_swipes || 0) + Number(s.payment_1card || 0) + Number(s.payment_mobile || 0) + Number(s.payment_credit ?? s.payment_other ?? 0) + (s.payment_credit != null ? Number(s.payment_other || 0) : 0)))}</td>
                 <td style={{ ...S.tdR, whiteSpace: 'nowrap' }}>{formatKwacha(s.expected_cash || 0)}</td>
                 <td style={{ ...S.tdR, whiteSpace: 'nowrap' }}>{formatKwacha(s.actual_cash || 0)}</td>
                 <td style={{ ...S.tdR, whiteSpace: 'nowrap', fontWeight: 700, color: Math.abs(s.variance || 0) < 0.01 ? '#0f172a' : (s.variance < 0 ? '#b91c1c' : '#15803d') }}>{formatKwacha(s.variance || 0)}</td>
@@ -683,7 +684,7 @@ export default function AttendantShifts() {
               <button onClick={() => setViewShift(null)} style={S.iconBtn}><FiX /></button>
             </div>
             <div style={{ padding: 20 }}>
-              <div style={{ color: '#64748b', marginBottom: 12 }}>Opened: {viewShift.opened_at} &nbsp;·&nbsp; Closed: {viewShift.closed_at}</div>
+              <div style={{ color: '#64748b', marginBottom: 12 }}>Opened: {whenOf(viewShift.opened_at)} &nbsp;·&nbsp; Closed: {viewShift.closed_at ? whenOf(viewShift.closed_at) : '—'}</div>
               <h4>Nozzle Readings</h4>
               <table style={S.table}>
                 <thead><tr>

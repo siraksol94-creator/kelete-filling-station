@@ -291,6 +291,7 @@ automatically at start-up, once, each in its own transaction.
 | 75 | ZRA | ZRA & Smart Invoicing hidden (one switch) | — |
 | 76 | HQ | View a branch from HQ, with a clear Viewing / Back to HQ bar | — |
 | 77 | Settings and small fixes | Admin-set settings passcode; Messages hidden on tills without chat; Inventory keys | — |
+| 78 | Deep-test fixes | Shift cash with till sales, credit limit on tickets, tank size, trading day, station clock | — |
 
 Before tagging, on the test machine:
 

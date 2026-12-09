@@ -1,4 +1,5 @@
 const router = require('express').Router();
+const { posOnShifts, shiftExpectedCash } = require('../services/shiftPos');
 const db = require('../config/database');
 const { recordTankMovement } = require('../config/fuelSchema');
 // F4 — shared shift controls (approval lock, one nozzle per open shift).
@@ -41,7 +42,13 @@ router.get('/', auth, (req, res) => {
        ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
        ORDER BY s.opened_at DESC
     `;
-    res.json(db.prepare(sql).all(...params));
+    // 2026-12-09 — what each shift took: fuel at the meters + till sales on it
+    // (the list used to rebuild it from the saved deductions, which leave out
+    // the till's own mobile money / card sales).
+    const rows = db.prepare(sql).all(...params);
+    const fuelOf = db.prepare('SELECT COALESCE(SUM(expected_cash), 0) AS t FROM shift_nozzle_readings WHERE shift_id = ?');
+    for (const r of rows) r.gross_total = Number((Number(fuelOf.get(r.id).t) + posOnShifts(db, [r.id]).gross).toFixed(2));
+    res.json(rows);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -117,25 +124,14 @@ router.get('/daily-rollup', auth, (req, res) => {
       s.credit_total  = db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = 'Credit'").get(s.id).t;
       s.onecard_total = db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = '1Card'").get(s.id).t;
 
-      // POS sales rolled up per shift. Excludes orders already counted
-      // in shift_credit_sales (fuel credit tickets) to avoid double-count.
-      const posSums = db.prepare(`
-        SELECT
-          COALESCE(SUM(total_amount), 0) AS gross,
-          COALESCE(SUM(CASE WHEN payment_method = 'Credit' THEN total_amount ELSE 0 END), 0) AS credit,
-          COALESCE(SUM(CASE WHEN payment_method IN ('MoMo', 'Mobile Money', 'Airtel', 'MTN') THEN total_amount ELSE 0 END), 0) AS momo,
-          COALESCE(SUM(CASE WHEN payment_method IN ('Bank', 'Card', 'Swipe', 'POS Card') THEN total_amount ELSE 0 END), 0) AS bank,
-          COALESCE(SUM(CASE WHEN payment_method = 'Cash' THEN total_amount ELSE 0 END), 0) AS cash
-        FROM orders
-        WHERE shift_id = ?
-          AND COALESCE(deleted_at, '') = ''
-          AND id NOT IN (SELECT linked_order_id FROM shift_credit_sales WHERE shift_id = ? AND linked_order_id IS NOT NULL)
-      `).get(s.id, s.id);
-      s.pos_gross       = Number(posSums.gross || 0);
-      s.pos_credit      = Number(posSums.credit || 0);
-      s.pos_momo        = Number(posSums.momo || 0);
-      s.pos_bank        = Number(posSums.bank || 0);
-      s.pos_cash        = Number(posSums.cash || 0);
+      // POS sales rolled up per shift (services/shiftPos — the same count the
+      // server uses for expected cash).
+      const posSums = posOnShifts(db, [s.id]);
+      s.pos_gross       = posSums.gross;
+      s.pos_credit      = posSums.credit;
+      s.pos_momo        = posSums.momo;
+      s.pos_bank        = posSums.bank;
+      s.pos_cash        = posSums.cash;
 
       s.shift_type = s.shift_type || 'DAY';
       s.approval = db.prepare(`
@@ -299,15 +295,18 @@ router.get('/day-summary', auth, (req, res) => {
     const creditTotal = credits.reduce((s, r) => s + Number(r.total), 0);
     const onecardTotal = onecards.reduce((s, r) => s + Number(r.total), 0);
     const otherTotal  = shifts.reduce((s, x) => s + Number(x.payment_other || 0), 0); // "Other" tender
-    const totalDeductions = mobileMoney + swipes + otherTotal + creditTotal + onecardTotal;
-    const expectedCash = Math.max(0, gross - totalDeductions);
+    // till sales on these shifts (lubricants etc.): in the takings, and their
+    // non-cash part off the cash (as the Fuel Cash Report)
+    const pos = posOnShifts(db, shiftIds);
+    const totalDeductions = mobileMoney + swipes + otherTotal + creditTotal + onecardTotal + pos.credit + pos.momo + pos.bank;
+    const expectedCash = Math.max(0, Number((gross + pos.gross - totalDeductions).toFixed(2)));
     const cashInHand   = shifts.reduce((s, x) => s + Number(x.payment_cash || 0), 0);
     const variance     = Number((cashInHand - expectedCash).toFixed(2));
 
     res.json({
       pumpGrades, dips, tank_dips_detail: tankDipsDetail, credits, onecards,
-      deductions: { mobile_money: mobileMoney, swipes, other: otherTotal, onecard_total: onecardTotal, credit_total: creditTotal, total: totalDeductions },
-      totals: { gross, expected_cash: expectedCash, cash_in_hand: cashInHand, variance },
+      deductions: { mobile_money: mobileMoney + pos.momo, swipes: swipes + pos.bank, other: otherTotal, onecard_total: onecardTotal, credit_total: creditTotal + pos.credit, total: totalDeductions },
+      totals: { gross: Number((gross + pos.gross).toFixed(2)), fuel_gross: gross, pos_gross: pos.gross, expected_cash: expectedCash, cash_in_hand: cashInHand, variance },
     });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -467,7 +466,7 @@ router.post('/:id/credit-sales', auth, (req, res) => {
     // Resolve the standard customer row (sync_id is what Account Receivables joins on)
     let customer = null;
     if (customer_id) {
-      customer = db.prepare('SELECT id, sync_id, name FROM customers WHERE id = ? AND deleted_at IS NULL').get(customer_id);
+      customer = db.prepare('SELECT id, sync_id, name, credit_limit, credit_status FROM customers WHERE id = ? AND deleted_at IS NULL').get(customer_id);
     }
     // F2 — a Credit ticket is money a customer owes. Without a customer
     // account it used to create NO receivable order, yet still counted as
@@ -478,6 +477,26 @@ router.post('/:id/credit-sales', auth, (req, res) => {
       throw Object.assign(new Error(customer_id
         ? 'That customer account no longer exists. Pick another customer.'
         : 'A Credit ticket must be linked to a customer account. Pick the customer from the list (or add them under Customers first).'), { status: 400 });
+    }
+
+    // 2026-12-09 — the same credit rule as the shop till (routes/orders.js):
+    // an account On Hold gets no more credit, and a ticket may not take the
+    // account past its credit limit (0 = no limit). Before, fuel tickets
+    // skipped both, so a fleet could run far past its limit at the pumps.
+    if (method === 'Credit' && customer) {
+      if (customer.credit_status === 'OnHold') {
+        throw Object.assign(new Error(`${customer.name} is on hold — no more credit until the account is settled or taken off hold (Customers).`), { status: 400, code: 'CREDIT_ON_HOLD' });
+      }
+      const limit = parseFloat(customer.credit_limit || 0);
+      if (limit > 0) {
+        const sold = db.prepare(`SELECT COALESCE(SUM(total_amount - COALESCE(amount_received, 0)), 0) AS s FROM orders
+                                  WHERE deleted_at IS NULL AND (status IS NULL OR status != 'Reversed') AND customer_sync_id = ?`).get(customer.sync_id).s;
+        const paid = db.prepare('SELECT COALESCE(SUM(amount), 0) AS p FROM customer_payments WHERE deleted_at IS NULL AND customer_sync_id = ?').get(customer.sync_id).p;
+        const owed = Number(sold) - Number(paid);
+        if (owed + amt > limit + 0.001) {
+          throw Object.assign(new Error(`This ticket takes ${customer.name} past the credit limit of K${limit.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}: owed now K${owed.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}, this ticket K${amt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}. Take a payment or raise the limit under Customers.`), { status: 400, code: 'CREDIT_LIMIT' });
+        }
+      }
     }
 
     // A 1Card ticket reduces what we owe the fuel-card supplier (Engen,
@@ -618,8 +637,7 @@ router.post('/:id/finalize', auth, (req, res) => {
     const onecard = db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = '1Card'").get(req.params.id).t;
     // Decision 2026-11-18: "Other" tender reduces expected cash (the stored value when none is sent).
     const other = payment_other == null ? Number(shift.payment_other || 0) : Number(payment_other || 0);
-    const nonCash = Number(payment_mobile) + Number(payment_swipes) + other + credit + onecard;
-    const expectedCash = Number((gross - nonCash).toFixed(2));
+    const expectedCash = shiftExpectedCash({ fuelGross: gross, credit, onecard, mobile: payment_mobile, swipes: payment_swipes, other, pos: posOnShifts(db, [req.params.id]) });
     const variance = Number((Number(payment_cash) - expectedCash).toFixed(2));
     db.prepare(`
       UPDATE attendant_shifts
@@ -897,10 +915,9 @@ router.post('/:id/close', auth, (req, res) => {
     // 5. Expected cash = gross - all non-cash deductions. Only Mobile Money
     //    and Swipes come in as typed numbers; Credit + 1Card are computed.
     // Decision 2026-11-18: an "Other" tender (e.g. vouchers) also reduces expected cash.
-    const nonCashDeductions = Number(payment_swipes || 0) + Number(payment_mobile || 0)
-                            + Number(payment_other || 0)
-                            + Number(creditTotal) + Number(onecardTotal);
-    const expectedCash = Number((grossSales - nonCashDeductions).toFixed(2));
+    // Till sales made on this shift are in it too (services/shiftPos).
+    const expectedCash = shiftExpectedCash({ fuelGross: grossSales, credit: creditTotal, onecard: onecardTotal,
+      mobile: payment_mobile || 0, swipes: payment_swipes || 0, other: payment_other || 0, pos: posOnShifts(db, [req.params.id]) });
     const variance = Number((Number(payment_cash || 0) - expectedCash).toFixed(2));
 
     db.prepare(`

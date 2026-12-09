@@ -3,7 +3,7 @@ import { FiDollarSign, FiCheckCircle, FiRefreshCw, FiShield, FiUnlock, FiLock } 
 import { getDailyRollup, finalizeShift, getDaySummary, approveShift, unApproveShift, getShifts } from '../services/fuelApi';
 import { useAuth } from '../context/AuthContext';
 import { S, shade } from './fuelStyles';
-import { businessToday } from '../utils/businessDate';
+import { businessToday, stationTime } from '../utils/businessDate';
 import { useHotkeys } from '../ux/useHotkeys';
 import { dayProgress, shiftSteps } from '../ux/fuelProgress';
 import { StepTrail, ShortcutHelp, ShortcutHint } from '../ux/components';
@@ -254,7 +254,7 @@ export default function FuelCashReport() {
                           <AttendantAvatar profile={profileOf(s)} size={38} showName />
                           <div className="k-cr-meta">
                             <span>Shift #{s.id}</span>
-                            <span>opened {String(s.opened_at || '').slice(11, 16) || '—'}</span>
+                            <span>opened {stationTime(s.opened_at)?.hm || '—'}</span>
                             <span style={S.pill(closed ? '#64748b' : '#16a34a')}>{s.status}</span>
                             {locked && <span className="k-cr-lock"><FiLock aria-hidden="true" /> Locked</span>}
                           </div>

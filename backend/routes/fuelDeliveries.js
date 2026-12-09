@@ -66,6 +66,16 @@ router.post('/', auth, supervisorsOnly, (req, res) => {
 
     const litres = Number(litres_delivered);
     const cpl = Number(cost_per_litre);
+    if (!(litres > 0) || !(cpl > 0)) throw new Error('Litres delivered and cost per litre must be more than 0');
+    // 2026-12-09 — more litres than the whole tank holds can only be a typing
+    // mistake (100000 for 10000): it would inflate the stock and what we owe
+    // the supplier. Refused with the tank's size. (A delivery that only takes
+    // the BOOK volume past capacity is still saved: the book can be off, and
+    // the next dip puts it right.)
+    const cap = Number(tank.capacity_litres) || 0;
+    if (cap > 0 && litres > cap) {
+      throw new Error(`${litres.toLocaleString('en-US')} L is more than ${tank.name || tank.code} holds (${cap.toLocaleString('en-US')} L). Check the litres on the delivery note.`);
+    }
     const total = litres * cpl;
     const number = nextDeliveryNumber();
 

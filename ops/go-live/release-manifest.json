@@ -574,6 +574,13 @@
    "covers": "Settings and small fixes",
    "what": "services/settingsPasscode.js + /api/settings/settings-passcode (GET is set, POST verify, PUT set or clear, Administrators only): the passcode in front of System Settings and Cloud Sync is stored as a salted scrypt hash in this book's sync_config; with none set the screens open without asking. System Settings: 'Settings passcode' section. Layout: the fixed 108120 is removed; the gate asks the server. Messages: hidden, and the 12-second check stopped, when the till's server has no chat (404). Inventory: unique row keys. Test 41-settings-passcode. No migration.",
    "migrations": []
+  },
+  {
+   "n": 78,
+   "subject": "Deep test on two weeks of demo data: till sales on a pump shift counted everywhere, fuel credit tickets keep to the credit limit, shift times on the station clock, Sales Report by trading day (for review)",
+   "covers": "Deep-test fixes",
+   "what": "services/shiftPos.js: till (POS) sales made on a pump shift are counted the same way by shift close, cash entry (finalize), the shift report, the Attendant Shifts list (gross_total) and the day's fuel receipt in the Cash Book (till mobile money / card). Fuel credit tickets: On Hold and credit limit as on the till. Fuel deliveries bigger than the whole tank are refused. Orders list / By Item by trading day (day_from/day_to). Fuel items left out of the Stock Card and low-stock counts. Shift open/close times shown on the station clock (were UTC). Test 42-deep-test-fixes. No migration.",
+   "migrations": []
   }
  ],
  "migrations": [

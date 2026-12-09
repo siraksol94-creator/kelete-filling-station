@@ -11,6 +11,7 @@ import { displayInDefaultUnit } from '../utils/productUnits';
 import printHtml from '../utils/printHtml';
 import { matchTokens } from '../utils/tokenSearch';
 import { businessToday } from '../utils/businessDate';
+import { isFuelItem } from '../ux/itemRules';
 
 const getCategoryClass = (cat) => {
   const map = { 'Beef': 'category-beef', 'Chicken': 'category-chicken', 'Pork': 'category-pork', 'Lamb': 'category-lamb', 'Processed': 'category-processed' };
@@ -52,7 +53,9 @@ const Inventory = ({ viewLocation = 'store' }) => {
       if (t2) params.to   = t2;
       const res = await fetchFn(params);
       // v1.6.3: hide inactive items from operational pages.
-      const live = (res.data || []).filter(p => (p.status || 'Active') !== 'Inactive');
+      // 2026-12-09 — fuel items (category Fuel) are stocked in the tanks, not
+      // the store: left out here, as on the sales stock screens.
+      const live = (res.data || []).filter(p => (p.status || 'Active') !== 'Inactive' && !isFuelItem(p));
       setItems(live);
     } catch (err) { /* keep empty */ }
   };

@@ -165,7 +165,8 @@ router.get('/overview', hqAuth, requirePagePerm('HQOverview'), (req, res) => {
           SELECT COUNT(*) AS n
             FROM products
            WHERE deleted_at IS NULL AND current_stock <= min_stock
-        `)?.n || 0;
+             AND COALESCE(category_id, 0) NOT IN (SELECT id FROM categories WHERE LOWER(TRIM(name)) = 'fuel')
+        `)?.n || 0;  // 2026-12-09 — fuel is stocked in the tanks, not counted as a low shelf item
 
         // Outstanding AR — credit sales that haven't been collected.
         const arOutstanding = tryGet(db, `

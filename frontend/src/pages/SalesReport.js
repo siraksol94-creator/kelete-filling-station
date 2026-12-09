@@ -153,7 +153,7 @@ const SalesReport = () => {
       // (YYYY-MM-DD HH:MM:SS) so the string comparison against orders.created_at works.
       const fromUTC = dateFrom ? toSqliteUTC(new Date(`${dateFrom}T00:00:00`)) : '';
       const toUTC   = dateTo   ? toSqliteUTC(new Date(`${dateTo}T23:59:59`)) : '';
-      const res = await getOrderProductSummary(fromUTC, toUTC, userFilter);
+      const res = await getOrderProductSummary(fromUTC, toUTC, userFilter, dateFrom, dateTo);
       setItemSummary(res.data || []);
     } catch (err) {
       setItemSummary([]);
@@ -168,7 +168,7 @@ const SalesReport = () => {
     try {
       const fromUTC = dateFrom ? toSqliteUTC(new Date(`${dateFrom}T00:00:00`)) : '';
       const toUTC   = dateTo   ? toSqliteUTC(new Date(`${dateTo}T23:59:59`)) : '';
-      const res = await getProductBreakdown(productName, fromUTC, toUTC, userFilter);
+      const res = await getProductBreakdown(productName, fromUTC, toUTC, userFilter, dateFrom, dateTo);
       setBreakdown({ productName, items: res.data || [] });
     } catch (err) {
       setBreakdown({ productName, items: [] });
@@ -280,8 +280,10 @@ const SalesReport = () => {
     // have to work out which day it was before they can find it.
     if (invoiceQuery) return invoiceHaystack(o).includes(invoiceQuery);
 
+    // 2026-12-09 — the trading day: a shop sale made into a cashier's
+    // still-open day belongs to that day, as on the Profit and Cash Reports.
     const od = new Date(o.created_at + 'Z');
-    const orderLocalDate = `${od.getFullYear()}-${String(od.getMonth()+1).padStart(2,'0')}-${String(od.getDate()).padStart(2,'0')}`;
+    const orderLocalDate = o.business_date || `${od.getFullYear()}-${String(od.getMonth()+1).padStart(2,'0')}-${String(od.getDate()).padStart(2,'0')}`;
     if (dateFrom && orderLocalDate < dateFrom) return false;
     if (dateTo && orderLocalDate > dateTo) return false;
     if (userFilter !== 'all' && String(o.created_by) !== String(userFilter)) return false;
@@ -514,7 +516,7 @@ const SalesReport = () => {
     try {
       const fromUTC = dateFrom ? toSqliteUTC(new Date(`${dateFrom}T00:00:00`)) : '';
       const toUTC   = dateTo   ? toSqliteUTC(new Date(`${dateTo}T23:59:59`)) : '';
-      const res = await getOrderProductSummary(fromUTC, toUTC, userFilter);
+      const res = await getOrderProductSummary(fromUTC, toUTC, userFilter, dateFrom, dateTo);
       items = res.data || [];
     } catch (e) {
       items = itemSummary || [];
@@ -1836,7 +1838,7 @@ const SalesReport = () => {
     try {
       const fromUTC = dateFrom ? toSqliteUTC(new Date(`${dateFrom}T00:00:00`)) : '';
       const toUTC   = dateTo   ? toSqliteUTC(new Date(`${dateTo}T23:59:59`)) : '';
-      const res = await getOrderProductSummary(fromUTC, toUTC, userFilter);
+      const res = await getOrderProductSummary(fromUTC, toUTC, userFilter, dateFrom, dateTo);
       items = res.data || [];
     } catch (e) {
       items = itemSummary || [];

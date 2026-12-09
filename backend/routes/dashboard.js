@@ -51,8 +51,11 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
        GROUP BY oi.product_name ORDER BY revenue DESC LIMIT 5`
     ).all(tenantId);
     const lowStock = db.prepare(
+      // 2026-12-09 — fuel items are stocked in the tanks (Tanks screen), not on a shelf
       `SELECT p.name, p.current_stock, p.unit, p.min_stock FROM products p
-       WHERE p.current_stock <= p.min_stock AND p.tenant_id = ? ORDER BY p.current_stock ASC LIMIT 5`
+       WHERE p.current_stock <= p.min_stock AND p.tenant_id = ?
+         AND COALESCE(p.category_id, 0) NOT IN (SELECT id FROM categories WHERE LOWER(TRIM(name)) = 'fuel')
+       ORDER BY p.current_stock ASC LIMIT 5`
     ).all(tenantId);
     const salesByCategory = db.prepare(
       `SELECT c.name AS category, COALESCE(SUM(oi.total_price),0) AS total
