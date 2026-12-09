@@ -539,6 +539,13 @@
    "covers": "Cash Report",
    "what": "services/shopDay.js: at a shop, the last earlier day a cashier sold on (outside any pump shift) stays open while there is no cash report for it (theirs or All cashiers); routes/orders.js puts a new sale and its stock movements on that day; an Administrator's back-dated sale keeps its date. GET /api/cash-reports/open-days and a 'Still open' box on the Cash Report with a button per cashier-day. Only the last earlier day counts; nothing is locked; fuel stations unchanged. Test 39-shop-day-open. No migration.",
    "migrations": []
+  },
+  {
+   "n": 73,
+   "subject": "Fuel grades come from Item Details: an item in category Fuel is a fuel grade (Diesel 50, Diesel 95 ...), a grade added on Fuel Grades gets its item, and fuel items stay off the shop till (for review)",
+   "covers": "Fuel grades",
+   "what": "services/fuelItems.js: saving an item whose category is Fuel creates or updates the fuel grade with the item's code (name, selling price, active); adding or repricing a grade on Fuel Grades creates or updates its item (a Fuel category is created if missing). Credit and 1Card tickets use the grade's item instead of a hidden FUEL-<code> product (older ones still work). Fuel items stay off the POS, Sales Inventory and Bin Card (ux/itemRules isFuelItem) and out of the Dashboard's shelf stock; Item Details explains them. Tests 40-fuel-items-grades, 05 updated. No migration.",
+   "migrations": []
   }
  ],
  "migrations": [

@@ -286,6 +286,7 @@ automatically at start-up, once, each in its own transaction.
 | 70 | Account Payables | HQ sees and pays what stations owe their suppliers; Suppliers back at fuel stations | — |
 | 71 | Branch types | Fuel station: 'Lubricants & other'; shop: no fuel in dashboard, Profit Report, till or items | — |
 | 72 | Cash Report | Shop cashier's day stays open until its cash report is saved | — |
+| 73 | Fuel grades | Item in category Fuel = fuel grade; grade gets its item; fuel off the till | — |
 
 Before tagging, on the test machine:
 

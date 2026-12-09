@@ -1332,7 +1332,11 @@ const ItemDetails = () => {
                   </select>
                   {(() => {
                     const c = dbCategories.find(x => String(x.id) === String(form.category_id));
-                    return c ? <small style={{ display: 'block', marginTop: 4, color: '#475569' }}>Sold at: {SOLD_AT_LABEL[soldAtOf(c.sold_at)]}</small> : null;
+                    if (!c) return null;
+                    if (String(c.name || '').trim().toLowerCase() === 'fuel') {
+                      return <small style={{ display: 'block', marginTop: 4, color: '#0e7490' }}>This item is a <b>fuel grade</b>: saving it creates or updates the grade with this code (tanks, pumps, price, shifts). It's sold at the pumps, not on the till.</small>;
+                    }
+                    return <small style={{ display: 'block', marginTop: 4, color: '#475569' }}>Sold at: {SOLD_AT_LABEL[soldAtOf(c.sold_at)]}</small>;
                   })()}
                 </div>
               </div>

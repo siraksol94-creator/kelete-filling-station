@@ -85,3 +85,13 @@ export function sellsHere(item, kind) {
   if (!item || !item.category_id) return true;
   return soldAtFits(item.category_sold_at, kind);
 }
+
+// 2026-12-09 — an item in category "Fuel" IS a fuel grade (backend
+// services/fuelItems.js): sold at the pumps, never on the shop till, and not
+// counted as shop stock. Item Details still lists it — that's where it's set up.
+export function isFuelItem(item) {
+  return String(item?.category_name || '').trim().toLowerCase() === 'fuel';
+}
+export function tillItems(items) {
+  return shopItems(items).filter((i) => !isFuelItem(i));
+}

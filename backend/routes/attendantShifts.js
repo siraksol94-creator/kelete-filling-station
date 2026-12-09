@@ -415,6 +415,11 @@ function ensureProductForGrade(gradeId, syncCfg, tenantId, userSyncId) {
   if (!gradeId) return null;
   const grade = db.prepare('SELECT * FROM fuel_grades WHERE id = ?').get(gradeId);
   if (!grade) return null;
+  // 2026-12-09 — the grade's own item in Item Details (category Fuel) first.
+  try {
+    const item = require('../services/fuelItems').itemForGrade(db, grade);
+    if (item) return { id: item.id, sync_id: item.sync_id };
+  } catch (_) { /* fall back to the ticket product */ }
   const existing = db.prepare('SELECT id, sync_id FROM products WHERE LOWER(code) = LOWER(?) AND deleted_at IS NULL AND tenant_id = ?')
     .get(`FUEL-${grade.code}`, tenantId);
   if (existing) return existing;

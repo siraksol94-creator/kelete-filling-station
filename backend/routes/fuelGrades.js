@@ -29,6 +29,8 @@ router.post('/', auth, adminOnly, (req, res) => {
       INSERT INTO fuel_grades (code, name, unit, selling_price, cost_price, color, branch_id)
       VALUES (?,?,?,?,?,?,?)
     `).run(code.trim().toUpperCase(), name.trim(), unit, Number(selling_price) || 0, Number(cost_price) || 0, color, branch_id);
+    // 2026-12-09 — every grade has its item in Item Details (category Fuel).
+    try { require('../services/fuelItems').syncItemFromGrade(db, info.lastInsertRowid, { tenantId: req.user.tenantId }); } catch (_) { /* not fatal */ }
     res.status(201).json(db.prepare('SELECT * FROM fuel_grades WHERE id = ?').get(info.lastInsertRowid));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -78,7 +80,12 @@ router.put('/:id', auth, adminOnly, (req, res) => {
     }
     return { grade: db.prepare('SELECT * FROM fuel_grades WHERE id = ?').get(req.params.id), synced_open_shift_readings: syncedShiftReadings };
   });
-  try { res.json(tx()); } catch (e) { res.status(400).json({ error: e.message }); }
+  try {
+    const out = tx();
+    // 2026-12-09 — the grade's item in Item Details follows its name and price.
+    try { require('../services/fuelItems').syncItemFromGrade(db, req.params.id, { tenantId: req.user.tenantId }); } catch (_) { /* not fatal */ }
+    res.json(out);
+  } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
 router.delete('/:id', auth, adminOnly, (req, res) => {

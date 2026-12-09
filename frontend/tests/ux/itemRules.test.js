@@ -75,3 +75,12 @@ test('sellsHere: a shop drops fuel-only items, a fuel station drops shop-only it
   assert.deepEqual([oil, bread, coke, loose].map((i) => sellsHere(i, 'fuel')), [true, false, true, true]);
   assert.deepEqual([oil, bread, coke, loose].map((i) => sellsHere(i, 'hq')), [true, true, true, true]);
 });
+
+test('fuel items (category Fuel) stay off the till but in Item Details', async () => {
+  const { isFuelItem, tillItems, shopItems } = await import('../../src/ux/itemRules');
+  const dsl = { code: 'DSL95', category_id: 9, category_name: 'Fuel' };
+  const oil = { code: 'LUB1', category_id: 1, category_name: 'Lubricants' };
+  assert.equal(isFuelItem(dsl), true);
+  assert.deepEqual(tillItems([dsl, oil]).map((i) => i.code), ['LUB1']);
+  assert.deepEqual(shopItems([dsl, oil]).map((i) => i.code), ['DSL95', 'LUB1']);
+});
