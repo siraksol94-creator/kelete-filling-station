@@ -207,7 +207,7 @@ export default function HqVatReport() {
         </div>
         <div className="desk-only" style={{ flex: 1, minWidth: 220 }}>
           <div style={{ fontSize: 20, fontWeight: 700 }}>HQ VAT Transaction Report</div>
-          <div style={{ fontSize: 13, color: '#64748b' }}>Line-by-line list of VAT-exclusive value, VAT and total for non-reversed sales, across every depot — for ZRA Ref 9 / attachment 5.</div>
+          <div style={{ fontSize: 13, color: '#64748b' }}>Line-by-line list of VAT-exclusive value, VAT and total for non-reversed sales, across every depot.</div>
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <button type="button" onClick={() => exportAll('xlsx')} disabled={!applied || noLines || !!exporting}

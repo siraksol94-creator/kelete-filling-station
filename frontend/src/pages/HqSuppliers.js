@@ -319,7 +319,7 @@ function SupplierForm({ existing, onClose, onSaved, onError }) {
                    style={{ ...inp, fontFamily: 'var(--k-font-mono)' }} />
             {form.tpin && form.tpin.length !== 10 && (
               <div style={{ fontSize: 11, color: '#b45309', marginTop: 3 }}>
-                A ZRA TPIN is 10 digits — this has {form.tpin.length}.
+                A TPIN is 10 digits — this has {form.tpin.length}.
               </div>
             )}
           </Field>

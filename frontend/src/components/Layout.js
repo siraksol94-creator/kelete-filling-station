@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import pkg from '../../package.json';
 const { version } = pkg;
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
+import { SHOW_ZRA } from '../ux/zraSwitch';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useCurrency } from '../context/CurrencyContext';
@@ -952,12 +953,12 @@ const Layout = () => {
                       <FiClipboard className="nav-icon" /> <span>HQ Purchases</span>
                     </div>
                   )}
-                  {hq && user?.role === 'Administrator' && (
+                  {SHOW_ZRA && hq && user?.role === 'Administrator' && (
                     <div className={`nav-item ${isActive('/hq/zra-purchases') ? 'active' : ''}`} onClick={() => navigate('/hq/zra-purchases')}>
                       <FiDownloadCloud className="nav-icon" /> <span>HQ ZRA Purchase Queue</span>
                     </div>
                   )}
-                  {hq && user?.role === 'Administrator' && (
+                  {SHOW_ZRA && hq && user?.role === 'Administrator' && (
                     <div className={`nav-item ${isActive('/hq/zra-imports') ? 'active' : ''}`} onClick={() => navigate('/hq/zra-imports')}>
                       <FiDownloadCloud className="nav-icon" /> <span>HQ ZRA Import Queue</span>
                     </div>
@@ -1341,7 +1342,7 @@ const Layout = () => {
                       <FiUsers className="nav-icon" /> <span>{t('users')}</span>
                     </div>
                   )}
-                  {user?.role === 'Administrator' && (
+                  {SHOW_ZRA && user?.role === 'Administrator' && (
                     <div className={`nav-item ${isActive('/settings/zra') ? 'active' : ''}`} onClick={() => navigate('/settings/zra')}>
                       <FiFileText className="nav-icon" /> <span>ZRA Smart Invoice</span>
                     </div>

@@ -14,6 +14,7 @@
 // are text, use it.
 import React, { useState } from 'react';
 import { useCurrency } from '../context/CurrencyContext';
+import { SHOW_ZRA } from '../ux/zraSwitch';
 
 // Navy for structure and for whatever is being worked on, Kelete gold for
 // the main action, green for money in, amber for short.
@@ -204,10 +205,12 @@ export default function TerminalPayWindow({
           <span style={S.big}>{money(total)}</span>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: '#64748b' }}>
             <span>{itemCount} item{itemCount === 1 ? '' : 's'} · {buyerLabel}</span>
+            {SHOW_ZRA && (   /* 2026-12-09 — buyer TPIN / LPO are for ZRA receipts (ux/zraSwitch) */
             <button type="button" onClick={() => { setSheet(true); setSheetField('tpin'); }}
               style={{ background: 'none', border: 'none', color: NAVY, fontWeight: 700, fontSize: 12, cursor: 'pointer', padding: 0 }}>
               Buyer / LPO ›
             </button>
+            )}
           </div>
         </div>
 

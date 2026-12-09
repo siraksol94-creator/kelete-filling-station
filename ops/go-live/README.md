@@ -288,6 +288,7 @@ automatically at start-up, once, each in its own transaction.
 | 72 | Cash Report | Shop cashier's day stays open until its cash report is saved | — |
 | 73 | Fuel grades | Item in category Fuel = fuel grade; grade gets its item; fuel off the till | — |
 | 74 | HQ Purchase | Buying for (fuel stations / shops) first; only that type's items and branches | — |
+| 75 | ZRA | ZRA & Smart Invoicing hidden (one switch) | — |
 
 Before tagging, on the test machine:
 

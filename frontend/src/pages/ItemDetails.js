@@ -17,6 +17,7 @@ import Portal from '../utils/Portal';
 import useModalScrollLock from '../utils/useModalScrollLock';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
 import { matchTokens } from '../utils/tokenSearch';
+import { SHOW_ZRA } from '../ux/zraSwitch';
 
 const API_BASE = process.env.REACT_APP_API_URL?.replace('/api', '') || 'http://localhost:5300';
 
@@ -1343,6 +1344,8 @@ const ItemDetails = () => {
 
               {/* ZRA Smart Invoice fields — only used when VSDC is configured;
                   safe to leave blank otherwise. */}
+              {/* 2026-12-09 — ZRA hidden (ux/zraSwitch) */}
+              {SHOW_ZRA && (
               <div style={{ marginTop: 16, padding: 12, borderRadius: 8, background: '#f8fafc', border: '1px dashed #cbd5e1' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
                   <div style={{ fontSize: 12, fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: 0.4 }}>
@@ -1425,6 +1428,7 @@ const ItemDetails = () => {
                   </div>
                 </div>
               </div>
+              )}
               </>)}{/* end tab===details block A — code/name/unit/category */}
               {tab === 'pricing' && (<>
               <div className="form-row">

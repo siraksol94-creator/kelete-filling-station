@@ -553,6 +553,13 @@
    "covers": "HQ Purchase",
    "what": "pages/HqPurchases.js: a required 'Buying for' choice (Fuel stations / Shops) comes first; until it is made the rest of the form is inactive. The item picker lists only items whose category is sold at that type or at both (ux/itemRules purchasableFor); the Destination list only that type's branches. The type can't change while items are on the purchase. A saved draft opens on its branch's type. Server (routes/hqPurchases.js): category looked up by id or sync id (an item with only a category_id was called uncategorised), and fuel items (category Fuel) are refused: fuel reaches a station's tanks as a Fuel Delivery. No migration.",
    "migrations": []
+  },
+  {
+   "n": 75,
+   "subject": "ZRA & Smart Invoicing hidden everywhere behind one switch: menus, invoice badges, receipts, item, customer and till ZRA fields (for review)",
+   "covers": "ZRA",
+   "what": "frontend/src/ux/zraSwitch.js SHOW_ZRA = false. Hidden: ZRA Smart Invoice (Settings) and the HQ ZRA purchase and import queues in the menu (and so in the screen finder); the 'awaiting ZRA' line and ZRA receipt numbers (InvoiceNo); ZRA lines on POS receipts, printed and on screen; the POS buyer TPIN / LPO blocks and the pay terminal's Buyer / LPO button; Retry ZRA and the ZRA credit-note reference in the Sales Report; the ZRA section of the item form; Verify-with-ZRA on Customers; ZRA wording on the VAT reports and HQ Suppliers. Nothing deleted: screens, routes and server code are unchanged and turning the switch on brings it all back. No migration.",
+   "migrations": []
   }
  ],
  "migrations": [

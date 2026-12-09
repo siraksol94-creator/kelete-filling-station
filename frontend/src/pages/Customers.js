@@ -15,6 +15,7 @@ import { matchTokens } from '../utils/tokenSearch';
 import useModalScrollLock from '../utils/useModalScrollLock';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
 import { businessToday } from '../utils/businessDate';
+import { SHOW_ZRA } from '../ux/zraSwitch';
 
 const TYPES = ['Regular', 'Wholesale', 'Retail'];
 const typeColors = { Regular: '#16a34a', Wholesale: '#2563eb', Retail: '#9333ea' };
@@ -446,7 +447,7 @@ const Customers = () => {
                 <input value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} />
               </div>
               <div className="form-group">
-                <label>Buyer TPIN <span style={{ fontWeight: 400, color: '#64748b' }}>(10-digit — leave blank for walk-in)</span></label>
+                <label>TPIN <span style={{ fontWeight: 400, color: '#64748b' }}>(10 digits, optional)</span></label>
                 {/* v1.13.128k — TPIN + inline Verify button. Mirrors the POS Pay
                     modal so operators get consistent behaviour: type TPIN,
                     click Verify, ZRA auto-fills the Name + Address. */}
@@ -460,6 +461,7 @@ const Customers = () => {
                     maxLength={10}
                     style={{ flex: 1 }}
                   />
+                  {SHOW_ZRA && (   /* 2026-12-09 — ZRA hidden (ux/zraSwitch) */
                   <button
                     type="button"
                     onClick={verifyTpinNow}
@@ -480,6 +482,7 @@ const Customers = () => {
                   >
                     {tpinLookup.status === 'loading' ? '…' : 'Verify'}
                   </button>
+                  )}
                 </div>
                 {tpinLookup.status === 'loading' && (
                   <div style={{ marginTop: 6, fontSize: 11, color: '#64748b' }}>Checking with ZRA…</div>

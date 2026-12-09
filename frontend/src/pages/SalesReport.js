@@ -19,6 +19,7 @@ import QRCode from 'qrcode';
 import { PageHero, useDialog } from '../ux/ForecourtKit';
 import { quickRanges } from '../ux/profitModel';
 import { salesByHour, hourLabel, payMix, paidBy } from '../ux/salesModel';
+import { SHOW_ZRA } from '../ux/zraSwitch';
 
 // 2026-08-30 — thousand separators on printed receipt figures. 306,000.00
 // reads at a glance; 306000.00 has to be counted. Fixed en-US grouping so a
@@ -3211,7 +3212,7 @@ const SalesReport = () => {
                             <span>CN No:</span>
                             <strong>{cnKeleteRef}</strong>
                           </div>
-                          {zraCnRef && (
+                          {SHOW_ZRA && zraCnRef && (
                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
                               <span>ZRA CN Receipt:</span>
                               <strong>{zraCnRef}</strong>
@@ -3266,7 +3267,7 @@ const SalesReport = () => {
                       Visible only when zra_status is FAILED (sale committed
                       locally but VSDC hadn't accepted it). Same call the
                       60s background queue uses, just forced immediately. */}
-                  {viewOrder.zra_status === 'FAILED' && (
+                  {SHOW_ZRA && viewOrder.zra_status === 'FAILED' && (
                     <button
                       className="sr-btn-print"
                       style={{ background: 'linear-gradient(135deg,#f59e0b,#d97706)' }}
@@ -3622,7 +3623,7 @@ const SalesReport = () => {
                     />
                   </div>
                   <div style={{ marginBottom: 14 }}>
-                    <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 6 }}>Reason (ZRA)</label>
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 6 }}>Reason</label>
                     <select
                       value={debitNoteModal.reason_cd}
                       onChange={e => setDebitNoteModal(m => ({ ...m, reason_cd: e.target.value }))}
