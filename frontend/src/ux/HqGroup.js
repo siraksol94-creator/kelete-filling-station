@@ -87,7 +87,14 @@ function WeekSpark({ week }) {
 }
 
 export function GroupHero({ rollup, branches = [], today }) {
-  const share = fuelShare(rollup);
+  // 2026-12-09 — group takings by kind of branch: fuel stations (fuel and
+  // lubricants & other together) and shops. Older servers: fuel / other.
+  const byKind = rollup.takings_stations != null;
+  const first = byKind ? rollup.takings_stations : rollup.takings_fuel;
+  const second = byKind ? rollup.takings_shops : rollup.takings_shop;
+  const share = (first + second) > 0 ? first / (first + second) : (byKind ? 0 : fuelShare(rollup));
+  const firstLabel = byKind ? 'Fuel stations' : 'Fuel';
+  const secondLabel = byKind ? 'Shops' : GROUP_OTHER;
   const branchCount = branches.length;
   // Litres per station, alphabetical, on one scale.
   const stations = branches.filter((b) => !b.error && b.station)
@@ -105,15 +112,16 @@ export function GroupHero({ rollup, branches = [], today }) {
       <div className="k-cockpit-grid">
         <Card icon={<FiDollarSign />} title="Group takings today" className="k-span-5">
           <div className="k-big">{K(rollup.takings_total)}</div>
-          <Split fuel={rollup.takings_fuel} shop={rollup.takings_shop} />
+          <Split fuel={first} shop={second} />
           <dl className="k-split-legend">
-            <div><dt><i className="k-dot-fuel" aria-hidden="true" />Fuel · {Math.round(share * 100)}%</dt><dd>{K(rollup.takings_fuel)}</dd></div>
-            <div><dt><i className="k-dot-shop" aria-hidden="true" />{GROUP_OTHER} · {Math.round((1 - share) * 100)}%</dt><dd>{K(rollup.takings_shop)}</dd></div>
+            <div><dt><i className="k-dot-fuel" aria-hidden="true" />{firstLabel} · {Math.round(share * 100)}%</dt><dd>{K(first)}</dd></div>
+            <div><dt><i className="k-dot-shop" aria-hidden="true" />{secondLabel} · {Math.round((1 - share) * 100)}%</dt><dd>{K(second)}</dd></div>
           </dl>
+          {byKind && <div className="k-muted" style={{ fontSize: 12, marginTop: 6 }}>Fuel stations: fuel {K0(rollup.takings_fuel)} and lubricants &amp; other {K0(Math.max(0, rollup.takings_stations - rollup.takings_fuel))}</div>}
           <div className="k-hq-mtd">
             <span>Month to date</span>
             <strong>{K(rollup.mtd_total)}</strong>
-            <span className="k-muted">fuel {K0(rollup.mtd_fuel)} · {GROUP_OTHER.toLowerCase()} {K0(rollup.mtd_shop)}</span>
+            <span className="k-muted">{byKind ? `fuel stations ${K0(rollup.mtd_stations)} · shops ${K0(rollup.mtd_shops)}` : `fuel ${K0(rollup.mtd_fuel)} · ${GROUP_OTHER.toLowerCase()} ${K0(rollup.mtd_shop)}`}</span>
           </div>
         </Card>
 
@@ -182,12 +190,14 @@ export function BranchCompare({ branches, rollup, today }) {
         )}
         <div className="k-trend-legend" style={{ marginTop: 10 }}>
           <span><i style={{ background: '#0e7490' }} aria-hidden="true" />Fuel</span>
-          <span><i style={{ background: '#6d28d9' }} aria-hidden="true" />{GROUP_OTHER}</span>
+          <span><i style={{ background: '#6d28d9' }} aria-hidden="true" />Lubricants &amp; other · shop</span>
           <span className="k-muted">Alphabetical · one scale for all</span>
         </div>
       </Card>
-      <Card icon={<FiBarChart2 />} title={`Group takings this week · fuel and ${GROUP_OTHER.toLowerCase()}`} className="k-span-6">
-        <TrendBars rows={rollup.week || []} today={today} otherLabel={GROUP_OTHER} />
+      <Card icon={<FiBarChart2 />} title="Group takings this week · fuel stations and shops" className="k-span-6">
+        {(rollup.week || []).some((w) => w.stations != null)
+          ? <TrendBars rows={(rollup.week || []).map((w) => ({ date: w.date, fuel: w.stations, total: w.total }))} today={today} firstLabel="Fuel stations" otherLabel="Shops" />
+          : <TrendBars rows={rollup.week || []} today={today} otherLabel={GROUP_OTHER} />}
       </Card>
     </div>
   );

@@ -304,6 +304,7 @@ automatically at start-up, once, each in its own transaction.
 | 88 | Demo: station without drinks | Station sells no drinks | — |
 | 89 | Customers at HQ | Customers at HQ | — |
 | 90 | HQ Overview labels; no Both on categories | Overview labels, no Both, low stock | — |
+| 91 | Group takings by branch kind | Group takings: fuel stations and shops | — |
 
 Before tagging, on the test machine:
 

@@ -671,6 +671,13 @@
    "covers": "HQ Overview labels; no Both on categories",
    "what": "ux/HqGroup.js, ux/hqMetrics.js, pages/HqOverview.js: a fuel station's tile shows Fuel and Lubricants & other (bar, legend, stock), a shop's tile shows Shop only (no fuel bar); the group figures say Lubricants & shops. Categories: Sold at offers Fuel stations or Shops; the server refuses a new 'both' (SOLD_AT_BOTH); an old 'both' category keeps it until edited. routes/hq.js and dashboard.js: low stock leaves out the other kind of branch's items (HQ's push holds them at 0). Tests 33, 37, 42.",
    "migrations": []
+  },
+  {
+   "n": 91,
+   "subject": "HQ Overview: group takings split by kind of branch: fuel stations (fuel and lubricants & other together) and shops (for review)",
+   "covers": "Group takings by branch kind",
+   "what": "routes/hq.js: rollup takings_stations / takings_shops, mtd_stations / mtd_shops and per-day stations / shops in the week (takings_fuel etc. unchanged). ux/HqGroup.js: Group takings today, month to date and the week chart split Fuel stations / Shops, with the stations' fuel and lubricants & other underneath; older servers keep the old split. ux/TrendBars.js: firstLabel. Test 49-hq-group-by-kind.",
+   "migrations": []
   }
  ],
  "migrations": [

@@ -240,15 +240,23 @@ router.get('/overview', hqAuth, requirePagePerm('HQOverview'), (req, res) => {
     // UX-4 — group takings (fuel + shop), litres, tanks and the week.
     const week = new Map();
     const group = { fuel: 0, shop: 0, mtd_fuel: 0, mtd_shop: 0, litres: 0, fuel_stock_value: 0,
-                    tanks_low: 0, shifts_open: 0, cash_variance: 0, stations: 0 };
+                    tanks_low: 0, shifts_open: 0, cash_variance: 0, stations: 0,
+                    // 2026-12-09 — by kind of branch: a fuel station's whole takings
+                    // (fuel + lubricants & other) and the shops' takings.
+                    by_kind: { fuel: 0, shop: 0, mtd_fuel: 0, mtd_shop: 0 } };
     for (const b of branches) {
       if (b.error || !b.takings) continue;
       group.fuel += b.takings.fuel; group.shop += b.takings.shop;
       group.mtd_fuel += b.mtd_takings.fuel; group.mtd_shop += b.mtd_takings.shop;
       group.fuel_stock_value += b.fuel_stock_value;
+      const kind = String(b.business_type || '').toLowerCase() === 'grocery' ? 'shop' : 'fuel';
+      group.by_kind[kind] += b.takings.total;
+      group.by_kind[`mtd_${kind}`] += b.mtd_takings.total;
       for (const d of b.week) {
-        const w = week.get(d.date) || { date: d.date, fuel: 0, total: 0 };
-        w.fuel += d.fuel; w.total += d.total; week.set(d.date, w);
+        const w = week.get(d.date) || { date: d.date, fuel: 0, total: 0, stations: 0, shops: 0 };
+        w.fuel += d.fuel; w.total += d.total;
+        if (kind === 'shop') w.shops += d.total; else w.stations += d.total;
+        week.set(d.date, w);
       }
       if (b.station) {
         group.stations += 1;
@@ -265,7 +273,10 @@ router.get('/overview', hqAuth, requirePagePerm('HQOverview'), (req, res) => {
       litres_today: Math.round(group.litres * 10) / 10, fuel_stock_value: r2(group.fuel_stock_value),
       tanks_low: group.tanks_low, shifts_open: group.shifts_open, cash_variance: r2(group.cash_variance),
       stations: group.stations,
-      week: [...week.values()].sort((x, y) => x.date.localeCompare(y.date)).map(w => ({ date: w.date, fuel: r2(w.fuel), total: r2(w.total) })),
+      week: [...week.values()].sort((x, y) => x.date.localeCompare(y.date)).map(w => ({ date: w.date, fuel: r2(w.fuel), total: r2(w.total), stations: r2(w.stations), shops: r2(w.shops) })),
+      // 2026-12-09 — group takings by kind of branch (fuel stations / shops)
+      takings_stations: r2(group.by_kind.fuel), takings_shops: r2(group.by_kind.shop),
+      mtd_stations: r2(group.by_kind.mtd_fuel), mtd_shops: r2(group.by_kind.mtd_shop),
     });
 
     res.json({ as_of: new Date().toISOString(), today: todayPrefix, branches, rollup });
