@@ -870,6 +870,7 @@ app.use('/api/fx-rates', require('./routes/fxRates'));
 //   /api/branch/po-receipts  -> the branch confirming what physically
 //                               arrived. HQ still generates the GRN.
 // Mounted in the same order as server-tenant.js.
+app.use('/api/hq/station-payables', require('./routes/hqStationPayables')); // 2026-12-09 HQ pays station suppliers
 app.use('/api/hq',                 require('./routes/hq'));
 app.use('/api/hq/purchases',       require('./routes/hqPurchases'));
 app.use('/api/branch/po-receipts', require('./routes/branchReceipts'));

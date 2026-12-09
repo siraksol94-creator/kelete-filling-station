@@ -400,9 +400,11 @@ router.post('/batch', auth, (req, res) => {
 // reversed by deleting the 1Card ticket (Fuel Station → 1Card Sales).
 function oneCardLocked(id) {
   const row = db.prepare('SELECT paid_from FROM ap_payments WHERE id = ? AND deleted_at IS NULL').get(id);
-  return row && row.paid_from === '1Card';
+  return row && (row.paid_from === '1Card' || row.paid_from === 'HQ');
 }
-const ONE_CARD_MSG = 'This is a 1Card offset. To undo it, delete the 1Card ticket on Fuel Station → 1Card Sales.';
+// 2026-12-09 — a payment HQ made for this station is locked here too: HQ
+// records and reverses it (its money left HQ's account, not this station's).
+const ONE_CARD_MSG = 'This is a 1Card offset or a payment made by HQ. A 1Card offset is undone by deleting its ticket on Fuel Station → 1Card Sales; an HQ payment is changed at HQ.';
 
 router.put('/:id', auth, (req, res) => {
   try {

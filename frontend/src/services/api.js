@@ -689,6 +689,10 @@ export const deleteCashTransfer = (id) => api.delete(`/cash-book/transfers/${id}
 
 // Account Payables
 export const getAccountPayables = (params) => api.get('/account-payables', { params });
+// 2026-12-09 — HQ pays the fuel suppliers: what each station owes, its statement, and HQ's payment.
+export const getStationPayables = () => api.get('/hq/station-payables');
+export const getStationSupplierStatement = (slug, supplierId, params) => api.get(`/hq/station-payables/${encodeURIComponent(slug)}/${supplierId}/statement`, { params });
+export const payStationSupplier = (slug, supplierId, body) => api.post(`/hq/station-payables/${encodeURIComponent(slug)}/${supplierId}/pay`, body);
 export const getSupplierBreakdown = (supplierId) => api.get(`/account-payables/breakdown/${supplierId}`);
 export const createApPayment = (data) => api.post('/ap-payments', data);
 // One payment settling several GRNs of the SAME supplier. The server allocates

@@ -38,7 +38,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 450,
+ "endpoint_count": 453,
  "endpoints": [
   {
    "method": "GET",
@@ -3234,6 +3234,48 @@
    "any": true,
    "screens": [
     "hq/sales-report"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hq/station-payables/:p/:p/pay",
+   "perms": [
+    "AccountPayables:Add",
+    "AccountPayables:Delete",
+    "AccountPayables:Edit",
+    "AccountPayables:View",
+    "Accounting"
+   ],
+   "screens": [
+    "accounting/account-payables"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hq/station-payables/:p/:p/statement",
+   "perms": [
+    "AccountPayables:Add",
+    "AccountPayables:Delete",
+    "AccountPayables:Edit",
+    "AccountPayables:View",
+    "Accounting"
+   ],
+   "screens": [
+    "accounting/account-payables"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hq/station-payables",
+   "perms": [
+    "AccountPayables:Add",
+    "AccountPayables:Delete",
+    "AccountPayables:Edit",
+    "AccountPayables:View",
+    "Accounting"
+   ],
+   "screens": [
+    "accounting/account-payables"
    ]
   },
   {

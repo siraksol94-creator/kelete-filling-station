@@ -518,6 +518,13 @@
    "covers": "Cash Report",
    "what": "routes/cashReport.js SHOP_DRAWER: /daily, /sales-cashiers and /overpaid leave out orders with a pump shift (orders.shift_id) and fuel credit tickets (FUEL-...); /daily returns pump_shift_sales, pump_shift_count and fuel_tickets so the Cash Report says where that money is counted. routes/orders.js: a shop (business_type grocery) sells without an attendant shift; fuel stations unchanged. Test 37-cash-counted-once. No migration.",
    "migrations": []
+  },
+  {
+   "n": 70,
+   "subject": "HQ pays the fuel suppliers: HQ Account Payables shows what each station owes (deliveries and 1Card tickets included), its statement, and records HQ's payment; fuel stations get their Suppliers list back (for review)",
+   "covers": "Account Payables",
+   "what": "New routes/hqStationPayables.js (/api/hq/station-payables): reads every branch's supplier ledger (services/supplierLedger.js) so HQ sees what each station owes each supplier, with 1Card offsets; a station supplier's statement; POST .../pay records HQ's payment as an ap_payments row in the station's book (paid_from 'HQ': lowers the balance, locked at the station like a 1Card offset, left out of the station's Cash Book) and a payment voucher in HQ's book (HQ's Cash Book shows the money out). HQ Account Payables: 'Owed by stations' section with Statement and Pay (ux/StationPayables.js). Fuel stations: Suppliers back in the menu (deliveries and 1Card tickets need the station's supplier list). Test 38-hq-station-payables. No migration.",
+   "migrations": []
   }
  ],
  "migrations": [

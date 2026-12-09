@@ -1267,7 +1267,10 @@ const Layout = () => {
                   )}
                   {/* v1.8.29 — branch Suppliers hidden per user request
                       (HQ owns the supplier master + AP). */}
-                  {false && !hq && showLegacyProcurement && hasPageAccess('Suppliers') && (
+                  {/* 2026-12-09 — back at fuel stations: deliveries and 1Card tickets are
+                      recorded against the station's own suppliers, so the station keeps
+                      that list and each supplier's statement. HQ pays (HQ → Account Payables). */}
+                  {!hq && isFuelMode && hasPageAccess('Suppliers') && (
                     <div className={`nav-item ${isActive('/suppliers-customers/suppliers') ? 'active' : ''}`} onClick={() => navigate('/suppliers-customers/suppliers')}>
                       <FiUserPlus className="nav-icon" /> <span>{t('suppliers')}</span>
                     </div>

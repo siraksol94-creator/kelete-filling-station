@@ -1,6 +1,6 @@
 import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect } from 'react';
-import { getAccountPayables, getAccountPayableStats, getSupplierBreakdown, updateApPayment, deleteApPayment, getSettings, getApPayments } from '../services/api';
+import { isHqHost, getHqBranch, getAccountPayables, getAccountPayableStats, getSupplierBreakdown, updateApPayment, deleteApPayment, getSettings, getApPayments } from '../services/api';
 import ExportButtons from '../components/ExportButtons';
 import ApPaymentFormModal from '../components/ApPaymentFormModal';
 import { FiDollarSign, FiAlertCircle, FiUsers, FiTrendingDown, FiX, FiChevronRight, FiPrinter, FiEdit2, FiSave, FiTrash2 } from 'react-icons/fi';
@@ -12,6 +12,7 @@ import { matchTokens } from '../utils/tokenSearch';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { useLanguage } from '../context/LanguageContext';
+import StationPayables from '../ux/StationPayables';
 
 const getStatusBadge = (status) => {
   const map = { 'Paid': 'badge-green', 'Partial': 'badge-orange', 'Unpaid': 'badge-red', 'No Purchases': 'badge-gray' };
@@ -406,6 +407,10 @@ const AccountPayables = () => {
           <FiPrinter size={15} /> {t('print')}
         </button>
       </div>
+
+      {/* 2026-12-09 — HQ pays the stations' fuel suppliers: their debt is shown here first. */}
+      {isHqHost() && !getHqBranch() && <StationPayables />}
+      {isHqHost() && !getHqBranch() && <h2 style={{ fontSize: 18, margin: '8px 0 10px' }}>HQ's own purchases</h2>}
 
       {/* Top stat cards. Outstanding is split into TWO cards (what we still owe vs what we've overpaid)
           so a tenant with both situations doesn't see a confusing net number like "−5,000 Outstanding". */}
