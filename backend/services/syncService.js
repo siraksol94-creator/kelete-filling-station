@@ -64,6 +64,10 @@ const SYNC_TABLES = [
   // FX swaps that feed Cash Report Expected; fx_rates = the rate table
   // every receipt + cashier pay modal reads from. Both MUST sync.
   'currency_exchanges', 'fx_rates',
+  // HR & Payroll (migration 21, routes/hr.js). Parents first. KEEP IN SYNC
+  // between routes/sync.js and services/syncService.js.
+  'hr_staff', 'hr_adjustments', 'hr_shortage_waivers', 'hr_advances', 'hr_advance_repayments',
+  'hr_leave', 'hr_payroll_runs', 'hr_payroll_lines',
 ];
 // F1 — the fuel tables, parents first, deletion log last (config/fuelSync.js).
 // KEEP IN SYNC with routes/sync.js (both use fuelSync.syncTables()).

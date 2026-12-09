@@ -68,6 +68,7 @@ const Shareholders = lazyPage(() => import('./pages/Shareholders'));
 const PendingApprovals = lazyPage(() => import('./pages/PendingApprovals'));
 const LoanAccount = lazyPage(() => import('./pages/LoanAccount'));
 const ProfitReport = lazyPage(() => import('./pages/ProfitReport'));
+const HR = lazyPage(() => import('./pages/HR'));
 const Suppliers = lazyPage(() => import('./pages/Suppliers'));
 const Customers = lazyPage(() => import('./pages/Customers'));
 const Profile = lazyPage(() => import('./pages/Profile'));
@@ -358,6 +359,8 @@ function AppRoutes() {
         <Route path="dashboard" element={<PermRoute allAccessOnly><Dashboard /></PermRoute>} />
         {/* 2026-09-14 — Messages: every signed-in user, HQ and depots. */}
         <Route path="messages" element={<Messages />} />
+        {/* HR & Payroll: only with the HR permission (Administrators have it). */}
+        <Route path="hr" element={<PermRoute perms={['HR', 'HR:View', 'HR:Add', 'HR:Edit', 'HR:Delete']}><HR /></PermRoute>} />
         <Route path="pos" element={<PermRoute perms={['POS','Sales','POS:View','POS:Add','POS:Edit','POS:Delete']}><POS /></PermRoute>} />
         <Route path="pos/cashier"  element={<PermRoute perms={['Cashier','Cashier:View','Cashier:Add','Cashier:Edit','Cashier:Delete']}><Cashier /></PermRoute>} />
         <Route path="pos/dispatch" element={<PermRoute perms={['Dispatch','Dispatch:View','Dispatch:Add','Dispatch:Edit','Dispatch:Delete']}><Dispatch /></PermRoute>} />

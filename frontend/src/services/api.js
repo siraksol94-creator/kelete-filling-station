@@ -925,3 +925,24 @@ export const updateLanConfig = (data) => api.put('/sync/lan-config', data);
 export const getLanStatus = () => api.get('/sync/lan-status');
 
 export default api;
+
+// HR & Payroll (routes/hr.js) — needs the HR permission.
+export const hrStaff = (year) => api.get('/hr/staff', { params: year ? { year } : {} });
+export const hrAddStaff = (data) => api.post('/hr/staff', data);
+export const hrUpdateStaff = (syncId, data) => api.put(`/hr/staff/${encodeURIComponent(syncId)}`, data);
+export const hrPayroll = (period) => api.get(`/hr/payroll/${period}`);
+export const hrFinalise = (period) => api.post(`/hr/payroll/${period}/finalise`);
+export const hrReopen = (period) => api.post(`/hr/payroll/${period}/reopen`);
+// Approve pay (one person, some, or all) — paid through the Cash Book.
+export const hrApprove = (period, data) => api.post(`/hr/payroll/${period}/approve`, data);
+export const hrUndoApproval = (period, staffSyncId) => api.post(`/hr/payroll/${period}/undo/${encodeURIComponent(staffSyncId)}`);
+export const hrAddAdjustment = (data) => api.post('/hr/adjustments', data);
+export const hrDeleteAdjustment = (syncId) => api.delete(`/hr/adjustments/${encodeURIComponent(syncId)}`);
+export const hrWaive = (data) => api.post('/hr/waivers', data);
+export const hrDeleteWaiver = (syncId) => api.delete(`/hr/waivers/${encodeURIComponent(syncId)}`);
+export const hrAdvances = () => api.get('/hr/advances');
+export const hrAddAdvance = (data) => api.post('/hr/advances', data);
+export const hrDeleteAdvance = (syncId) => api.delete(`/hr/advances/${encodeURIComponent(syncId)}`);
+export const hrLeave = (year) => api.get('/hr/leave', { params: year ? { year } : {} });
+export const hrAddLeave = (data) => api.post('/hr/leave', data);
+export const hrDeleteLeave = (syncId) => api.delete(`/hr/leave/${encodeURIComponent(syncId)}`);

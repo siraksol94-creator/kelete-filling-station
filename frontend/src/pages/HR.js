@@ -1,0 +1,419 @@
+// HR & Payroll (decision 2026-12-07). Needs the HR permission (Administrators
+// have it; others only if granted in Users). Tabs: Payroll, Staff, Advances &
+// loans, Leave. Payroll arithmetic is on the server (services/hrPayroll.js):
+// shortages from cash reports and fuel shifts come off pay automatically, a
+// manager can waive them with a reason, advances come back in instalments,
+// and pay is approved per person (or all at once): approving freezes that
+// person's month and pays the net through the Cash Book as a payment voucher
+// (category Salaries). Advances leave the Cash Book when they are given.
+import React, { useEffect, useState, useCallback } from 'react';
+import { FiUsers, FiPrinter, FiPlus, FiX, FiCheckCircle, FiRotateCcw, FiTrash2, FiEdit2, FiShield, FiBookOpen } from 'react-icons/fi';
+import { useNavigate } from 'react-router-dom';
+import {
+  hrStaff, hrAddStaff, hrUpdateStaff, hrPayroll, hrReopen, hrApprove, hrUndoApproval, hrAddAdjustment, hrDeleteAdjustment,
+  hrWaive, hrDeleteWaiver, hrAdvances, hrAddAdvance, hrDeleteAdvance, hrLeave, hrAddLeave, hrDeleteLeave, getSettings,
+} from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { PageHero, useDialog } from '../ux/ForecourtKit';
+import Portal from '../utils/Portal';
+import printHtml from '../utils/printHtml';
+import { businessToday } from '../utils/businessDate';
+import { periodLabel, shiftPeriod, kwacha, payslipsHtml, batchTotals, bankListHtml } from '../ux/hrModel';
+
+const errText = (e, fallback) => e?.response?.data?.error || fallback;
+
+function Modal({ title, onClose, children, onSave, saving, saveLabel = 'Save' }) {
+  return (
+    <Portal>
+      <div className="k-sup-overlay" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="k-sup-modal">
+          <header className="k-sup-modal-head"><h3>{title}</h3><button type="button" onClick={onClose} aria-label="Close"><FiX /></button></header>
+          <div className="k-sup-modal-body k-hr-form">{children}</div>
+          <footer className="k-hr-modal-foot">
+            <button type="button" className="btn" onClick={onClose}>Cancel</button>
+            <button type="button" className="btn btn-primary" onClick={onSave} disabled={saving}>{saving ? 'Saving…' : saveLabel}</button>
+          </footer>
+        </div>
+      </div>
+    </Portal>
+  );
+}
+
+export default function HR() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const isAdmin = user?.role === 'Administrator';
+  const [dialog, ui] = useDialog();
+  const [tab, setTab] = useState('payroll');
+  const [period, setPeriod] = useState(businessToday().slice(0, 7));
+  const [pay, setPay] = useState(null);
+  const [staff, setStaff] = useState([]);
+  const [advances, setAdvances] = useState([]);
+  const [leave, setLeave] = useState([]);
+  const [modal, setModal] = useState(null);         // { kind, ... }
+  const [form, setForm] = useState({});
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [business, setBusiness] = useState('Kelete');
+  const year = period.slice(0, 4);
+
+  const load = useCallback(async () => {
+    try {
+      const [p, s, a, l] = await Promise.all([hrPayroll(period), hrStaff(year), hrAdvances(), hrLeave(year)]);
+      setPay(p.data); setStaff(s.data || []); setAdvances(a.data || []); setLeave(l.data || []);
+    } catch (e) {
+      setPay({ error: errText(e, 'HR could not be loaded.') });
+    }
+  }, [period, year]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { getSettings().then((r) => setBusiness(r.data?.business?.business_name || 'Kelete')).catch(() => {}); }, []);
+
+  // 'final' is a month finalised the old way (before pay was approved per person).
+  const final = pay?.status === 'final';
+  const unpaid = (pay?.lines || []).filter((l) => !l.paid);
+  const unpaidNet = unpaid.reduce((t, l) => t + Math.max(0, Number(l.net) || 0), 0);
+  // 2026-12-09 — batch salary payment: tick the people to pay, then pay them
+  // together (one Cash Book payment each, from the same place on the same day).
+  const [picked, setPicked] = useState([]);
+  useEffect(() => { setPicked([]); }, [period]);
+  const batch = batchTotals(pay?.lines, picked);
+  const togglePick = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const allPicked = unpaid.length > 0 && unpaid.every((l) => picked.includes(l.staff_sync_id));
+  const pickAll = () => setPicked(allPicked ? [] : unpaid.map((l) => l.staff_sync_id));
+  const printBankList = (lines, paidFrom) => printHtml(bankListHtml(lines, staff, { business, period, paidFrom }));
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const openModal = (kind, initial = {}) => { setForm(initial); setError(''); setModal({ kind }); };
+  const save = async (fn, okText) => {
+    setSaving(true); setError('');
+    try { await fn(); setModal(null); await load(); if (okText) await ui.alert({ title: 'Done', text: okText }); }
+    catch (e) { setError(errText(e, 'Could not be saved.')); }
+    finally { setSaving(false); }
+  };
+
+  // Approve pay: one person (line) or everyone not yet paid (no line).
+  // form.batch: the picked people (batch payment); form.line: one person;
+  // neither: everyone not yet paid.
+  const openApprove = (line, batchLines = null) => openModal('approve', { line, batch: batchLines, paid_from: 'Bank', date: businessToday() });
+  const approve = async () => {
+    const group = form.batch || (form.line ? null : unpaid);
+    const ids = form.line ? [form.line.staff_sync_id] : form.batch ? form.batch.map((l) => l.staff_sync_id) : null;
+    const total = (group || []).reduce((t, l) => t + Math.max(0, Number(l.net) || 0), 0);
+    await save(
+      () => hrApprove(period, { ...(ids ? { staff_sync_ids: ids } : { all: true }), paid_from: form.paid_from, date: form.date }),
+      form.line ? `${form.line.name}'s pay is approved and ${kwacha(form.line.net)} is recorded in the Cash Book.`
+        : `${group.length} ${group.length === 1 ? 'person is' : 'people are'} paid: ${kwacha(total)} from ${form.paid_from}, one payment each in the Cash Book. Use "Bank list" to print the payment list.`,
+    );
+    setPicked([]);
+  };
+  const undo = async (l) => {
+    const ok = await ui.confirm({ title: `Undo ${l.name}'s pay?`, text: `The payment ${l.paid?.pv_number || ''} is cancelled in the Cash Book and ${l.name}'s pay for ${periodLabel(period)} becomes a draft again.`, okLabel: 'Undo approval' });
+    if (!ok) return;
+    try { await hrUndoApproval(period, l.staff_sync_id); await load(); } catch (e) { await ui.alert({ title: 'Not undone', text: errText(e, 'It could not be undone.') }); }
+  };
+  const reopen = async () => {
+    const ok = await ui.confirm({ title: `Reopen ${periodLabel(period)}?`, text: 'The frozen figures are removed and the month becomes a draft again. Advance repayments taken by this month are undone.', okLabel: 'Reopen' });
+    if (!ok) return;
+    try { await hrReopen(period); await load(); } catch (e) { await ui.alert({ title: 'Not reopened', text: errText(e, 'The month could not be reopened.') }); }
+  };
+  const remove = async (what, fn) => {
+    if (!(await ui.confirm({ title: `Remove ${what}?`, okLabel: 'Remove' }))) return;
+    try { await fn(); await load(); } catch (e) { await ui.alert({ title: 'Not removed', text: errText(e, 'It could not be removed.') }); }
+  };
+  const printSlips = (lines) => printHtml(payslipsHtml(lines, { business, period, final: final || (lines.length > 0 && lines.every((l) => l.paid)) }));
+
+  const activeStaff = staff.filter((s) => s.status === 'Active');
+  const tabs = [['payroll', 'Payroll'], ['staff', `Staff (${activeStaff.length})`], ['advances', 'Advances & loans'], ['leave', 'Leave']];
+
+  return (
+    <div className="page-content k-hr">
+      {dialog}
+      <PageHero icon={<FiUsers />} title="HR & Payroll" subtitle="Staff, pay, shortages, advances and leave. Only people with the HR permission see this page." />
+
+      <div className="k-sup-chips" role="tablist" aria-label="HR" style={{ marginBottom: 14 }}>
+        {tabs.map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>
+        ))}
+      </div>
+
+      {pay?.error && <div className="k-hr-error" role="alert">{pay.error}</div>}
+
+      {/* ── Payroll ─────────────────────────────────────────────────────── */}
+      {tab === 'payroll' && pay && !pay.error && (
+        <>
+          <div className="k-hr-bar">
+            <div className="k-hr-month">
+              <button type="button" onClick={() => setPeriod(shiftPeriod(period, -1))} aria-label="Previous month">‹</button>
+              <input type="month" value={period} onChange={(e) => e.target.value && setPeriod(e.target.value)} aria-label="Month" />
+              <button type="button" onClick={() => setPeriod(shiftPeriod(period, 1))} aria-label="Next month">›</button>
+              <span className={`k-hr-badge ${final || pay.status === 'paid' ? 'is-final' : 'is-draft'}`}>{final ? `Finalised${pay.run?.finalised_by ? ` by ${pay.run.finalised_by}` : ''}` : pay.status === 'paid' ? 'All paid' : pay.status === 'part' ? `${pay.totals.paid_people} of ${pay.lines.length} paid` : 'Not approved yet'}</span>
+            </div>
+            <div className="k-hr-actions">
+              <button type="button" className="btn" onClick={() => printSlips(pay.lines)} disabled={!pay.lines.length}><FiPrinter /> Print payslips</button>
+              <button type="button" className="btn" onClick={() => navigate('/accounting/cash-book')} title="Approved pay and advances are payment vouchers in the Cash Book"><FiBookOpen /> Cash Book</button>
+              {pay.lines.some((l) => l.paid) && <button type="button" className="btn" onClick={() => printBankList(pay.lines.filter((l) => l.paid), '')} title="Who was paid, their bank and account, and the amount: for the bank or for paying out"><FiPrinter /> Bank list</button>}
+              {!final && batch.count > 0 && <button type="button" className="btn btn-primary" onClick={() => openApprove(null, batch.chosen)}><FiCheckCircle /> Pay selected ({batch.count}) · {kwacha(batch.total)}</button>}
+              {!final && unpaid.length > 0 && batch.count === 0 && <button type="button" className="btn btn-primary" onClick={() => openApprove(null)}><FiCheckCircle /> Approve &amp; pay all ({unpaid.length})</button>}
+              {final && isAdmin && <button type="button" className="btn" onClick={reopen}><FiRotateCcw /> Reopen</button>}
+            </div>
+          </div>
+
+          <section className="k-sup-kpis" aria-label="Month totals">
+            <div className="k-sup-kpi"><span>People</span><strong>{pay.totals.people}</strong><em>{periodLabel(period)}</em></div>
+            <div className="k-sup-kpi"><span>Gross pay</span><strong>{kwacha(pay.totals.gross)}</strong><em>salaries + allowances</em></div>
+            <div className={`k-sup-kpi${pay.totals.shortages > 0 ? ' is-late' : ''}`}><span>Shortages deducted</span><strong>{kwacha(pay.totals.shortages)}</strong><em>advance repaid {kwacha(pay.totals.advance)} · other deductions {kwacha(pay.totals.other_deductions)}</em></div>
+            <div className="k-sup-kpi is-net"><span>Net to pay</span><strong>{kwacha(pay.totals.net)}</strong><em>{final ? 'frozen' : pay.totals.paid_people ? `${kwacha(pay.totals.paid_net)} paid · ${kwacha(pay.totals.net - pay.totals.paid_net)} still to approve` : 'nothing approved yet'}</em></div>
+          </section>
+
+          {pay.unassigned?.length > 0 && (
+            <p className="k-hr-note">{pay.unassigned.length} shortage{pay.unassigned.length === 1 ? '' : 's'} ({kwacha(pay.unassigned.reduce((t, u) => t + u.amount, 0))}) came from "All cashiers" cash reports, so nobody can be charged for {pay.unassigned.length === 1 ? 'it' : 'them'}. Save cash reports per cashier to charge the right person.</p>
+          )}
+
+          {pay.lines.length === 0 ? <div className="k-sup-empty">Nobody to pay. Add staff on the Staff tab and give them a salary.</div> : (
+            <div className="table-container">
+              <table className="data-table k-hr-table">
+                <thead><tr><th className="k-hr-pick">{!final && unpaid.length > 0 && <input type="checkbox" checked={allPicked} onChange={pickAll} aria-label="Pick everyone not yet paid" />}</th><th>Person</th><th>Job</th><th className="r">Basic<br />salary</th><th className="r" title="Allowances, overtime and bonuses added this month">Extra<br />pay +</th><th className="r" title="Money missing from this person's cash reports or pump shifts">Shortages −</th><th className="r" title="This month's part of an advance or loan being paid back">Advance<br />repaid −</th><th className="r" title="Other deductions added with Add → Deduction">Other<br />deductions −</th><th className="r">Net<br />pay</th><th className="r">Actions</th></tr></thead>
+                <tbody>
+                  {pay.lines.map((l) => {
+                    // Everything about the person's month on this one row; hover a
+                    // figure for where it came from.
+                    const d = l.details || {};
+                    const lines = (list, fmt) => (list || []).map(fmt).join('\n') || undefined;
+                    const waived = (d.shortages || []).reduce((t, x) => t + (Number(x.waived) || 0), 0);
+                    const advLeft = (d.advances || []).reduce((t, a) => t + Math.max(0, a.remaining_before - a.instalment), 0);
+                    const waivable = (d.shortages || []).filter((x) => x.deducted > 0);
+                    const adjustments = [...(d.additions || []), ...(d.other_deductions || [])];
+                    const locked = final || !!l.paid;
+                    return (
+                      <tr key={l.staff_sync_id} className={picked.includes(l.staff_sync_id) ? 'is-picked' : undefined}>
+                        <td className="k-hr-pick">{!final && !l.paid && <input type="checkbox" checked={picked.includes(l.staff_sync_id)} onChange={() => togglePick(l.staff_sync_id)} aria-label={`Pick ${l.name} for this payment`} />}</td>
+                        <td><b>{l.name}</b></td>
+                        <td>{l.job_title || '—'}</td>
+                        <td className="r k-num">{kwacha(l.basic)}</td>
+                        <td className="r k-num" title={lines(d.additions, (a) => `${a.kind}${a.note ? ` — ${a.note}` : ''}: ${kwacha(a.amount)}`)}>{l.additions ? `+${kwacha(l.additions)}` : '—'}</td>
+                        <td className={`r k-num${l.shortages > 0 ? ' k-hr-neg' : ''}`}
+                          title={lines(d.shortages, (x) => `${x.kind} ${x.date}: ${kwacha(x.amount)}${x.waived > 0 ? ` (${kwacha(x.waived)} waived${x.waiver_reason ? ` — ${x.waiver_reason}` : ''})` : ''}`)}>
+                          {l.shortages ? `−${kwacha(l.shortages)}` : '—'}{waived > 0 && <span className="k-hr-inline"> · {kwacha(waived)} waived</span>}
+                        </td>
+                        <td className="r k-num" title={lines(d.advances, (a) => `${a.kind} ${a.date}${a.reason ? ` — ${a.reason}` : ''}: ${kwacha(a.instalment)} this month`)}>
+                          {l.advance ? <>−{kwacha(l.advance)}<span className="k-hr-inline"> · {kwacha(advLeft)} left</span></> : '—'}
+                        </td>
+                        <td className="r k-num" title={lines(d.other_deductions, (a) => `Deduction${a.note ? ` — ${a.note}` : ''}: ${kwacha(a.amount)}`)}>{l.other_deductions ? `−${kwacha(l.other_deductions)}` : '—'}</td>
+                        <td className={`r k-num k-hr-net${l.net < 0 ? ' k-hr-neg' : ''}`}>{kwacha(l.net)}</td>
+                        <td className="r">
+                          <div className="k-sup-actions">
+                            {!locked && <button type="button" onClick={() => openModal('adjust', { staff_sync_id: l.staff_sync_id, name: l.name, kind: 'Allowance', amount: '', note: '', existing: adjustments })} title="Allowance, overtime, bonus or deduction"><FiPlus /> Add</button>}
+                            {!locked && waivable.length > 0 && <button type="button" onClick={() => openModal('waive', { staff_sync_id: l.staff_sync_id, name: l.name, options: waivable, source_key: waivable[0].source_key, amount: String(waivable[0].deducted), reason: '' })} title="Waive a shortage"><FiShield /> Waive</button>}
+                            {!final && !l.paid && <button type="button" className="k-hr-approve" onClick={() => openApprove(l)} title="Approve and pay through the Cash Book"><FiCheckCircle /> Approve</button>}
+                            {l.paid && (
+                              <button type="button" className="k-hr-paid" onClick={() => navigate('/accounting/cash-book')}
+                                title={`${l.paid.pv_number || 'No voucher (nothing to pay)'} · approved by ${l.paid.approved_by || '—'} · paid ${l.paid.pay_date || ''} from ${l.paid.paid_from || 'Cash'} · open the Cash Book`}>
+                                <FiCheckCircle /> Paid
+                              </button>
+                            )}
+                            {l.paid && isAdmin && <button type="button" onClick={() => undo(l)} title="Undo this approval (cancels the Cash Book payment)" aria-label={`Undo ${l.name}'s approval`}><FiRotateCcw /></button>}
+                            <button type="button" onClick={() => printSlips([l])} title="Payslip" aria-label={`Payslip for ${l.name}`}><FiPrinter /></button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <p className="k-hr-note k-hr-formula"><b>Net pay</b> = Basic salary <b>+</b> Extra pay (allowance, overtime, bonus) <b>−</b> Shortages (short cash reports and pump shifts) <b>−</b> Advance repaid (this month's part of an advance or loan, with what is still owed) <b>−</b> Other deductions (added with Add → Deduction).</p>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ── Staff ───────────────────────────────────────────────────────── */}
+      {tab === 'staff' && (
+        <>
+          <div className="k-hr-bar">
+            <p className="k-sup-sub" style={{ margin: 0 }}>Everyone with a login is listed automatically. Add guards, cleaners and others by hand.</p>
+            <button type="button" className="btn btn-primary" onClick={() => openModal('staff', { status: 'Active', annual_leave_days: '24', basic_salary: '' })}><FiPlus /> Add person</button>
+          </div>
+          <div className="table-container">
+            <table className="data-table k-hr-table">
+              <thead><tr><th>Name</th><th>Job</th><th>Phone</th><th>NRC</th><th>Login</th><th className="r">Basic salary</th><th className="r">Annual leave left</th><th>Status</th><th className="r">Edit</th></tr></thead>
+              <tbody>{staff.map((s) => (
+                <tr key={s.sync_id} className={s.status === 'Active' ? '' : 'is-inactive'}>
+                  <td><b>{s.name}</b></td>
+                  <td>{s.job_title || '—'}</td>
+                  <td>{s.phone || '—'}</td>
+                  <td>{s.nrc || '—'}</td>
+                  <td className="k-sup-sub">{s.login_email || 'no login'}</td>
+                  <td className={`r k-num${!(s.basic_salary > 0) ? ' k-hr-warn' : ''}`}>{s.basic_salary > 0 ? kwacha(s.basic_salary) : 'not set'}</td>
+                  <td className="r k-num">{s.annual_left} of {s.annual_leave_days} days</td>
+                  <td>{s.status === 'Active' ? 'Active' : `Left${s.end_date ? ` ${s.end_date}` : ''}`}</td>
+                  <td className="r"><div className="k-sup-actions"><button type="button" onClick={() => openModal('staff', { ...s, basic_salary: String(s.basic_salary ?? ''), annual_leave_days: String(s.annual_leave_days ?? '24') })} aria-label={`Edit ${s.name}`}><FiEdit2 /></button></div></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {/* ── Advances & loans ───────────────────────────────────────────── */}
+      {tab === 'advances' && (
+        <>
+          <div className="k-hr-bar">
+            <p className="k-sup-sub" style={{ margin: 0 }}>The money leaves the Cash Book when it is given, and comes back from pay in equal monthly instalments.</p>
+            <button type="button" className="btn btn-primary" onClick={() => openModal('advance', { kind: 'Advance', instalments: '1', start_period: period, date: businessToday(), paid_from: 'Cash' })}><FiPlus /> Give an advance or loan</button>
+          </div>
+          {advances.length === 0 ? <div className="k-sup-empty">No advances or loans.</div> : (
+            <div className="table-container">
+              <table className="data-table k-hr-table">
+                <thead><tr><th>Person</th><th>What</th><th>Date</th><th className="r">Amount</th><th className="r">Repaid</th><th className="r">Left</th><th>Plan</th><th className="r"></th></tr></thead>
+                <tbody>{advances.map((a) => (
+                  <tr key={a.sync_id}>
+                    <td><b>{a.name}</b></td><td>{a.kind}{a.reason ? ` — ${a.reason}` : ''}{a.pv_number && <span className="k-hr-inline"> · paid {a.paid_from ? `from ${a.paid_from} ` : ''}({a.pv_number})</span>}</td><td>{a.date}</td>
+                    <td className="r k-num">{kwacha(a.amount)}</td><td className="r k-num">{kwacha(a.repaid)}</td>
+                    <td className={`r k-num${a.remaining > 0 ? ' k-hr-neg' : ''}`}>{a.remaining > 0 ? kwacha(a.remaining) : 'repaid'}</td>
+                    <td className="k-sup-sub">{a.instalments} × {kwacha(a.amount / a.instalments)} from {periodLabel(a.start_period)}</td>
+                    <td className="r">{a.repaid === 0 && <div className="k-sup-actions"><button type="button" onClick={() => remove('this advance', () => hrDeleteAdvance(a.sync_id))} aria-label="Remove"><FiTrash2 /></button></div>}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ── Leave ───────────────────────────────────────────────────────── */}
+      {tab === 'leave' && (
+        <>
+          <div className="k-hr-bar">
+            <p className="k-sup-sub" style={{ margin: 0 }}>{year}. Annual leave comes off each person's yearly days; sick, unpaid and other leave do not.</p>
+            <button type="button" className="btn btn-primary" onClick={() => openModal('leave', { kind: 'Annual', from_date: businessToday(), to_date: businessToday() })}><FiPlus /> Record leave</button>
+          </div>
+          <section className="k-sup-kpis" aria-label="Annual leave left">
+            {activeStaff.slice(0, 8).map((s) => (
+              <div key={s.sync_id} className="k-sup-kpi"><span>{s.name}</span><strong>{s.annual_left} days</strong><em>left of {s.annual_leave_days} · {s.annual_taken} taken</em></div>
+            ))}
+          </section>
+          {leave.length === 0 ? <div className="k-sup-empty">No leave recorded in {year}.</div> : (
+            <div className="table-container">
+              <table className="data-table k-hr-table">
+                <thead><tr><th>Person</th><th>Kind</th><th>From</th><th>To</th><th className="r">Days</th><th>Note</th><th className="r"></th></tr></thead>
+                <tbody>{leave.map((l) => (
+                  <tr key={l.sync_id}><td><b>{l.name}</b></td><td>{l.kind}</td><td>{l.from_date}</td><td>{l.to_date}</td><td className="r k-num">{l.days}</td><td className="k-sup-sub">{l.note || ''}</td>
+                    <td className="r"><div className="k-sup-actions"><button type="button" onClick={() => remove('this leave', () => hrDeleteLeave(l.sync_id))} aria-label="Remove"><FiTrash2 /></button></div></td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ── Forms ──────────────────────────────────────────────────────── */}
+      {modal?.kind === 'adjust' && (
+        <Modal title={`${form.name} · ${periodLabel(period)}`} onClose={() => setModal(null)} saving={saving}
+          onSave={() => save(() => hrAddAdjustment({ staff_sync_id: form.staff_sync_id, period, kind: form.kind, amount: form.amount, note: form.note }))}>
+          <label>What<select value={form.kind} onChange={set('kind')}>{['Allowance', 'Overtime', 'Bonus', 'Deduction'].map((k) => <option key={k} value={k}>{k === 'Deduction' ? 'Deduction (comes off pay)' : `${k} (adds to pay)`}</option>)}</select></label>
+          <label>Amount (K)<input type="number" min="0" step="0.01" value={form.amount} onChange={set('amount')} /></label>
+          <label>Note<input type="text" value={form.note} onChange={set('note')} placeholder="e.g. 6 hours overtime, uniform" /></label>
+          {(form.existing || []).length > 0 && (
+            <div className="k-hr-existing">
+              <span>Already this month</span>
+              {form.existing.map((a) => (
+                <div key={a.sync_id}>
+                  <span>{a.kind}{a.note ? ` — ${a.note}` : ''}</span><b>{a.kind === 'Deduction' ? '−' : '+'}{kwacha(a.amount)}</b>
+                  <button type="button" aria-label="Remove" onClick={async () => { await remove(`this ${a.kind.toLowerCase()}`, () => hrDeleteAdjustment(a.sync_id)); setForm((f) => ({ ...f, existing: (f.existing || []).filter((x) => x.sync_id !== a.sync_id) })); }}><FiTrash2 /></button>
+                </div>
+              ))}
+            </div>
+          )}
+          {error && <p className="k-hr-error" role="alert">{error}</p>}
+        </Modal>
+      )}
+      {modal?.kind === 'waive' && (
+        <Modal title={`Waive a shortage · ${form.name}`} onClose={() => setModal(null)} saving={saving} saveLabel="Waive"
+          onSave={() => save(() => hrWaive({ staff_sync_id: form.staff_sync_id, source_key: form.source_key, period, amount: form.amount, reason: form.reason }))}>
+          <label>Shortage<select value={form.source_key} onChange={(e) => { const o = (form.options || []).find((x) => x.source_key === e.target.value); setForm((f) => ({ ...f, source_key: e.target.value, amount: o ? String(o.deducted) : f.amount })); }}>
+            {(form.options || []).map((o) => <option key={o.source_key} value={o.source_key}>{o.kind} {o.date} — {kwacha(o.deducted)} still deducted</option>)}
+          </select></label>
+          <p className="k-sup-sub">What is waived is not taken from pay.</p>
+          <label>Amount to waive (K)<input type="number" min="0" step="0.01" value={form.amount} onChange={set('amount')} /></label>
+          <label>Reason (required)<input type="text" value={form.reason} onChange={set('reason')} placeholder="e.g. till miscount confirmed by manager" /></label>
+          {error && <p className="k-hr-error" role="alert">{error}</p>}
+        </Modal>
+      )}
+      {modal?.kind === 'staff' && (
+        <Modal title={form.sync_id ? `Edit ${form.name}` : 'Add a person'} onClose={() => setModal(null)} saving={saving}
+          onSave={() => save(() => {
+            const body = {}; for (const k of ['name', 'job_title', 'phone', 'nrc', 'napsa_no', 'bank_name', 'bank_account', 'next_of_kin', 'next_of_kin_phone', 'start_date', 'status', 'basic_salary', 'annual_leave_days', 'notes']) if (form[k] !== undefined) body[k] = form[k];
+            if (body.basic_salary === '') body.basic_salary = 0;
+            return form.sync_id ? hrUpdateStaff(form.sync_id, body) : hrAddStaff(body);
+          })}>
+          <div className="k-hr-grid">
+            <label>Name<input type="text" value={form.name || ''} onChange={set('name')} disabled={!!form.user_sync_id} title={form.user_sync_id ? 'Change the name in Users' : undefined} /></label>
+            <label>Job title<input type="text" value={form.job_title || ''} onChange={set('job_title')} placeholder="Cashier, Attendant, Guard…" /></label>
+            <label>Basic salary per month (K)<input type="number" min="0" step="0.01" value={form.basic_salary || ''} onChange={set('basic_salary')} /></label>
+            <label>Annual leave days per year<input type="number" min="0" step="0.5" value={form.annual_leave_days || ''} onChange={set('annual_leave_days')} /></label>
+            <label>Phone<input type="tel" value={form.phone || ''} onChange={set('phone')} /></label>
+            <label>NRC<input type="text" value={form.nrc || ''} onChange={set('nrc')} /></label>
+            <label>NAPSA number<input type="text" value={form.napsa_no || ''} onChange={set('napsa_no')} /></label>
+            <label>Start date<input type="date" value={form.start_date || ''} onChange={set('start_date')} /></label>
+            <label>Bank<input type="text" value={form.bank_name || ''} onChange={set('bank_name')} /></label>
+            <label>Account number<input type="text" value={form.bank_account || ''} onChange={set('bank_account')} /></label>
+            <label>Next of kin<input type="text" value={form.next_of_kin || ''} onChange={set('next_of_kin')} /></label>
+            <label>Next of kin phone<input type="tel" value={form.next_of_kin_phone || ''} onChange={set('next_of_kin_phone')} /></label>
+            <label>Status<select value={form.status || 'Active'} onChange={set('status')}><option value="Active">Active</option><option value="Left">Left</option></select></label>
+            <label>Notes<input type="text" value={form.notes || ''} onChange={set('notes')} /></label>
+          </div>
+          {error && <p className="k-hr-error" role="alert">{error}</p>}
+        </Modal>
+      )}
+      {modal?.kind === 'advance' && (
+        <Modal title="Give an advance or loan" onClose={() => setModal(null)} saving={saving}
+          onSave={() => save(() => hrAddAdvance({ staff_sync_id: form.staff_sync_id, kind: form.kind, amount: form.amount, instalments: form.instalments, start_period: form.start_period, date: form.date, reason: form.reason, paid_from: form.paid_from }))}>
+          <label>Person<select value={form.staff_sync_id || ''} onChange={set('staff_sync_id')}><option value="">— pick —</option>{activeStaff.map((s) => <option key={s.sync_id} value={s.sync_id}>{s.name}</option>)}</select></label>
+          <label>What<select value={form.kind} onChange={set('kind')}><option>Advance</option><option>Loan</option></select></label>
+          <label>Amount (K)<input type="number" min="0" step="0.01" value={form.amount || ''} onChange={set('amount')} /></label>
+          <label>Pay back over (months)<input type="number" min="1" max="60" value={form.instalments} onChange={set('instalments')} /></label>
+          <label>First repayment month<input type="month" value={form.start_period} onChange={set('start_period')} /></label>
+          <label>Reason<input type="text" value={form.reason || ''} onChange={set('reason')} /></label>
+          <label>Paid from<select value={form.paid_from || 'Cash'} onChange={set('paid_from')}>{['Cash', 'Bank', 'Mobile money'].map((m) => <option key={m}>{m}</option>)}</select></label>
+          <p className="k-sup-sub">Recorded in the Cash Book as a payment (Staff advances).</p>
+          {error && <p className="k-hr-error" role="alert">{error}</p>}
+        </Modal>
+      )}
+      {modal?.kind === 'approve' && (
+        <Modal title={form.line ? `Approve pay · ${form.line.name}` : form.batch ? `Pay selected · ${periodLabel(period)}` : `Approve & pay all · ${periodLabel(period)}`} onClose={() => setModal(null)} saving={saving}
+          saveLabel={form.line ? 'Approve & pay' : `Pay ${(form.batch || unpaid).length} ${(form.batch || unpaid).length === 1 ? 'person' : 'people'}`} onSave={approve}>
+          {form.line ? (
+            <div className="k-hr-sum">
+              <div><span>Basic salary</span><b>{kwacha(form.line.basic)}</b></div>
+              {form.line.additions > 0 && <div><span>Extra pay</span><b>+{kwacha(form.line.additions)}</b></div>}
+              {form.line.shortages > 0 && <div><span>Shortages</span><b className="k-hr-neg">−{kwacha(form.line.shortages)}</b></div>}
+              {form.line.advance > 0 && <div><span>Advance repaid</span><b className="k-hr-neg">−{kwacha(form.line.advance)}</b></div>}
+              {form.line.other_deductions > 0 && <div><span>Other deductions</span><b className="k-hr-neg">−{kwacha(form.line.other_deductions)}</b></div>}
+              <div className="is-net"><span>Net pay</span><b>{kwacha(form.line.net)}</b></div>
+            </div>
+          ) : (
+            <div className="k-hr-sum">
+              {(form.batch || unpaid).map((l) => <div key={l.staff_sync_id}><span>{l.name}{l.shortages > 0 && <em className="k-hr-inline"> · shortages −{kwacha(l.shortages)}</em>}</span><b>{kwacha(l.net)}</b></div>)}
+              <div className="is-net"><span>Total to pay</span><b>{kwacha(form.batch ? batchTotals(form.batch, form.batch.map((l) => l.staff_sync_id)).total : unpaidNet)}</b></div>
+            </div>
+          )}
+          <label>Paid from<select value={form.paid_from} onChange={set('paid_from')}>{['Cash', 'Bank', 'Mobile money'].map((m) => <option key={m}>{m}</option>)}</select></label>
+          <label>Date paid<input type="date" value={form.date} onChange={set('date')} /></label>
+          <p className="k-sup-sub">Each person's net pay is recorded in the Cash Book as a payment (Salaries), and their figures for {periodLabel(period)} can no longer change. An Administrator can undo it.</p>
+          {error && <p className="k-hr-error" role="alert">{error}</p>}
+        </Modal>
+      )}
+      {modal?.kind === 'leave' && (
+        <Modal title="Record leave" onClose={() => setModal(null)} saving={saving}
+          onSave={() => save(() => hrAddLeave({ staff_sync_id: form.staff_sync_id, kind: form.kind, from_date: form.from_date, to_date: form.to_date, days: form.days, note: form.note }))}>
+          <label>Person<select value={form.staff_sync_id || ''} onChange={set('staff_sync_id')}><option value="">— pick —</option>{activeStaff.map((s) => <option key={s.sync_id} value={s.sync_id}>{s.name} ({s.annual_left} days left)</option>)}</select></label>
+          <label>Kind<select value={form.kind} onChange={set('kind')}>{['Annual', 'Sick', 'Unpaid', 'Other'].map((k) => <option key={k}>{k}</option>)}</select></label>
+          <label>First day<input type="date" value={form.from_date} onChange={set('from_date')} /></label>
+          <label>Last day<input type="date" value={form.to_date} onChange={set('to_date')} /></label>
+          <label>Working days off (blank = every day)<input type="number" min="0.5" step="0.5" value={form.days || ''} onChange={set('days')} /></label>
+          <label>Note<input type="text" value={form.note || ''} onChange={set('note')} /></label>
+          {error && <p className="k-hr-error" role="alert">{error}</p>}
+        </Modal>
+      )}
+    </div>
+  );
+}

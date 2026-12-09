@@ -609,6 +609,19 @@
    "covers": "HQ demo; HQ pays fuel suppliers only",
    "what": "make-demo-data.js also makes demo-data/hq (HQ book + master.db + COPIES of fuel.db/shop.db as tenants lumumba/minimart). RUN-DEMO.bat hq starts server-tenant.js on 5304 and ops/demo-data/hq-proxy.js on 5303 (marks requests keletezm.com, as Nginx does). services/api.js: REACT_APP_KELETE_DEMO=hq|branch (set only by RUN-DEMO) decides HQ or branch on localhost; unset in real builds. hqStationPayables: only fuel suppliers (marked Fuel, or older records with fuel deliveries / 1Card) are listed and payable by HQ; shop-goods suppliers refused (NOT_FUEL_SUPPLIER). Test 38 extended. No migration.",
    "migrations": []
+  },
+  {
+   "n": 83,
+   "subject": "HR & Payroll from main (Jeddidah Mutore's, migrations 19-23 as on main), plus batch salary payment: tick people, pay them together, print the bank list (for review)",
+   "covers": "HR & Payroll + batch salary payment",
+   "what": "Ported unchanged from main (Jeddidah Mutore: 312d487, 807bfe8, e32243b, 7d7c2c9, 4a18666): routes/hr.js, services/hrPayroll.js, services/hrCashBook.js, pages/HR.js, ux/hrModel.js, sync tables, menu item, Users permission, tests (44-hr). Migrations 19-23 copied verbatim with main's numbers (19 show_zra, 20 show_weather, 22 fuel_right_for_existing_staff come along so the list has no gaps). Shortages (short pump shifts, short cash reports) come off pay automatically; a manager can waive with a reason. Added: batch payment (tick boxes, Pay selected, one Cash Book voucher each) and a Bank list print (ux/hrModel batchTotals, bankListHtml). Tests 45-hr-batch-pay, ux hrBatch.",
+   "migrations": [
+    19,
+    20,
+    21,
+    22,
+    23
+   ]
   }
  ],
  "migrations": [
@@ -683,6 +696,26 @@
   {
    "version": 18,
    "name": "supplier_details"
+  },
+  {
+   "version": 19,
+   "name": "show_zra"
+  },
+  {
+   "version": 20,
+   "name": "show_weather"
+  },
+  {
+   "version": 21,
+   "name": "hr_tables"
+  },
+  {
+   "version": 22,
+   "name": "fuel_right_for_existing_staff"
+  },
+  {
+   "version": 23,
+   "name": "hr_pay_cash_book"
   }
  ],
  "tag_patterns_that_trigger_old_workflows": [

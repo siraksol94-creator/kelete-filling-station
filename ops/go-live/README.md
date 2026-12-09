@@ -296,6 +296,7 @@ automatically at start-up, once, each in its own transaction.
 | 80 | Kelete logo | Kelete logo instead of Red Sea's | — |
 | 81 | Form rules and fuel number entry | Supplier/user checks, grouped fuel numbers, tank and delivery rules | — |
 | 82 | HQ demo; HQ pays fuel suppliers only | HQ demo, HQ pays fuel suppliers only | — |
+| 83 | HR & Payroll + batch salary payment | HR from main + batch pay | 19, 20, 21, 22, 23 |
 
 Before tagging, on the test machine:
 
@@ -395,7 +396,7 @@ through.
    - `pm2 logs <name> --lines 300 | grep -E "\[migrate\]|FAILED|refuse"`: each
      database applied its migrations, and there's no `FAILED`
    - as Administrator: `GET /api/system/schema-status` for each branch shows
-     version 18
+     version 23
    - log in as Administrator, a supervisor and a cashier, and open each one's
      usual screens
    - `pm2 logs | grep "WOULD DENY"`: lines for legitimate work go on the list
