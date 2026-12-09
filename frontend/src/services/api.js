@@ -276,6 +276,8 @@ export const getDispatchInbox = () => api.get('/orders/dispatch-inbox');
 export const confirmDispatch = (id) => api.put(`/orders/${id}/confirm-dispatch`);
 
 // HQ — public list of registered branches for the login + sidebar picker.
+// 2026-12-09 — every branch's customers, for Head Office (read-only list).
+export const getHqCustomers = () => api.get('/hq/customers');
 export const getHqBranches = () => api.get('/hq/branches');
 // 2026-09-12 — every depot's PVs in one read-only list (HQ "All Depots" tab).
 export const getHqPaymentVouchers = (params) => api.get('/hq/payment-vouchers', { params });

@@ -1279,12 +1279,12 @@ const Layout = () => {
               inside it instead of as a flat top-level entry. Branch shows
               Customers (and legacy Suppliers when enabled); HQ shows HQ
               Suppliers. */}
-          {collapsed && ((hq && hasPageAccess('HQSuppliers')) || (!hq && hasPageAccess('Suppliers', 'Customers'))) && (
+          {collapsed && ((hq && hasPageAccess('HQSuppliers', 'Customers')) || (!hq && hasPageAccess('Suppliers', 'Customers'))) && (
             <div className={`nav-item ${isGroupActive(['/suppliers-customers', '/hq/suppliers']) ? 'active' : ''}`} onClick={() => openFromRail('suppliersCustomers')} title={t('suppliersCustomers')} data-k-label={t('suppliersCustomers')}>
               <FiUsers className="nav-icon" />
             </div>
           )}
-          {!collapsed && ((hq && hasPageAccess('HQSuppliers')) || (!hq && hasPageAccess('Suppliers', 'Customers'))) && (
+          {!collapsed && ((hq && hasPageAccess('HQSuppliers', 'Customers')) || (!hq && hasPageAccess('Suppliers', 'Customers'))) && (
             <>
               <div className={`nav-group-header ${isGroupActive(['/suppliers-customers', '/hq/suppliers']) ? 'active' : ''}`} onClick={() => toggleGroup('suppliersCustomers')}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -1310,7 +1310,9 @@ const Layout = () => {
                       <FiUserPlus className="nav-icon" /> <span>{t('suppliers')}</span>
                     </div>
                   )}
-                  {!hq && hasPageAccess('Customers') && (
+                  {/* 2026-12-09 — Customers at HQ too: every branch's customers at Head
+                      Office, a branch's own while viewing it (was branch-only). */}
+                  {hasPageAccess('Customers') && (
                     <div className={`nav-item ${isActive('/suppliers-customers/customers') ? 'active' : ''}`} onClick={() => navigate('/suppliers-customers/customers')}>
                       <FiUser className="nav-icon" /> <span>{t('customers')}</span>
                     </div>

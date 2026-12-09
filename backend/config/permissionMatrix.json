@@ -38,7 +38,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 473,
+ "endpoint_count": 474,
  "endpoints": [
   {
    "method": "GET",
@@ -2573,6 +2573,20 @@
    ],
    "screens": [
     "hq/consolidated-profit"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hq/customers",
+   "perms": [
+    "Customers",
+    "Customers:Add",
+    "Customers:Delete",
+    "Customers:Edit",
+    "Customers:View"
+   ],
+   "screens": [
+    "suppliers-customers/customers"
    ]
   },
   {

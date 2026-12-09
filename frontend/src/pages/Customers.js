@@ -4,6 +4,7 @@ import {
   getCustomerStatement, getCustomerAging, getCustomerInsights,
   getCustomerPayments, createCustomerPayment, updateCustomerPayment, deleteCustomerPayment,
   getOrphanOrders, claimOrphanOrders, lookupZraCustomer,
+  isHqHost, getHqBranch,
 } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
 import fmtInvoiceNo from '../utils/fmtInvoiceNo';
@@ -11,6 +12,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { FiSearch, FiEdit2, FiTrash2, FiX, FiTrendingUp, FiPlus, FiFileText } from 'react-icons/fi';
 import Portal from '../utils/Portal';
+import HqCustomers from '../ux/HqCustomers';
 import { matchTokens } from '../utils/tokenSearch';
 import useModalScrollLock from '../utils/useModalScrollLock';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
@@ -27,7 +29,7 @@ const emptyForm = {
   credit_limit: '', payment_terms_days: '', credit_status: 'Active',
 };
 
-const Customers = () => {
+const BranchCustomers = () => {
   const { t } = useLanguage();
   const { hasPermission } = useAuth();
   const { symbol: curSym, methodShown } = useCurrency();
@@ -790,5 +792,9 @@ const Customers = () => {
     </div>
   );
 };
+
+// 2026-12-09 — at Head Office (not viewing a branch): every branch's customers.
+// Viewing a branch, or at the branch itself: that branch's Customers screen.
+const Customers = () => (isHqHost() && !getHqBranch() ? <HqCustomers /> : <BranchCustomers />);
 
 export default Customers;

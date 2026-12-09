@@ -657,6 +657,13 @@
    "covers": "Demo: station without drinks",
    "what": "make-demo-data.js: the station's Drinks & snacks category and its items (Water 500ml, Coca-Cola 500ml, Crisps 50g) and its drinks supplier are gone; Car care gains spark plugs and headlight bulbs from Lusaka Auto Spares. The till at the station sells lubricants and car care; restocked every 3 days.",
    "migrations": []
+  },
+  {
+   "n": 89,
+   "subject": "Customers at HQ: every branch's customers and what each owes at Head Office, and a branch's own Customers screen while viewing it (for review)",
+   "covers": "Customers at HQ",
+   "what": "routes/hqCustomers.js (GET /api/hq/customers, mounted in both servers): every active branch's customers with credit limit, what each owes (opening + sales - cash at till - payments, as the branch screen), oldest unpaid, overdue, over limit, and totals. ux/HqCustomers.js: the list at Head Office (search, branch, Owing / Overdue / Over limit, Open = view that branch). pages/Customers.js: HQ without a branch shows that list; otherwise the branch screen. Layout: Customers in Suppliers & Customers at HQ too (was branch-only since the first version). Test 48-hq-customers.",
+   "migrations": []
   }
  ],
  "migrations": [
