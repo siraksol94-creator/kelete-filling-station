@@ -622,6 +622,13 @@
     22,
     23
    ]
+  },
+  {
+   "n": 84,
+   "subject": "A new HQ can generate GRNs: master.db's GRN-line and credit-note columns are added after their tables exist (for review)",
+   "covers": "Fresh HQ install fix",
+   "what": "config/masterDb.js: the invoice columns of hq_grn_items (base_price, vat_amount, discount_amount) and the credit-note columns were added before those tables were created, so on a brand-new master.db they were never added and Generate GRN failed ('no column named base_price'). A second, idempotent pass after all tables exist. Existing installs unchanged. Test 46-master-fresh-install.",
+   "migrations": []
   }
  ],
  "migrations": [
