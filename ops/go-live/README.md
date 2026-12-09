@@ -285,6 +285,7 @@ automatically at start-up, once, each in its own transaction.
 | 69 | Cash Report | Cash counted once; shops sell without a pump shift | — |
 | 70 | Account Payables | HQ sees and pays what stations owe their suppliers; Suppliers back at fuel stations | — |
 | 71 | Branch types | Fuel station: 'Lubricants & other'; shop: no fuel in dashboard, Profit Report, till or items | — |
+| 72 | Cash Report | Shop cashier's day stays open until its cash report is saved | — |
 
 Before tagging, on the test machine:
 

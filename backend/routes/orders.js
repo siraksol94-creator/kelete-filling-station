@@ -551,6 +551,14 @@ router.post('/', auth, async (req, res) => {
       const bt = db.prepare('SELECT business_type FROM business_settings ORDER BY id ASC LIMIT 1').get();
       isShop = String(bt?.business_type || '').toLowerCase() === 'grocery';
     } catch (_) { /* older book: treated as a fuel station, as before */ }
+    // 2026-12-09 — at a shop, a sale belongs to the cashier's open day until
+    // their cash report for it is saved (services/shopDay.js). An
+    // Administrator's back-dated sale keeps the date it was given.
+    if (isShop && !(req.body && req.body.sale_date)) {
+      try {
+        req._shopOpenDay = require('../services/shopDay').openDayFor(db, req.user.id, require('../config/businessTime').businessDate());
+      } catch (_) { req._shopOpenDay = null; }
+    }
     if (req.headers['x-skip-shift-gate'] !== '1' && !isShop) {
       const openShift = db.prepare(
         "SELECT id FROM attendant_shifts WHERE attendant_user_id = ? AND status = 'Open' ORDER BY id DESC LIMIT 1"
@@ -909,6 +917,9 @@ router.post('/', auth, async (req, res) => {
       if (req._keleteShiftId) {
         try { db.prepare('UPDATE orders SET shift_id = ? WHERE id = ?').run(req._keleteShiftId, orderId); } catch (_) {}
       }
+      if (req._shopOpenDay) {
+        db.prepare('UPDATE orders SET business_date = ? WHERE id = ?').run(req._shopOpenDay, orderId);
+      }
 
       // v1.13.157 — persist a walk-in-typed TPIN/name/address so the
       // NEXT sale to this same buyer can auto-fill from OUR own record
@@ -1151,6 +1162,10 @@ router.post('/', auth, async (req, res) => {
         }
       }
 
+      // Its stock movements belong to the same open day.
+      if (req._shopOpenDay) {
+        try { db.prepare('UPDATE stock_movements SET business_date = ? WHERE reference_sync_id = ?').run(req._shopOpenDay, orderSyncId); } catch (_) {}
+      }
       return db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
     })();
 
@@ -1158,7 +1173,7 @@ router.post('/', auth, async (req, res) => {
     // Both PENDING_PAYMENT (Cashier not collected) and pos_dispatch (goods
     // not released) defer the profit recalc.
     if (!deferStockAndProfit) {
-      const orderDate = overrideDate || require('../config/businessTime').businessDate();
+      const orderDate = overrideDate || req._shopOpenDay || require('../config/businessTime').businessDate();
       recalculateDailyProfit(db, orderDate, req.user.tenantId);
     }
 

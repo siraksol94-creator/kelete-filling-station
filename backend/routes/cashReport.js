@@ -62,6 +62,18 @@ router.get('/users', auth, readOnlyGuard, (req, res) => {
 const SHOP_DRAWER = (alias = '') =>
   ` AND ${alias}shift_id IS NULL AND COALESCE(${alias}order_number, '') NOT LIKE 'FUEL-%'`;
 
+// 2026-12-09 — shop cashier-days still open: sold on, no cash report yet
+// (services/shopDay.js). Empty at a fuel station, where pump shifts do this.
+router.get('/open-days', auth, readOnlyGuard, (req, res) => {
+  try {
+    const shopDay = require('../services/shopDay');
+    if (!shopDay.isShop(db)) return res.json([]);
+    res.json(shopDay.openDays(db, require('../config/businessTime').businessDate()));
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 router.get('/sales-cashiers', auth, readOnlyGuard, (req, res) => {
   try {
     // v1.10.43 — accept from_utc / to_utc same as /daily. orders.created_at
@@ -77,7 +89,15 @@ router.get('/sales-cashiers', auth, readOnlyGuard, (req, res) => {
        WHERE o.deleted_at IS NULL AND o.tenant_id = ?
          AND (o.status IS NULL OR o.status != 'Reversed')${SHOP_DRAWER('o.')}`;
     const params = [req.user.tenantId];
-    if (from_utc && to_utc) {
+    // 2026-12-09 — by the order's trading day whenever a day is given: a shop
+    // sale carried into its cashier's open day (services/shopDay.js) has
+    // today's clock time but belongs to that day. Rows written before
+    // business_date existed fall back to their Zambian day (UTC+2), which is
+    // what the clock-time range selected.
+    if (date) {
+      query += " AND COALESCE(o.business_date, DATE(o.created_at, '+120 minutes')) = ?";
+      params.push(date);
+    } else if (from_utc && to_utc) {
       query += ' AND o.created_at >= ? AND o.created_at <= ?';
       params.push(from_utc, to_utc);
     } else {
@@ -108,10 +128,12 @@ router.get('/daily', auth, readOnlyGuard, (req, res) => {
     const toUtc   = req.query.to_utc;
 
     // Build the order-date predicate + parameter list
-    const useRange = !!(fromUtc && toUtc);
+    // 2026-12-09 — trading day first (see /sales-cashiers); the clock-time
+    // range only when no day was sent.
+    const useRange = !!(fromUtc && toUtc) && !req.query.date;
     const orderDateClause = useRange
       ? 'created_at >= ? AND created_at <= ?'
-      : 'COALESCE(business_date, DATE(created_at)) = ?'; // UTC dates fix: the order's business day
+      : "COALESCE(business_date, DATE(created_at, '+120 minutes')) = ?"; // the order's trading day (Zambia)
     const orderDateParams = useRange ? [fromUtc, toUtc] : [date];
 
     const userFilter = (cashierId > 0 ? ' AND created_by = ?' : '') + SHOP_DRAWER();
@@ -395,10 +417,10 @@ router.get('/overpaid', auth, readOnlyGuard, (req, res) => {
     const cashierId = req.query.cashier_id ? parseInt(req.query.cashier_id) : 0;
     const fromUtc = req.query.from_utc;
     const toUtc   = req.query.to_utc;
-    const useRange = !!(fromUtc && toUtc);
+    const useRange = !!(fromUtc && toUtc) && !req.query.date;   // 2026-12-09 — trading day first
     const dateClause = useRange
       ? 'o.created_at >= ? AND o.created_at <= ?'
-      : 'COALESCE(o.business_date, DATE(o.created_at)) = ?'; // UTC dates fix
+      : "COALESCE(o.business_date, DATE(o.created_at, '+120 minutes')) = ?";
     const dateParams = useRange ? [fromUtc, toUtc] : [date];
     const userFilter = (cashierId > 0 ? ' AND o.created_by = ?' : '') + SHOP_DRAWER('o.');
     const params = cashierId > 0

@@ -532,6 +532,13 @@
    "covers": "Branch types",
    "what": "Fuel station wording: 'Lubricants & other' instead of 'Shop' on the Dashboard (takings split, weekly chart, section, card, POS shortcut) and the Profit Report columns. Shop: the weekly chart has no Fuel; the Profit Report has one 'Shop' column with no litres, fuel-by-grade, station wording or credit-ticket note (screen and print). POS and Item Details show only what the branch sells (ux/itemRules sellsHere: a shop drops fuel-only categories, a fuel station drops shop-only ones; both, uncategorised and HQ unchanged); /api/inventory sends category_sold_at. A /fuel/... link opened at a shop or HQ says there are no fuel screens there. No migration.",
    "migrations": []
+  },
+  {
+   "n": 72,
+   "subject": "Shops: a cashier's day stays open until its cash report is saved; new sales go into it, and the Cash Report lists the days still open (for review)",
+   "covers": "Cash Report",
+   "what": "services/shopDay.js: at a shop, the last earlier day a cashier sold on (outside any pump shift) stays open while there is no cash report for it (theirs or All cashiers); routes/orders.js puts a new sale and its stock movements on that day; an Administrator's back-dated sale keeps its date. GET /api/cash-reports/open-days and a 'Still open' box on the Cash Report with a button per cashier-day. Only the last earlier day counts; nothing is locked; fuel stations unchanged. Test 39-shop-day-open. No migration.",
+   "migrations": []
   }
  ],
  "migrations": [

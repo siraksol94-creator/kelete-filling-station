@@ -648,6 +648,8 @@ export const deleteCashReceipt = (id) => api.delete(`/cash-receipts/${id}`);
 // v1.10.43 — fromUtc / toUtc: SQLite-format UTC datetime bounds
 // corresponding to the LOCAL day. Same shape /cash-reports/daily accepts.
 // When both are provided the backend uses them and ignores date/from/to.
+// 2026-12-09 — shop cashier-days with sales but no cash report yet.
+export const getOpenCashDays = () => api.get('/cash-reports/open-days');
 export const getSalesCashiers = (date, from, to, fromUtc, toUtc) => {
   const params = {};
   if (date)    params.date     = date;

@@ -9,7 +9,7 @@ import Portal from '../utils/Portal';
 import useModalScrollLock from '../utils/useModalScrollLock';
 import PaymentVoucherFormModal from '../components/PaymentVoucherFormModal';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
-import { getPaymentVouchers, getSettings, createCashReceipt, updateCashReceipt, checkSalesCashReceipt, getSalesCashiers, getCurrencyExchangesNet, getCurrentFxRate, deleteCashReport, getExpenseRequests } from '../services/api';
+import { getOpenCashDays, getPaymentVouchers, getSettings, createCashReceipt, updateCashReceipt, checkSalesCashReceipt, getSalesCashiers, getCurrencyExchangesNet, getCurrentFxRate, deleteCashReport, getExpenseRequests } from '../services/api';
 import CurrencyExchangePanel from '../components/CurrencyExchangePanel';
 import useDepositTarget from '../utils/useDepositTarget';
 import { PageHero, useDialog } from '../ux/ForecourtKit';
@@ -114,6 +114,13 @@ const CashReport = () => {
   const [dailyRevenue, setDailyRevenue] = useState(0);
   // 2026-12-09 — sales left out of this drawer because another report counts them.
   const [elsewhere, setElsewhere] = useState({ pump: 0, pumpCount: 0, fuelTickets: 0 });
+  // 2026-12-09 — shop cashier-days still open (no cash report yet).
+  const [openDays, setOpenDays] = useState([]);
+  useEffect(() => {
+    let live = true;
+    getOpenCashDays().then(r => { if (live) setOpenDays(Array.isArray(r.data) ? r.data : []); }).catch(() => {});
+    return () => { live = false; };
+  }, [date, selectedCashier]);
   const [daySummary, setDaySummary] = useState({ totalExpected: 0, totalCash: 0 });
   // v1.8.22 — per-currency totals across ALL cashiers for the selected date.
   // Drives the top KPI bar above the form (Liquor-style summary but split
@@ -1145,6 +1152,19 @@ const CashReport = () => {
         );
       })()}
 
+      {openDays.length > 0 && (
+        <div role="note" className="no-print" style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#fffbeb', border: '1px solid #fcd34d', color: '#78350f', fontSize: 13 }}>
+          <b>Still open: no cash report yet.</b> A cashier's day stays open, and their new sales go into it, until its report is saved.
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+            {openDays.map(d => (
+              <button key={`${d.cashier_id}-${d.date}`} type="button" className="btn btn-secondary" style={{ fontSize: 12.5, padding: '6px 10px' }}
+                onClick={() => { setDate(d.date); setSelectedCashier(String(d.cashier_id)); }}>
+                {d.cashier_name} · {formatDate(d.date)}{d.is_today ? ' (today)' : ''} · {d.sales} sale{d.sales === 1 ? '' : 's'} · K{Number(d.amount).toLocaleString('en-ZM', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {(elsewhere.pump > 0 || elsewhere.fuelTickets > 0) && (
         <div role="note" className="no-print" style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#ecfeff', border: '1px solid #a5f3fc', color: '#155e75', fontSize: 13 }}>
           <b>Counted in the Fuel Cash Report, not in this drawer:</b>{' '}
