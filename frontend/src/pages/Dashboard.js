@@ -97,15 +97,15 @@ const Dashboard = () => {
           {!(forecourt && data.station) && (
             <section className="k-cockpit-card" style={{ marginBottom: 14 }}>
               <header><h3>Takings this week</h3></header>
-              <TrendBars rows={data.salesTrend} today={today} />
+              <TrendBars rows={data.salesTrend} today={today} noFuel={!forecourt} otherLabel={forecourt ? 'Lubricants & other' : 'Shop'} />
             </section>
           )}
-          <h3 className="k-section-title">Shop &amp; stock</h3>
-          <ShopStock data={data} onNavigate={navigate} showWeekTotal={forecourt && data.station ? undefined : data.weeklyRevenue} />
+          <h3 className="k-section-title">{forecourt ? 'Lubricants, other items & stock' : 'Shop & stock'}</h3>
+          <ShopStock data={data} sideLabel={forecourt ? 'Lubricants & other' : 'Shop'} onNavigate={navigate} showWeekTotal={forecourt && data.station ? undefined : data.weeklyRevenue} />
         </>
       )}
       {!data.shop && (<>
-      {data.station && <h3 className="k-section-title">Shop &amp; stock</h3>}
+      {data.station && <h3 className="k-section-title">{forecourt ? 'Lubricants, other items & stock' : 'Shop & stock'}</h3>}
       {/* Summary Cards */}
       <div className="stat-cards">
         <div className="stat-card purple">
@@ -164,7 +164,7 @@ const Dashboard = () => {
         {/* Sales Trend Chart */}
         <div className="chart-card">
           <h3>{data.station ? 'Takings this week (fuel + shop)' : 'Sales Trend (This Week)'}</h3>
-          {data.station ? <TrendBars rows={data.salesTrend} today={today} height={240} /> : salesTrend.length === 0 ? (
+          {data.station ? <TrendBars rows={data.salesTrend} today={today} height={240} noFuel={!forecourt} otherLabel={forecourt ? 'Lubricants & other' : 'Shop'} /> : salesTrend.length === 0 ? (
             <div style={{ height: 280, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b', fontSize: 13 }}>No sales data yet</div>
           ) : (
             <ResponsiveContainer width="100%" height={280}>

@@ -17,7 +17,7 @@ const balanceSQL = (tenantId) => ({
     p.cost_price, p.selling_price, p.min_stock, p.status, p.image_url,
     p.product_type,
     p.ub_number_start, p.ub_number_length, p.ub_quantity_start, p.ub_quantity_length, p.ub_decimal_start,
-    c.id AS category_id, c.name AS category_name, c.color AS category_color,
+    c.id AS category_id, c.name AS category_name, c.color AS category_color, c.sold_at AS category_sold_at,
     COALESCE(store_agg.store_balance, 0) AS store_balance,
     COALESCE(sales_agg.sales_balance, 0) AS sales_balance,
     COALESCE(opening_agg.opening_balance, 0) AS opening_balance,
@@ -177,7 +177,7 @@ router.get('/store', auth, readOnlyGuard, (req, res) => {
       SELECT
         p.id, p.sync_id, p.code, p.name, p.unit, p.alt_unit, p.conversion_factor, p.alt_price, p.units_json, p.default_unit,
         p.cost_price, p.selling_price, p.min_stock, p.status, p.product_type,
-        c.id AS category_id, c.name AS category_name, c.color AS category_color, c.main_category_id,
+        c.id AS category_id, c.name AS category_name, c.color AS category_color, c.sold_at AS category_sold_at, c.main_category_id,
         COALESCE(store_agg.store_balance, 0) AS store_balance,
         COALESCE(opening_agg.opening_balance, 0) AS opening_balance,
         COALESCE(mvt_agg.total_in, 0) AS total_in,
@@ -289,7 +289,7 @@ router.get('/sales', auth, readOnlyGuard, (req, res) => {
       SELECT
         p.id, p.code, p.name, p.unit, p.alt_unit, p.conversion_factor, p.units_json, p.default_unit,
         p.cost_price, p.selling_price, p.min_stock, p.status,
-        c.id AS category_id, c.name AS category_name, c.color AS category_color, c.main_category_id,
+        c.id AS category_id, c.name AS category_name, c.color AS category_color, c.sold_at AS category_sold_at, c.main_category_id,
 
         COALESCE(prev_actual.actual_balance,
           COALESCE(opening_agg.opening_balance, 0)

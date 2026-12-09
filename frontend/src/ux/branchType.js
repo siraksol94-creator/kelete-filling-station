@@ -40,3 +40,8 @@ export function groupBranches(branches, name = (b) => b.name || b.slug || '') {
       return { ...g, branches: list, total: t('total'), fuel: t('fuel'), shop: t('shop') };
     });
 }
+
+// 2026-12-09 — what the non-fuel side is called. A fuel station sells fuel
+// and lubricants & other items (not "a shop"); a shop is a shop.
+export const SIDE_LABEL = { fuel: 'Lubricants & other', shop: 'Shop', hq: 'Shop' };
+export const sideLabel = (kind) => SIDE_LABEL[kind] || 'Shop';

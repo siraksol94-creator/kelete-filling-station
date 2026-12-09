@@ -74,3 +74,14 @@ export function soldAtBadge(p) {
   const s = soldAtOf(p.category_sold_at);
   return { label: s === 'both' ? 'Both' : s === 'fuel' ? 'Fuel stations' : 'Shops', className: `k-kind k-sold-${s}` };
 }
+
+// 2026-12-09 — what a branch's till and item list show. A shop doesn't see
+// items whose category is sold at fuel stations only (engine oil), and a fuel
+// station — fuel, lubricants & other — doesn't see shop-only items (bread).
+// Items sold at both, and items with no category yet, show everywhere; HQ
+// sees everything. Nothing is deleted: changing the type brings them back.
+export function sellsHere(item, kind) {
+  if (kind !== 'fuel' && kind !== 'shop') return true;
+  if (!item || !item.category_id) return true;
+  return soldAtFits(item.category_sold_at, kind);
+}

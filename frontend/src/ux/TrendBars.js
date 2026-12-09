@@ -24,7 +24,9 @@ function useNarrow() {
   return narrow;
 }
 
-export default function TrendBars({ rows, height = 190, today }) {
+// otherLabel: what the non-fuel part is called ('Lubricants & other' at a fuel station).
+// noFuel: a shop — one colour, no Fuel in the legend (2026-12-09).
+export default function TrendBars({ rows, height = 190, today, otherLabel = 'Shop', noFuel = false }) {
   const narrow = useNarrow();
   const bars = trendBars(rows);
   if (!bars.length) return <div className="k-muted" style={{ padding: 24, textAlign: 'center' }}>No sales this week yet.</div>;
@@ -47,7 +49,7 @@ export default function TrendBars({ rows, height = 190, today }) {
           const isToday = b.date === today;
           return (
             <g key={b.date}>
-              <title>{`${dayName(b.date)} ${b.date}: ${k(b.total)} — fuel ${k(b.fuel)}, shop ${k(b.shop)}`}</title>
+              <title>{noFuel ? `${dayName(b.date)} ${b.date}: ${k(b.total)}` : `${dayName(b.date)} ${b.date}: ${k(b.total)} — fuel ${k(b.fuel)}, ${otherLabel.toLowerCase()} ${k(b.shop)}`}</title>
               <rect x={x} y={y(b.total)} width={bw} height={Math.max(0, y(b.fuel) - y(b.total))} rx="3" fill="#6d28d9" />
               <rect x={x} y={y(b.fuel)} width={bw} height={Math.max(0, y(0) - y(b.fuel))} rx="3" fill="#0e7490" />
               <rect x={x + bw * 0.12} y={y(b.total)} width={bw * 0.18} height={Math.max(0, y(0) - y(b.total))} fill="#fff" opacity=".18" />
@@ -57,8 +59,8 @@ export default function TrendBars({ rows, height = 190, today }) {
         })}
       </svg>
       <figcaption className="k-trend-legend">
-        <span><i style={{ background: '#0e7490' }} aria-hidden="true" />Fuel</span>
-        <span><i style={{ background: '#6d28d9' }} aria-hidden="true" />Shop</span>
+        {!noFuel && <span><i style={{ background: '#0e7490' }} aria-hidden="true" />Fuel</span>}
+        <span><i style={{ background: '#6d28d9' }} aria-hidden="true" />{otherLabel}</span>
       </figcaption>
     </figure>
   );

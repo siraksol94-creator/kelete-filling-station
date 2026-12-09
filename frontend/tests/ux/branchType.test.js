@@ -38,3 +38,9 @@ test('HQ groups: fuel stations first, then shops, A to Z, totals in full', () =>
   assert.equal(kindOfBranch({}), 'fuel');
   assert.deepEqual(groupBranches([]), []);
 });
+
+test('the non-fuel side is "Lubricants & other" at a fuel station and "Shop" at a shop', async () => {
+  const { sideLabel } = await import('../../src/ux/branchType');
+  assert.equal(sideLabel('fuel'), 'Lubricants & other');
+  assert.equal(sideLabel('shop'), 'Shop');
+});

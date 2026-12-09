@@ -80,7 +80,7 @@ function Rank({ i }) {
   );
 }
 
-export default function ShopStock({ data, onNavigate = () => {}, showWeekTotal }) {
+export default function ShopStock({ data, onNavigate = () => {}, showWeekTotal, sideLabel = 'Shop' }) {
   const shop = data.shop;
   if (!shop) return null;
   const st = shop.stock;
@@ -89,14 +89,14 @@ export default function ShopStock({ data, onNavigate = () => {}, showWeekTotal }
   const weekShop = shop.week.reduce((a, d) => a + d.total, 0);
   return (
     <div className="k-cockpit-grid k-shopstock">
-      <Card icon={<FiShoppingBag />} title="Shop today" className="k-span-4">
+      <Card icon={<FiShoppingBag />} title={`${sideLabel} today`} className="k-span-4">
         <div className="k-big">{K(shop.today.sales)}</div>
         <div className="k-shop-facts">
           <div><strong>{shop.today.orders}</strong><span>sale{shop.today.orders === 1 ? '' : 's'}</span></div>
           <div><strong>{K(shop.today.basket)}</strong><span>average basket</span></div>
         </div>
         <Sparkline points={shop.week} />
-        <div className="k-muted">Shop this week {K0(showWeekTotal != null ? showWeekTotal : weekShop)}</div>
+        <div className="k-muted">{sideLabel} this week {K0(showWeekTotal != null ? showWeekTotal : weekShop)}</div>
       </Card>
 
       <Card icon={<FiPackage />} title="Stock health" action="Inventory" onAction={() => onNavigate('/stock/inventory')} className="k-span-4">

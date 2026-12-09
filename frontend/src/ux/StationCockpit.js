@@ -55,7 +55,7 @@ export default function StationCockpit({ data, today, onNavigate = () => {} }) {
           </div>
           <dl className="k-split-legend">
             <div><dt><i className="k-dot-fuel" aria-hidden="true" />Fuel</dt><dd>{K(split.fuel)}</dd></div>
-            <div><dt><i className="k-dot-shop" aria-hidden="true" />Shop</dt><dd>{K(split.shop)}</dd></div>
+            <div><dt><i className="k-dot-shop" aria-hidden="true" />Lubricants &amp; other</dt><dd>{K(split.shop)}</dd></div>
           </dl>
           <div className="k-muted" style={{ marginTop: 8 }}>This week {K(data.weeklyRevenue)} · fuel from closed shifts</div>
         </Card>
@@ -106,8 +106,8 @@ export default function StationCockpit({ data, today, onNavigate = () => {} }) {
           )}
         </Card>
 
-        <Card icon={<FiBarChart2 />} title="Takings this week · fuel and shop" className="k-span-7">
-          <TrendBars rows={data.salesTrend} today={today} />
+        <Card icon={<FiBarChart2 />} title="Takings this week · fuel, lubricants & other" className="k-span-7">
+          <TrendBars rows={data.salesTrend} today={today} otherLabel="Lubricants & other" />
         </Card>
       </div>
     </div>

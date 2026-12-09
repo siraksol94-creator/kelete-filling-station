@@ -64,3 +64,14 @@ test('picker badge says where an item is sold', () => {
   assert.equal(soldAtBadge({ category_id: 1 }).label, 'Both');
   assert.equal(soldAtBadge({}).label, 'No category');
 });
+
+test('sellsHere: a shop drops fuel-only items, a fuel station drops shop-only items, HQ sees all', async () => {
+  const { sellsHere } = await import('../../src/ux/itemRules');
+  const oil = { category_id: 1, category_sold_at: 'fuel' };
+  const bread = { category_id: 2, category_sold_at: 'shop' };
+  const coke = { category_id: 3, category_sold_at: null };
+  const loose = {};
+  assert.deepEqual([oil, bread, coke, loose].map((i) => sellsHere(i, 'shop')), [false, true, true, true]);
+  assert.deepEqual([oil, bread, coke, loose].map((i) => sellsHere(i, 'fuel')), [true, false, true, true]);
+  assert.deepEqual([oil, bread, coke, loose].map((i) => sellsHere(i, 'hq')), [true, true, true, true]);
+});

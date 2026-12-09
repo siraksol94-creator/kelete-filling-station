@@ -525,6 +525,13 @@
    "covers": "Account Payables",
    "what": "New routes/hqStationPayables.js (/api/hq/station-payables): reads every branch's supplier ledger (services/supplierLedger.js) so HQ sees what each station owes each supplier, with 1Card offsets; a station supplier's statement; POST .../pay records HQ's payment as an ap_payments row in the station's book (paid_from 'HQ': lowers the balance, locked at the station like a 1Card offset, left out of the station's Cash Book) and a payment voucher in HQ's book (HQ's Cash Book shows the money out). HQ Account Payables: 'Owed by stations' section with Statement and Pay (ux/StationPayables.js). Fuel stations: Suppliers back in the menu (deliveries and 1Card tickets need the station's supplier list). Test 38-hq-station-payables. No migration.",
    "migrations": []
+  },
+  {
+   "n": 71,
+   "subject": "A fuel station sells fuel and lubricants & other; a shop has no fuel anywhere: dashboard, Profit Report, till and item list follow the branch type (for review)",
+   "covers": "Branch types",
+   "what": "Fuel station wording: 'Lubricants & other' instead of 'Shop' on the Dashboard (takings split, weekly chart, section, card, POS shortcut) and the Profit Report columns. Shop: the weekly chart has no Fuel; the Profit Report has one 'Shop' column with no litres, fuel-by-grade, station wording or credit-ticket note (screen and print). POS and Item Details show only what the branch sells (ux/itemRules sellsHere: a shop drops fuel-only categories, a fuel station drops shop-only ones; both, uncategorised and HQ unchanged); /api/inventory sends category_sold_at. A /fuel/... link opened at a shop or HQ says there are no fuel screens there. No migration.",
+   "migrations": []
   }
  ],
  "migrations": [

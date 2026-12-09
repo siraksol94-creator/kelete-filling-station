@@ -284,6 +284,7 @@ automatically at start-up, once, each in its own transaction.
 | 68 | Suppliers | One list with filters; supplies, TPIN, bank, terms, active; statement; fuel-only pickers for 1Card and deliveries | 18 |
 | 69 | Cash Report | Cash counted once; shops sell without a pump shift | — |
 | 70 | Account Payables | HQ sees and pays what stations owe their suppliers; Suppliers back at fuel stations | — |
+| 71 | Branch types | Fuel station: 'Lubricants & other'; shop: no fuel in dashboard, Profit Report, till or items | — |
 
 Before tagging, on the test machine:
 

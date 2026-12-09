@@ -1515,7 +1515,19 @@ const Layout = () => {
         </div>
 
         {/* Page Content - rendered by child routes */}
-        <Outlet key={refreshKey} />
+        {/* 2026-12-09 — a saved link to a fuel screen, opened at a shop or at HQ,
+            says so instead of showing an empty forecourt. */}
+        {location.pathname.startsWith('/fuel/') && kind !== 'fuel' ? (
+          <div className="page-content" role="status">
+            <div className="k-sup-empty" style={{ textAlign: 'left', maxWidth: 560 }}>
+              <h2 style={{ margin: '0 0 6px' }}>No fuel screens here</h2>
+              <p style={{ margin: 0 }}>This is {kind === 'hq' ? 'head office' : 'a shop'}. Fuel screens open at a fuel station.</p>
+              <button type="button" className="btn btn-primary" style={{ marginTop: 12 }} onClick={() => navigate('/dashboard')}>Go to the Dashboard</button>
+            </div>
+          </div>
+        ) : (
+          <Outlet key={refreshKey} />
+        )}
       </div>
 
       {/* 2026-09-14 — new message pop-up (see the Messages notifications effect). */}

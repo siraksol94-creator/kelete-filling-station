@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getInventory, createOrder, getSettings, openCashDrawer, printReceipt, getQuickItems, addQuickItem, removeQuickItem, getCustomers, createCustomer, createDiscountRequest, getDiscountRequest, cancelDiscountRequest, getCurrentFxRate, triggerSyncNow, getEmptyVoucher, listEmptyVouchers, lookupZraCustomer } from '../services/api';
-import { isFuelSystemItem } from '../ux/itemRules';
+import { isHqHost, getInventory, createOrder, getSettings, openCashDrawer, printReceipt, getQuickItems, addQuickItem, removeQuickItem, getCustomers, createCustomer, createDiscountRequest, getDiscountRequest, cancelDiscountRequest, getCurrentFxRate, triggerSyncNow, getEmptyVoucher, listEmptyVouchers, lookupZraCustomer } from '../services/api';
+import { isFuelSystemItem, sellsHere } from '../ux/itemRules';
+import { branchKind } from '../ux/branchType';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { FiSearch, FiShoppingCart, FiX, FiDollarSign, FiUnlock, FiStar, FiFileText, FiTag } from 'react-icons/fi';
@@ -60,7 +61,8 @@ const isNonDefaultUnit = (it) =>
 
 const POS = () => {
   const { user } = useAuth();
-  const { symbol: curSym, money, isLiquorStyle, methodShown } = useCurrency();
+  const { symbol: curSym, money, isLiquorStyle, methodShown, businessType } = useCurrency();
+  const branchKindHere = branchKind({ hq: isHqHost(), businessType });
   const [dialog, ui] = useDialog();   // in-app boxes instead of browser pop-ups
   const isMobile = useIsMobile();
   // Whether the cart bottom-sheet is expanded on mobile. Desktop ignores this.
@@ -518,6 +520,7 @@ const POS = () => {
           const sellable = res.data.filter(p =>
             p.product_type !== 'raw_material' &&
             !isFuelSystemItem(p) &&   // FUEL-… credit-ticket products: sold on the forecourt, not here
+            sellsHere(p, branchKindHere) &&   // only what this kind of branch sells (2026-12-09)
             (p.status || 'Active') === 'Active' &&
             parseFloat(p.selling_price || 0) > 0
           );
@@ -566,7 +569,9 @@ const POS = () => {
       } catch (err) { /* keep fallback */ }
     };
     fetchData();
-  }, []);
+  // Re-run when the branch type arrives: the item filter depends on it.
+  // (Runs again when the branch type changes; fetchItems/fetchData are stable here.)
+  }, [branchKindHere]);
 
   const refreshCustomers = async () => {
     try { const res = await getCustomers(); setCustomers(res.data || []); } catch { /* ignore */ }
@@ -1534,6 +1539,7 @@ const POS = () => {
           const sellable = updated.data.filter(p =>
             p.product_type !== 'raw_material' &&
             !isFuelSystemItem(p) &&   // FUEL-… credit-ticket products: sold on the forecourt, not here
+            sellsHere(p, branchKindHere) &&   // only what this kind of branch sells (2026-12-09)
             (p.status || 'Active') === 'Active' &&
             parseFloat(p.selling_price || 0) > 0
           );

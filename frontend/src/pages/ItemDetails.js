@@ -1,7 +1,8 @@
 import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { getProducts, createProduct, updateProduct, updateProductBarcode, deleteProduct, uploadProductImage, deleteProductImage, getSettings, getCategories, getMainCategories, getUnits, deleteAllProducts, importProducts, isHqHost, getZraItemClasses, getZraCodes, bulkPushPrices, mirrorHqToAllBranches } from '../services/api';
-import { shopItems, uncategorised, SOLD_AT_LABEL, soldAtOf } from '../ux/itemRules';
+import { shopItems, uncategorised, SOLD_AT_LABEL, soldAtOf, sellsHere } from '../ux/itemRules';
+import { branchKind } from '../ux/branchType';
 import CategoryFilter from '../components/CategoryFilter';
 import CostPrices from './CostPrices';
 import MirrorResultModal from '../components/MirrorResultModal';
@@ -116,7 +117,8 @@ const ItemDetails = () => {
   const [tab, setTab] = useState('items');
   const { t } = useLanguage();
   const { hasPermission, user: authUser } = useAuth();
-  const { symbol: curSym } = useCurrency();
+  const { symbol: curSym, businessType } = useCurrency();
+  const branchKindHere = branchKind({ hq: isHqHost(), businessType });
   // v1.6.1: HQ uses the same Item Details page that branches use. HQ
   // sees the New/Import/Sample buttons; branches don't (only HQ creates).
   // Inside the modal the form is split into two tabs — Item Details
@@ -298,18 +300,21 @@ const ItemDetails = () => {
   }, [handleScannerKey]);
 
   useEffect(() => {
-    fetchItems();
     getSettings().then(r => setBusinessInfo(r.data?.business || {})).catch(() => {});
     getCategories().then(r => setDbCategories(r.data || [])).catch(() => {});
     getMainCategories().then(r => setDbMainCategories(r.data || [])).catch(() => {});
     getUnits().then(r => setDbUnits(r.data || [])).catch(() => {});
   }, []);
+  // The branch type can arrive after the first load; the list depends on it.
+  // (Runs again when the branch type changes; fetchItems/fetchData are stable here.)
+  useEffect(() => { fetchItems(); }, [branchKindHere]);
 
   const fetchItems = async () => {
     try {
       const res = await getProducts();
       // Fuel credit-ticket products (FUEL-…) belong to Fuel Grades, not the shop.
-      setItems(shopItems(res.data));
+      // 2026-12-09 — only what this kind of branch sells (HQ sees everything).
+      setItems(shopItems(res.data).filter(i => sellsHere(i, branchKindHere)));
     } catch (err) { setItems([]); }
   };
 
