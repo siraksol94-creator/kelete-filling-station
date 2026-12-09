@@ -161,12 +161,21 @@ router.get('/overview', hqAuth, requirePagePerm('HQOverview'), (req, res) => {
             FROM products
            WHERE deleted_at IS NULL
         `)?.v || 0;
+        // 2026-12-09 — low stock counts only what this branch sells: not fuel
+        // (stocked in the tanks), and not the other kind of branch's items
+        // that HQ's catalogue push also places here (a fuel station holds the
+        // shops' groceries at 0, never to be sold there).
+        const otherSide = (() => {
+          try { return String(db.prepare('SELECT business_type FROM business_settings ORDER BY id ASC LIMIT 1').get()?.business_type || '').toLowerCase() === 'grocery' ? 'fuel' : 'shop'; }
+          catch (_) { return 'shop'; }
+        })();
         const stockLowCount = tryGet(db, `
           SELECT COUNT(*) AS n
             FROM products
            WHERE deleted_at IS NULL AND current_stock <= min_stock
-             AND COALESCE(category_id, 0) NOT IN (SELECT id FROM categories WHERE LOWER(TRIM(name)) = 'fuel')
-        `)?.n || 0;  // 2026-12-09 — fuel is stocked in the tanks, not counted as a low shelf item
+             AND COALESCE(category_id, 0) NOT IN (SELECT id FROM categories WHERE LOWER(TRIM(name)) = 'fuel'
+                                                   OR LOWER(COALESCE(sold_at, '')) = ?)
+        `, [otherSide])?.n || 0;
 
         // Outstanding AR — credit sales that haven't been collected.
         const arOutstanding = tryGet(db, `

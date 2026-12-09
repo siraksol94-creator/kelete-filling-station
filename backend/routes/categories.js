@@ -48,7 +48,9 @@ router.post('/', auth, (req, res) => {
     const { name, color, main_category_id } = req.body;
     if (!String(name || '').trim()) return res.status(400).json({ error: 'Give the category a name.' });
     const soldAt = soldAtOf(req.body.sold_at);
-    if (soldAt === false) return res.status(400).json({ error: 'Sold at must be fuel stations, shops or both.' });
+    if (soldAt === false) return res.status(400).json({ error: 'Sold at must be fuel stations or shops.' });
+    // 2026-12-09 — a category is sold at fuel stations OR at shops; no new "both".
+    if (soldAt === 'both') return res.status(400).json({ error: 'Pick fuel stations or shops.', code: 'SOLD_AT_BOTH' });
     const tenantId = syncConfig.getTenantId(req);
     const { branchId, deviceId } = syncConfig.getConfig();
     const mainCat = main_category_id ? db.prepare('SELECT sync_id FROM main_categories WHERE id = ?').get(main_category_id) : null;
@@ -72,9 +74,14 @@ router.put('/:id', auth, (req, res) => {
     const { name, color, main_category_id } = req.body;
     if (!String(name || '').trim()) return res.status(400).json({ error: 'Give the category a name.' });
     const soldAt = soldAtOf(req.body.sold_at);
-    if (soldAt === false) return res.status(400).json({ error: 'Sold at must be fuel stations, shops or both.' });
+    if (soldAt === false) return res.status(400).json({ error: 'Sold at must be fuel stations or shops.' });
     const existing = db.prepare('SELECT id, is_hq_owned, sync_id, sold_at FROM categories WHERE id = ?').get(req.params.id);
     if (!existing) return res.status(404).json({ error: 'Category not found' });
+    // 2026-12-09 — "both" is no longer chosen; a category that already has it
+    // (or none) keeps it until someone picks fuel stations or shops.
+    if (soldAt === 'both' && !['both', '', null, undefined].includes(existing.sold_at)) {
+      return res.status(400).json({ error: 'Pick fuel stations or shops.', code: 'SOLD_AT_BOTH' });
+    }
     const fromHq = isHqRequest(req);
     if (existing.is_hq_owned && !fromHq) {
       return res.status(403).json({ error: 'This category is managed by HQ and cannot be edited at the branch.' });

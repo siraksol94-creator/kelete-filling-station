@@ -117,3 +117,12 @@ test('fuel items are not low stock on the dashboard', async () => {
   assert.equal(low.find((p) => p.name === 'Diesel 95'), undefined);
   app.db.prepare('DELETE FROM products WHERE id = ?').run(n.lastInsertRowid);
 });
+
+test('a fuel station does not count the shops\' items (placed there by HQ at 0) as low stock', async () => {
+  app.db.prepare("UPDATE business_settings SET business_type = 'fuel'").run();
+  const c = app.db.prepare("INSERT INTO categories (name, sold_at, sync_id, tenant_id) VALUES ('Groceries', 'shop', lower(hex(randomblob(16))), (SELECT tenant_id FROM products LIMIT 1))").run().lastInsertRowid;
+  const p = app.db.prepare("INSERT INTO products (code, name, unit, current_stock, min_stock, category_id, sync_id, tenant_id) VALUES ('ST9','Mealie Meal 25kg','pcs',0,5,?,lower(hex(randomblob(16))),(SELECT tenant_id FROM products LIMIT 1))").run(c).lastInsertRowid;
+  const d = ok(await app.request('GET', '/api/dashboard', { token: T() }), 'stats');
+  assert.equal((d.lowStock || d.low_stock || []).find((x) => x.name === 'Mealie Meal 25kg'), undefined);
+  app.db.prepare('DELETE FROM products WHERE id = ?').run(p);
+});

@@ -24,7 +24,7 @@ const daily = async () => ok(await app.request('GET', `/api/cash-reports/daily?d
 before(async () => {
   app = await startApp(); staff = await seedStaff(app); fuel = await seedFuel(app, T());
   if (!app.db.prepare('SELECT id FROM business_settings LIMIT 1').get()) app.db.prepare("INSERT INTO business_settings (business_name) VALUES ('Test')").run();
-  const cat = ok(await app.request('POST', '/api/categories', { token: T(), body: { name: 'Drinks', color: '#000', sold_at: 'both' } }), 'cat');
+  const cat = ok(await app.request('POST', '/api/categories', { token: T(), body: { name: 'Drinks', color: '#000', sold_at: 'fuel' } }), 'cat');
   product = ok(await app.request('POST', '/api/products', { token: T(), body: { code: 'DR1', name: 'Water', unit: 'pcs', cost_price: 5, selling_price: 10, category_id: cat.id } }), 'product');
   product = product.product || product;
   app.db.prepare('UPDATE products SET current_stock = 100 WHERE id = ?').run(product.id);

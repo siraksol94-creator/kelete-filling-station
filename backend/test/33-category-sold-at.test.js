@@ -59,3 +59,14 @@ test('an item needs a category to be created or saved again', async () => {
   const fixed = await put(`/api/products/${info.lastInsertRowid}`, { code: 'AIR1', name: 'Airtime', unit: 'pcs', cost_price: 4, selling_price: 5, current_stock: 0, min_stock: 0, status: 'Active', category_id: bread.body.id });
   assert.equal(fixed.status, 200, 'fix ' + fixed.text);
 });
+
+test('2026-12-09 — no new "both": a category is sold at fuel stations or shops; an old "both" one can still be edited', async () => {
+  const t = tok;
+  const both = await app.request('POST', '/api/categories', { token: t, body: { name: 'Both Ways', color: '#000', sold_at: 'both' } });
+  assert.equal(both.status, 400);
+  assert.equal(both.body.code, 'SOLD_AT_BOTH');
+  const id = app.db.prepare("INSERT INTO categories (name, color, sold_at, sync_id, tenant_id) VALUES ('Old Both', '#000', 'both', lower(hex(randomblob(16))), (SELECT tenant_id FROM users LIMIT 1))").run().lastInsertRowid;
+  assert.equal((await app.request('PUT', `/api/categories/${id}`, { token: t, body: { name: 'Old Both 2', color: '#111', sold_at: 'both' } })).status, 200, 'unchanged old "both" still saves');
+  assert.equal((await app.request('PUT', `/api/categories/${id}`, { token: t, body: { name: 'Old Both 2', color: '#111', sold_at: 'shop' } })).status, 200);
+  assert.equal((await app.request('PUT', `/api/categories/${id}`, { token: t, body: { name: 'Old Both 2', color: '#111', sold_at: 'both' } })).status, 400, 'once shop, not back to both');
+});

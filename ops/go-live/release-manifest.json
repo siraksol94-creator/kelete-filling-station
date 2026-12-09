@@ -664,6 +664,13 @@
    "covers": "Customers at HQ",
    "what": "routes/hqCustomers.js (GET /api/hq/customers, mounted in both servers): every active branch's customers with credit limit, what each owes (opening + sales - cash at till - payments, as the branch screen), oldest unpaid, overdue, over limit, and totals. ux/HqCustomers.js: the list at Head Office (search, branch, Owing / Overdue / Over limit, Open = view that branch). pages/Customers.js: HQ without a branch shows that list; otherwise the branch screen. Layout: Customers in Suppliers & Customers at HQ too (was branch-only since the first version). Test 48-hq-customers.",
    "migrations": []
+  },
+  {
+   "n": 90,
+   "subject": "HQ Overview speaks each branch's language: fuel stations show Fuel and Lubricants & other, shops show Shop only; categories are sold at fuel stations or shops (no Both); low stock counts only what a branch sells (for review)",
+   "covers": "HQ Overview labels; no Both on categories",
+   "what": "ux/HqGroup.js, ux/hqMetrics.js, pages/HqOverview.js: a fuel station's tile shows Fuel and Lubricants & other (bar, legend, stock), a shop's tile shows Shop only (no fuel bar); the group figures say Lubricants & shops. Categories: Sold at offers Fuel stations or Shops; the server refuses a new 'both' (SOLD_AT_BOTH); an old 'both' category keeps it until edited. routes/hq.js and dashboard.js: low stock leaves out the other kind of branch's items (HQ's push holds them at 0). Tests 33, 37, 42.",
+   "migrations": []
   }
  ],
  "migrations": [

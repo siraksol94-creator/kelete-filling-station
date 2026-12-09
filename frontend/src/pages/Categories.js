@@ -206,7 +206,9 @@ const Categories = () => {
       name: cat.name || '',
       color: cat.color || '#64748b',
       main_category_id: cat.main_category_id ? String(cat.main_category_id) : '',
-      sold_at: soldAtOf(cat.sold_at),
+      // 2026-12-09 — "Both" is no longer a choice: a category that had it (or
+      // none) asks for fuel stations or shops when it is next saved.
+      sold_at: soldAtOf(cat.sold_at) === 'both' ? '' : soldAtOf(cat.sold_at),
     });
     setError('');
     setShowForm(true);
@@ -215,7 +217,7 @@ const Categories = () => {
   const handleSave = async () => {
     setError('');
     if (!form.name.trim()) return setError('Category name is required.');
-    if (!form.sold_at) return setError('Pick where this category is sold: fuel stations, shops or both.');
+    if (!form.sold_at) return setError('Pick where this category is sold: fuel stations or shops.');
     if (editingId) {
       if (!window.confirm('Are you sure you want to update this record?')) return;
     }
@@ -820,12 +822,12 @@ const Categories = () => {
                   Sold at <span aria-hidden="true" style={{ color: '#b91c1c' }}>*</span>
                 </legend>
                 <div role="radiogroup" aria-required="true" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {SOLD_AT.map(v => (
+                  {SOLD_AT.filter(v => v !== 'both').map(v => (
                     <label key={v} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', whiteSpace: 'nowrap', fontWeight: 600, color: '#334155', borderRadius: 8, cursor: 'pointer', fontSize: 13,
                       border: `1px solid ${form.sold_at === v ? '#13306b' : '#cbd5e1'}`, background: form.sold_at === v ? '#e8edf7' : '#fff' }}>
                       <input type="radio" name="cat-sold-at" value={v} checked={form.sold_at === v}
                         onChange={() => setForm(p => ({ ...p, sold_at: v }))} style={{ width: 'auto', margin: 0 }} />
-                      {v === 'both' ? 'Both' : SOLD_AT_LABEL[v]}
+                      {SOLD_AT_LABEL[v]}
                     </label>
                   ))}
                 </div>
