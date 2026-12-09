@@ -581,6 +581,13 @@
    "covers": "Deep-test fixes",
    "what": "services/shiftPos.js: till (POS) sales made on a pump shift are counted the same way by shift close, cash entry (finalize), the shift report, the Attendant Shifts list (gross_total) and the day's fuel receipt in the Cash Book (till mobile money / card). Fuel credit tickets: On Hold and credit limit as on the till. Fuel deliveries bigger than the whole tank are refused. Orders list / By Item by trading day (day_from/day_to). Fuel items left out of the Stock Card and low-stock counts. Shift open/close times shown on the station clock (were UTC). Test 42-deep-test-fixes. No migration.",
    "migrations": []
+  },
+  {
+   "n": 79,
+   "subject": "Demo data: two weeks of trading for a filling station and a shop, made through the app's own API, to try every screen on a PC (for review)",
+   "covers": "Demo data",
+   "what": "ops/demo-data/make-demo-data.js makes demo-data/fuel.db and demo-data/shop.db (new files only; refuses an existing one unless --replace, which renames it): staff, items, suppliers, customers, grades, tanks, pumps, 14 days of shifts, deliveries, goods received, sales, credit and 1Card tickets, expenses, payments, cash reports, day approvals. Only this PC (network guard). RUN-DEMO.bat fuel|shop starts the app on one. demo-data/ is git-ignored. No migration.",
+   "migrations": []
   }
  ],
  "migrations": [

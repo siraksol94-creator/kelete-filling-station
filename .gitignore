@@ -45,3 +45,6 @@ frontend/build.next/
 frontend/build.prev/
 frontend/build.failed/
 frontend/build.rolledback/
+
+# Demo data made by ops/demo-data/make-demo-data.js (never commit)
+/demo-data/
