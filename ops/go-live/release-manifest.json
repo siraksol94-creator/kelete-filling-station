@@ -588,6 +588,13 @@
    "covers": "Demo data",
    "what": "ops/demo-data/make-demo-data.js makes demo-data/fuel.db and demo-data/shop.db (new files only; refuses an existing one unless --replace, which renames it): staff, items, suppliers, customers, grades, tanks, pumps, 14 days of shifts, deliveries, goods received, sales, credit and 1Card tickets, expenses, payments, cash reports, day approvals. Only this PC (network guard). RUN-DEMO.bat fuel|shop starts the app on one. demo-data/ is git-ignored. No migration.",
    "migrations": []
+  },
+  {
+   "n": 80,
+   "subject": "Kelete's own logo replaces Red Sea Distribution's everywhere: app, tills, phone app, favicon, splash, customer display, licence admin (for review)",
+   "covers": "Kelete logo",
+   "what": "New Kelete mark (fuel drop with a white K and a green road, navy badge; source frontend/src/assets/kelete-mark.svg) in every image the app ships: src/assets/kelete-logo.png, public icon/favicon, electron icon.png/icon.ico, capacitor assets icon/splash, mobile-shell logo, root logo.png and logoPicture1.png (wordmark). The wine-glass emoji from Red Sea replaced on Customer Display, Register and backend/public/admin.html. Images and markup only. No migration.",
+   "migrations": []
   }
  ],
  "migrations": [

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import keleteLogo from '../assets/kelete-logo.png';
 
 const CustomerDisplay = () => {
   const [cart, setCart] = useState(null); // null = idle
@@ -25,12 +26,10 @@ const CustomerDisplay = () => {
 
   const total = cart ? cart.reduce((sum, i) => sum + parseFloat(i.total_price || 0), 0) : 0;
 
-  // Blue gradient logo to match the Login page wine-glass emblem.
+  // 2026-12-09 — the Kelete mark (was a wine-glass emoji from Red Sea).
   const logoStyle = {
-    background: 'linear-gradient(135deg, #1e40af 0%, #172554 100%)',
-    borderRadius: 18,
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    boxShadow: '0 10px 24px rgba(30,64,175,0.55), inset 0 0 0 1px rgba(255,255,255,0.2)',
+    borderRadius: '50%', display: 'block',
+    boxShadow: '0 10px 24px rgba(10,34,64,0.55)',
   };
 
   return (
@@ -43,7 +42,7 @@ const CustomerDisplay = () => {
       {/* Header bar */}
       <div style={{ background: 'rgba(59,130,246,0.15)', borderBottom: '1px solid rgba(59,130,246,0.3)', padding: '16px 40px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <div style={{ ...logoStyle, width: 40, height: 40, fontSize: 22 }}>🍷</div>
+          <img src={keleteLogo} alt="" style={{ ...logoStyle, width: 40, height: 40 }} />
           <div>
             <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: 1 }}>{businessName}</div>
             <div style={{ fontSize: 12, color: '#93c5fd', letterSpacing: 2, textTransform: 'uppercase' }}>Point of Sale</div>
@@ -79,7 +78,7 @@ const CustomerDisplay = () => {
         {/* Idle screen */}
         {screen === 'idle' && (
           <div style={{ textAlign: 'center' }}>
-            <div style={{ ...logoStyle, width: 120, height: 120, fontSize: 64, margin: '0 auto 24px', transform: 'rotate(-4deg)' }}>🍷</div>
+            <img src={keleteLogo} alt="Kelete" style={{ ...logoStyle, width: 120, height: 120, margin: '0 auto 24px' }} />
             <h1 style={{ fontSize: 64, fontWeight: 800, margin: '0 0 16px', color: '#fff', letterSpacing: 1 }}>
               {businessName ? `Welcome to ${businessName}!` : 'Welcome!'}
             </h1>

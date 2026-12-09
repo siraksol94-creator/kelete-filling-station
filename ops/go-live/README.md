@@ -293,6 +293,7 @@ automatically at start-up, once, each in its own transaction.
 | 77 | Settings and small fixes | Admin-set settings passcode; Messages hidden on tills without chat; Inventory keys | — |
 | 78 | Deep-test fixes | Shift cash with till sales, credit limit on tickets, tank size, trading day, station clock | — |
 | 79 | Demo data | Demo data for trying the app | — |
+| 80 | Kelete logo | Kelete logo instead of Red Sea's | — |
 
 Before tagging, on the test machine:
 
