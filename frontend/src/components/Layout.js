@@ -6,7 +6,7 @@ import { SHOW_ZRA } from '../ux/zraSwitch';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useCurrency } from '../context/CurrencyContext';
-import { isHqHost, getHqBranch, getNotificationBadges, getIncomingNotice, getChatUnread, getExpenseRequests, cancelExpenseRequest, getHqExpensePendingCount, searchNotes } from '../services/api';
+import { isHqHost, getHqBranch, setHqBranch, getHqBranches, getNotificationBadges, getIncomingNotice, getChatUnread, getExpenseRequests, cancelExpenseRequest, getHqExpensePendingCount, searchNotes } from '../services/api';
 import SyncStatus from './SyncStatus';
 import { getDiscountRequestsPendingCount } from '../services/api';
 import { matchTokens } from '../utils/tokenSearch';
@@ -81,6 +81,22 @@ const Layout = () => {
   // the badge poller below still respects it. To operate against a
   // different branch, visit its subdomain directly.
   const currentHqBranch = getHqBranch();
+  // 2026-12-09 — "View a branch": HQ picks a branch and every screen shows
+  // that branch's books (services/api.js sends X-Branch); a coloured bar says
+  // so, with Back to HQ. The list comes from /api/hq/branches.
+  const [hqBranchList, setHqBranchList] = useState([]);
+  useEffect(() => {
+    if (!hq) return undefined;
+    let live = true;
+    getHqBranches().then(r => { if (live) setHqBranchList(Array.isArray(r.data) ? r.data : (r.data?.branches || [])); }).catch(() => {});
+    return () => { live = false; };
+  }, [hq]);
+  const viewedBranch = hq && currentHqBranch ? (hqBranchList.find(b => b.slug === currentHqBranch) || { slug: currentHqBranch, name: currentHqBranch }) : null;
+  const viewBranch = (slug) => {
+    setHqBranch(slug || '');
+    // A full reload so every screen, menu and figure is fetched for the new books.
+    window.location.assign(slug ? '/dashboard' : '/hq/overview');
+  };
   // Sidebar badge counts for the current branch (Cashier / Dispatch
   // pending + Incoming Stock from HQ + Incoming Inter-Branch Transfers).
   // Derives slug the same way StockTransfers / IncomingStock do: HQ
@@ -1408,6 +1424,17 @@ const Layout = () => {
               {mobileOpen ? <FiX /> : <FiMenu />}
             </button>
             <h2>{pageTitle()}</h2>
+            {hq && hqBranchList.length > 0 && (
+              <label className="k-viewbranch">
+                <span>View</span>
+                <select value={currentHqBranch || ''} onChange={e => viewBranch(e.target.value)} aria-label="View a branch's books">
+                  <option value="">Head office</option>
+                  {hqBranchList.map(b => (
+                    <option key={b.slug} value={b.slug}>{b.name || b.slug}{b.business_type ? ` · ${String(b.business_type).toLowerCase() === 'grocery' ? 'shop' : 'fuel station'}` : ''}</option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
           <div className="top-header-right">
             <div ref={searchRef} style={{ position: 'relative' }}>
@@ -1516,6 +1543,12 @@ const Layout = () => {
         </div>
 
         {/* Page Content - rendered by child routes */}
+        {viewedBranch && (
+          <div className={`k-viewing is-${kind}`} role="status">
+            <span><b>Viewing {viewedBranch.name || viewedBranch.slug}</b> ({kind === 'shop' ? 'shop' : 'fuel station'}) · every screen shows this branch's books</span>
+            <button type="button" onClick={() => viewBranch('')}>Back to HQ</button>
+          </div>
+        )}
         {/* 2026-12-09 — a saved link to a fuel screen, opened at a shop or at HQ,
             says so instead of showing an empty forecourt. */}
         {location.pathname.startsWith('/fuel/') && kind !== 'fuel' ? (

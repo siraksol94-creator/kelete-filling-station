@@ -58,7 +58,7 @@ function branchName(t, bdb) {
   } catch (_) { return t.name || t.slug; }
 }
 function openBranch(slug) {
-  const t = listTenants().find((x) => x.slug === slug && x.status !== 'Inactive');
+  const t = listTenants().find((x) => x.slug === slug && Number(x.is_active ?? 1) !== 0);
   if (!t) return null;
   const bdb = getTenantDb(slug);
   return { t, bdb, tenantId: bookTenant(bdb, t.tenant_id) };
@@ -69,7 +69,7 @@ router.get('/', hqAuth, (req, res) => {
     const stations = [];
     const bySupplier = new Map();
     for (const t of listTenants()) {
-      if (t.status === 'Inactive') continue;
+      if (Number(t.is_active ?? 1) === 0) continue;   // switched-off branches, as /api/hq/branches
       let bdb;
       try { bdb = getTenantDb(t.slug); } catch (_) { continue; }
       const tenantId = bookTenant(bdb, t.tenant_id);

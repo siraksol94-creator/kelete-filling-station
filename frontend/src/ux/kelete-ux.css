@@ -1690,3 +1690,13 @@
 .k-buyfor small { font-size: 12px; color: #475569; }
 .k-buyfor.is-fuel.on { border-color: var(--k-fuel); background: var(--k-fuel-bg); }
 .k-buyfor.is-shop.on { border-color: var(--k-shop); background: var(--k-shop-bg); }
+
+/* ─── 2026-12-09 · HQ "View a branch" (components/Layout.js) ──────────── */
+.k-viewbranch { display: inline-flex; align-items: center; gap: 6px; margin-left: 14px; font-size: 12.5px; font-weight: 700; color: #475569; }
+.k-viewbranch select { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; font-weight: 600; color: #0f172a; background: #fff; max-width: 260px; }
+.k-viewing { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 12px; padding: 10px 16px; border-radius: 10px; color: #fff; font-size: 13.5px; }
+.k-viewing.is-fuel { background: var(--k-fuel); }
+.k-viewing.is-shop { background: var(--k-shop); }
+.k-viewing.is-hq { background: #334155; }
+.k-viewing button { background: #fff; color: #0f172a; border: none; border-radius: 8px; padding: 6px 12px; font-weight: 700; font-size: 13px; cursor: pointer; }
+@media (max-width: 640px) { .k-viewbranch { margin-left: 0; } .k-viewbranch span { display: none; } }

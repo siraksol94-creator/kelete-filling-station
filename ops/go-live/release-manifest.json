@@ -560,6 +560,13 @@
    "covers": "ZRA",
    "what": "frontend/src/ux/zraSwitch.js SHOW_ZRA = false. Hidden: ZRA Smart Invoice (Settings) and the HQ ZRA purchase and import queues in the menu (and so in the screen finder); the 'awaiting ZRA' line and ZRA receipt numbers (InvoiceNo); ZRA lines on POS receipts, printed and on screen; the POS buyer TPIN / LPO blocks and the pay terminal's Buyer / LPO button; Retry ZRA and the ZRA credit-note reference in the Sales Report; the ZRA section of the item form; Verify-with-ZRA on Customers; ZRA wording on the VAT reports and HQ Suppliers. Nothing deleted: screens, routes and server code are unchanged and turning the switch on brings it all back. No migration.",
    "migrations": []
+  },
+  {
+   "n": 76,
+   "subject": "HQ can open a branch's books again: a View picker in HQ's top bar and a coloured Viewing ... Back to HQ bar; screens take the branch's type while it is open (for review)",
+   "covers": "HQ",
+   "what": "components/Layout.js: at HQ a 'View' picker in the top bar lists every branch (from /api/hq/branches, with its type); picking one sets the HQ branch (services/api.js sends X-Branch) and reloads on its Dashboard; a coloured bar (teal fuel station, violet shop) says 'Viewing <branch> ... every screen shows this branch's books' with Back to HQ. ux/branchType branchKind: while HQ views a branch it takes that branch's business type, so menus, dashboards, the till and the Profit Report behave as that branch. HQ station payables use the same is_active filter as the branch list. No migration.",
+   "migrations": []
   }
  ],
  "migrations": [

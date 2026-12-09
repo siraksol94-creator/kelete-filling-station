@@ -289,6 +289,7 @@ automatically at start-up, once, each in its own transaction.
 | 73 | Fuel grades | Item in category Fuel = fuel grade; grade gets its item; fuel off the till | — |
 | 74 | HQ Purchase | Buying for (fuel stations / shops) first; only that type's items and branches | — |
 | 75 | ZRA | ZRA & Smart Invoicing hidden (one switch) | — |
+| 76 | HQ | View a branch from HQ, with a clear Viewing / Back to HQ bar | — |
 
 Before tagging, on the test machine:
 
