@@ -244,8 +244,8 @@ const Inventory = ({ viewLocation = 'store' }) => {
 
       {subtotalsByMain.length > 1 && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-          {subtotalsByMain.map(s => (
-            <div key={s.name} style={{
+          {subtotalsByMain.map((s, i) => (
+            <div key={`${s.name}-${i}`} style={{
               padding: '6px 12px', borderRadius: 8,
               background: (s.color || '#64748b') + '15',
               border: `1px solid ${(s.color || '#64748b')}40`,
@@ -277,7 +277,7 @@ const Inventory = ({ viewLocation = 'store' }) => {
           <tbody>
             {filtered.length === 0 ? (
               <tr><td colSpan={isSalesView ? 11 : 10} style={{ textAlign: 'center', padding: 40, color: '#64748b' }}>{t('noData')}</td></tr>
-            ) : filtered.map(item => {
+            ) : filtered.map((item, row) => {
               const storeBalance = parseFloat(item.store_balance);
               const openingBalance = parseFloat(item.opening_balance || 0);
               const totalIn = parseFloat(item.total_in || 0);
@@ -292,7 +292,7 @@ const Inventory = ({ viewLocation = 'store' }) => {
               const transitDisp = displayInDefaultUnit(transitQty, item);
               const minDisp = displayInDefaultUnit(parseFloat(item.min_stock || 0), item);
               return (
-                <tr key={item.id}>
+                <tr key={`${item.id}-${item.sync_id || row}`}>
                   <td style={{ fontWeight: 500 }}>{item.code}</td>
                   <td style={{ fontWeight: 500 }}>{item.name}</td>
                   <td><span className={`badge ${getCategoryClass(item.category_name)}`}>{item.category_name}</span></td>

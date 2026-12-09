@@ -567,6 +567,13 @@
    "covers": "HQ",
    "what": "components/Layout.js: at HQ a 'View' picker in the top bar lists every branch (from /api/hq/branches, with its type); picking one sets the HQ branch (services/api.js sends X-Branch) and reloads on its Dashboard; a coloured bar (teal fuel station, violet shop) says 'Viewing <branch> ... every screen shows this branch's books' with Back to HQ. ux/branchType branchKind: while HQ views a branch it takes that branch's business type, so menus, dashboards, the till and the Profit Report behave as that branch. HQ station payables use the same is_active filter as the branch list. No migration.",
    "migrations": []
+  },
+  {
+   "n": 77,
+   "subject": "Small fixes: the System Settings passcode is set by an Administrator (108120 is gone), Messages hides on a till with no chat, and the Inventory list keys are unique (for review)",
+   "covers": "Settings and small fixes",
+   "what": "services/settingsPasscode.js + /api/settings/settings-passcode (GET is set, POST verify, PUT set or clear, Administrators only): the passcode in front of System Settings and Cloud Sync is stored as a salted scrypt hash in this book's sync_config; with none set the screens open without asking. System Settings: 'Settings passcode' section. Layout: the fixed 108120 is removed; the gate asks the server. Messages: hidden, and the 12-second check stopped, when the till's server has no chat (404). Inventory: unique row keys. Test 41-settings-passcode. No migration.",
+   "migrations": []
   }
  ],
  "migrations": [

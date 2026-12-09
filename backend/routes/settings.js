@@ -280,6 +280,30 @@ router.put('/app-passcode', auth, (req, res) => {
   }
 });
 
+// 2026-12-09 — System Settings / Cloud Sync passcode (services/settingsPasscode.js).
+// Anyone signed in may ask whether one is set and check a code; only an
+// Administrator may set or clear it.
+const settingsPasscode = require('../services/settingsPasscode');
+router.get('/settings-passcode', auth, (req, res) => {
+  try { res.json({ isSet: settingsPasscode.isSet(db) }); }
+  catch (error) { res.status(500).json({ error: error.message }); }
+});
+router.post('/settings-passcode/verify', auth, (req, res) => {
+  try {
+    const r = settingsPasscode.verify(db, req.body?.code);
+    if (!r.ok) return res.status(403).json({ ok: false, error: 'Incorrect passcode.' });
+    res.json({ ok: true, notSet: !!r.notSet });
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
+router.put('/settings-passcode', auth, (req, res) => {
+  try {
+    if (req.user?.role !== 'Administrator') return res.status(403).json({ error: 'Administrators only.' });
+    const code = String(req.body?.code ?? '').trim();
+    if (code && code.length < 4) return res.status(400).json({ error: 'The passcode must be at least 4 characters.' });
+    res.json({ isSet: settingsPasscode.setCode(db, code) });
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
+
 // GET /api/settings/drawer-port — get configured cash drawer port
 //
 // 2026-08-30 — also returns `printer`, the RECEIPT printer name, because

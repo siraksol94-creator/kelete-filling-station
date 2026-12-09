@@ -38,7 +38,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 454,
+ "endpoint_count": 457,
  "endpoints": [
   {
    "method": "GET",
@@ -2538,6 +2538,8 @@
    "path": "/hq/branches",
    "any": true,
    "screens": [
+    "(menu bar / layout)",
+    "/",
     "hq/grn-archive",
     "hq/inventory-report",
     "hq/purchases",
@@ -5055,6 +5057,33 @@
    "allAccess": true,
    "screens": [
     "settings/profile"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/settings/settings-passcode/verify",
+   "any": true,
+   "screens": [
+    "(menu bar / layout)",
+    "/"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/settings/settings-passcode",
+   "any": true,
+   "screens": [
+    "(menu bar / layout)",
+    "/",
+    "settings/system"
+   ]
+  },
+  {
+   "method": "PUT",
+   "path": "/settings/settings-passcode",
+   "allAccess": true,
+   "screens": [
+    "settings/system"
    ]
   },
   {

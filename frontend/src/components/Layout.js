@@ -6,7 +6,7 @@ import { SHOW_ZRA } from '../ux/zraSwitch';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useCurrency } from '../context/CurrencyContext';
-import { isHqHost, getHqBranch, setHqBranch, getHqBranches, getNotificationBadges, getIncomingNotice, getChatUnread, getExpenseRequests, cancelExpenseRequest, getHqExpensePendingCount, searchNotes } from '../services/api';
+import { isHqHost, getHqBranch, setHqBranch, getHqBranches, getSettingsPasscode, verifySettingsPasscode, getNotificationBadges, getIncomingNotice, getChatUnread, getExpenseRequests, cancelExpenseRequest, getHqExpensePendingCount, searchNotes } from '../services/api';
 import SyncStatus from './SyncStatus';
 import { getDiscountRequestsPendingCount } from '../services/api';
 import { matchTokens } from '../utils/tokenSearch';
@@ -310,6 +310,7 @@ const Layout = () => {
   // computer notification if the user allowed them. Refreshes at once when the
   // Messages page marks a conversation read.
   const [chatUnread, setChatUnread] = useState(0);
+  const [chatAvailable, setChatAvailable] = useState(true);
   const [chatToast, setChatToast] = useState(null);
   const chatSeenRef = useRef(null); // newest message already announced; null until the first check
   useEffect(() => {
@@ -345,7 +346,11 @@ const Layout = () => {
             n.onclick = () => { window.focus(); openConversation(latest.conversation_id); n.close(); };
           } catch (_) { /* notifications unavailable here */ }
         }
-      } catch (_) { /* keep the last count */ }
+      } catch (e) {
+        // 2026-12-09 — a till running on its own has no chat on its server: hide
+        // Messages and stop asking every 12 seconds.
+        if (e?.response?.status === 404 && !cancelled) { setChatAvailable(false); cancelled = true; clearInterval(id); }
+      }
     };
     tick();
     const id = setInterval(tick, 12_000);
@@ -382,12 +387,22 @@ const Layout = () => {
   // shown, click did nothing). State carries the navigation target +
   // entered value + last error.
   const [passcodeGate, setPasscodeGate] = useState(null); // { path, label, value, error }
-  const PASSCODE = '108120';
-  const openPasscodeGate = (path, label) => setPasscodeGate({ path, label, value: '', error: '' });
-  const submitPasscode = () => {
+  // 2026-12-09 — the passcode is set by an Administrator in System Settings
+  // and checked by the server (services/settingsPasscode.js); the fixed
+  // 108120 is gone. With none set, the screen opens straight away.
+  const openPasscodeGate = async (path, label) => {
+    try {
+      const r = await getSettingsPasscode();
+      if (!r.data?.isSet) { navigate(path); return; }
+    } catch (_) { /* ask anyway */ }
+    setPasscodeGate({ path, label, value: '', error: '' });
+  };
+  const submitPasscode = async () => {
     if (!passcodeGate) return;
-    if (passcodeGate.value !== PASSCODE) {
-      setPasscodeGate(prev => ({ ...prev, error: 'Incorrect passcode.', value: '' }));
+    try {
+      await verifySettingsPasscode(passcodeGate.value);
+    } catch (e) {
+      setPasscodeGate(prev => ({ ...prev, error: e.response?.data?.error || 'Could not check the passcode.', value: '' }));
       return;
     }
     const path = passcodeGate.path;
@@ -780,11 +795,13 @@ const Layout = () => {
           )}
 
           {/* 2026-09-14 — Messages: in-app chat for every signed-in user. */}
+          {chatAvailable && (
           <div className={`nav-item ${isActive('/messages') ? 'active' : ''}`} onClick={() => navigate('/messages')} title={collapsed ? 'Messages' : undefined} data-k-label="Messages">
             <FiMessageSquare className="nav-icon" />
             {!collapsed && <span>Messages</span>}
             {!collapsed && chatUnread > 0 && <SidebarBadge n={chatUnread} />}
           </div>
+          )}
 
           {/* Kelete Fuel Station. Access (business decision 2026-11-18): deliveries for
               Managers / Supervisors / Administrators; pumps and fuel grades (prices) for
