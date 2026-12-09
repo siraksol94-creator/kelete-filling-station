@@ -301,6 +301,7 @@ automatically at start-up, once, each in its own transaction.
 | 85 | Item Details tidy | Default unit and crates hidden | — |
 | 86 | Demo: HQ Purchase and HR | HQ Purchase and HR demo data | — |
 | 87 | HQ suppliers by branch type | HQ suppliers by branch type | — |
+| 88 | Demo: station without drinks | Station sells no drinks | — |
 
 Before tagging, on the test machine:
 

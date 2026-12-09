@@ -229,7 +229,8 @@ async function fuelStation() {
     const cFuel = await cat(T, 'Fuel', mFs, 'fuel', '#b45309');
     const cLub = await cat(T, 'Lubricants', mFs, 'fuel', '#0e7490');
     const cCar = await cat(T, 'Car care', mFs, 'fuel', '#475569');
-    const cDrinks = await cat(T, 'Drinks & snacks', mFs, 'fuel', '#16a34a');
+    // A fuel station sells fuel, lubricants and car care only; drinks and
+    // snacks are shop goods (decision 2026-12-09) and live at the shop.
     // Petrol is set up on Fuel Grades; Diesel 50 in Item Details (both ways work).
     const petrol = await call('POST', '/api/fuel-grades', { code: 'ULP', name: 'Petrol', selling_price: 29.5, cost_price: 26.8 }, T);
     await item(T, 'D50', 'Diesel 50', cFuel, 25.4, 28.1, 0, 'L');
@@ -252,15 +253,14 @@ async function fuelStation() {
       brake: await item(T, 'LUB005', 'Brake Fluid 500ml', cLub, 45, 75, 20),
       wiper: await item(T, 'CC001', 'Wiper Blades (pair)', cCar, 80, 140, 12),
       freshener: await item(T, 'CC002', 'Car Air Freshener', cCar, 18, 35, 30),
-      water: await item(T, 'DS001', 'Water 500ml', cDrinks, 4, 8, 120),
-      coke: await item(T, 'DS002', 'Coca-Cola 500ml', cDrinks, 9, 15, 96),
-      chips: await item(T, 'DS003', 'Crisps 50g', cDrinks, 6, 10, 40),
+      plugs: await item(T, 'CC003', 'Spark Plugs (set of 4)', cCar, 95, 160, 16),
+      bulb: await item(T, 'CC004', 'Headlight Bulb H4', cCar, 35, 65, 20),
     };
     const sup = {
       puma: await supplier(T, 'Puma Energy Zambia', 'Fuel', 'fuel', '30 days', '1001234567'),
       engen: await supplier(T, 'Engen Petroleum Zambia', 'Fuel', 'fuel', '30 days', '1002345678'),
       lub: await supplier(T, 'Lusaka Lubricants Ltd', 'Lubricants', 'shop', '14 days'),
-      bev: await supplier(T, 'Varun Beverages Zambia', 'Drinks', 'shop', 'Cash on delivery'),
+      parts: await supplier(T, 'Lusaka Auto Spares', 'Car care', 'shop', '14 days'),
     };
     const cust = {
       zambeef: await customer(T, 'Zambeef Transport', 250000),
@@ -297,8 +297,8 @@ async function fuelStation() {
     }
     for (let k = 0; k < int(3, 7); k++) {
       await at(daysAgo, hh + int(0, 6), int(0, 59), async () => {
-        const lines = [[pick([P.oil1, P.water, P.coke, P.chips, P.freshener, P.brake, P.atf]), int(1, 3)]];
-        if (rnd() < 0.3) lines.push([pick([P.coke, P.water, P.chips]), 1]);
+        const lines = [[pick([P.oil1, P.oil1, P.freshener, P.brake, P.atf, P.bulb]), int(1, 2)]];
+        if (rnd() < 0.25) lines.push([pick([P.freshener, P.wiper, P.plugs]), 1]);
         if (rnd() < 0.1) lines.push([pick([P.oil, P.coolant, P.wiper]), 1]);
         await sale(attendant.token, lines, rnd() < 0.75 ? 'Cash' : 'Mobile Money');
       });
@@ -334,9 +334,9 @@ async function fuelStation() {
         await call('POST', '/api/fuel-deliveries', { supplier_id: sup.engen.id, tank_id: t2.id, delivery_date: zambiaToday(), litres_delivered: 8000, cost_per_litre: 25.4, invoice_number: `ENG-${int(10000, 19999)}` }, T);
       });
     }
-    if (d % 4 === 3) {
-      await at(d, 11, 0, () => grn(T, sup.lub.id, [[P.oil, 6], [P.oil1, 24], [P.atf, 18], [P.coolant, 6], [P.brake, 18]], 'Lubricants'));
-      await at(d, 11, 20, () => grn(T, sup.bev.id, [[P.water, 48], [P.coke, 48], [P.chips, 24], [P.freshener, 20]], 'Drinks and snacks'));
+    if (d % 3 === 0) {
+      await at(d, 11, 0, () => grn(T, sup.lub.id, [[P.oil, 6], [P.oil1, 36], [P.atf, 18], [P.coolant, 6], [P.brake, 18]], 'Lubricants'));
+      await at(d, 11, 20, () => grn(T, sup.parts.id, [[P.freshener, 20], [P.bulb, 20], [P.plugs, 6], [P.wiper, 6]], 'Car care'));
     }
     const today = d === 0;
     // day shift 06:00–14:00, night shift 14:00–22:00, one attendant per pump

@@ -650,6 +650,13 @@
    "covers": "HQ suppliers by branch type",
    "what": "routes/hqSuppliers.js: supplies (fuel | shop) saved on create / edit; the list returns kind, from the supplier or worked out from where its purchases went (kind_from history); unmarked = null. routes/hqPurchases.js: a supplier marked for shops is refused for a fuel station's purchase and the other way round (WRONG_SUPPLIER_TYPE). HqPurchases: supplier dropdown filtered by Buying for, unmarked suppliers under their own heading, quick-add marks the new supplier, the only fitting branch is selected, balances in K (were $). HqSuppliers: Supplies on the form (required), shown under each name; phone 10 digits, email checked. Test 47-hq-supplier-kind.",
    "migrations": []
+  },
+  {
+   "n": 88,
+   "subject": "Demo data: the fuel station sells fuel, lubricants and car care only; drinks and snacks are shop goods (for review)",
+   "covers": "Demo: station without drinks",
+   "what": "make-demo-data.js: the station's Drinks & snacks category and its items (Water 500ml, Coca-Cola 500ml, Crisps 50g) and its drinks supplier are gone; Car care gains spark plugs and headlight bulbs from Lusaka Auto Spares. The till at the station sells lubricants and car care; restocked every 3 days.",
+   "migrations": []
   }
  ],
  "migrations": [
