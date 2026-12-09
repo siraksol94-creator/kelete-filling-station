@@ -511,6 +511,13 @@
    "migrations": [
     18
    ]
+  },
+  {
+   "n": 69,
+   "subject": "Cash is counted once: a POS sale made during a pump shift belongs to the Fuel Cash Report, fuel credit tickets stay out of the shop Cash Report, and a shop sells without a pump shift (for review)",
+   "covers": "Cash Report",
+   "what": "routes/cashReport.js SHOP_DRAWER: /daily, /sales-cashiers and /overpaid leave out orders with a pump shift (orders.shift_id) and fuel credit tickets (FUEL-...); /daily returns pump_shift_sales, pump_shift_count and fuel_tickets so the Cash Report says where that money is counted. routes/orders.js: a shop (business_type grocery) sells without an attendant shift; fuel stations unchanged. Test 37-cash-counted-once. No migration.",
+   "migrations": []
   }
  ],
  "migrations": [

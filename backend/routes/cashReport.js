@@ -53,6 +53,15 @@ router.get('/users', auth, readOnlyGuard, (req, res) => {
 });
 
 // Get distinct users who made sales (optionally filtered by date)
+// 2026-12-09 — the shop Cash Report counts the shop drawer only. A sale rung
+// up on the POS by an attendant during a pump shift (orders.shift_id set) is
+// already expected in that shift's cash in the Fuel Cash Report, and a fuel
+// credit ticket (order numbered FUEL-…) is fuel on account, counted in Credit
+// Sales and the Fuel Cash Report. Counting them here too expected the same
+// money twice, so whichever report was counted second looked short.
+const SHOP_DRAWER = (alias = '') =>
+  ` AND ${alias}shift_id IS NULL AND COALESCE(${alias}order_number, '') NOT LIKE 'FUEL-%'`;
+
 router.get('/sales-cashiers', auth, readOnlyGuard, (req, res) => {
   try {
     // v1.10.43 — accept from_utc / to_utc same as /daily. orders.created_at
@@ -66,7 +75,7 @@ router.get('/sales-cashiers', auth, readOnlyGuard, (req, res) => {
        FROM orders o
        JOIN users u ON o.created_by = u.id
        WHERE o.deleted_at IS NULL AND o.tenant_id = ?
-         AND (o.status IS NULL OR o.status != 'Reversed')`;
+         AND (o.status IS NULL OR o.status != 'Reversed')${SHOP_DRAWER('o.')}`;
     const params = [req.user.tenantId];
     if (from_utc && to_utc) {
       query += ' AND o.created_at >= ? AND o.created_at <= ?';
@@ -105,8 +114,17 @@ router.get('/daily', auth, readOnlyGuard, (req, res) => {
       : 'COALESCE(business_date, DATE(created_at)) = ?'; // UTC dates fix: the order's business day
     const orderDateParams = useRange ? [fromUtc, toUtc] : [date];
 
-    const userFilter = cashierId > 0 ? ' AND created_by = ?' : '';
+    const userFilter = (cashierId > 0 ? ' AND created_by = ?' : '') + SHOP_DRAWER();
     const baseParams = cashierId > 0 ? [...orderDateParams, tenantId, cashierId] : [...orderDateParams, tenantId];
+    // What was left out, so the report can say where it is counted instead.
+    const leftOut = db.prepare(
+      `SELECT
+         COALESCE(SUM(CASE WHEN shift_id IS NOT NULL AND COALESCE(order_number, '') NOT LIKE 'FUEL-%' THEN total_amount ELSE 0 END), 0) AS pump_shift_sales,
+         COUNT(CASE WHEN shift_id IS NOT NULL AND COALESCE(order_number, '') NOT LIKE 'FUEL-%' THEN 1 END) AS pump_shift_count,
+         COALESCE(SUM(CASE WHEN COALESCE(order_number, '') LIKE 'FUEL-%' THEN total_amount ELSE 0 END), 0) AS fuel_tickets
+       FROM orders WHERE ${orderDateClause} AND deleted_at IS NULL AND tenant_id = ?
+       AND (status IS NULL OR status != 'Reversed')${cashierId > 0 ? ' AND created_by = ?' : ''}`
+    ).get(...baseParams);
 
     // v1.8.1 — Kelete is cash-only across 3 currencies (USD / FRA / K).
     // Each bucket is NET of change given out in that same currency.
@@ -357,6 +375,10 @@ router.get('/daily', auth, readOnlyGuard, (req, res) => {
       credit_sales: parseFloat(creditSales.total),
       expenses: parseFloat(expenses.total),
       total_revenue: parseFloat(totalRevenue.total),
+      // 2026-12-09 — counted elsewhere, shown as a note (see SHOP_DRAWER).
+      pump_shift_sales: parseFloat(leftOut.pump_shift_sales) || 0,
+      pump_shift_count: leftOut.pump_shift_count || 0,
+      fuel_tickets: parseFloat(leftOut.fuel_tickets) || 0,
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -378,7 +400,7 @@ router.get('/overpaid', auth, readOnlyGuard, (req, res) => {
       ? 'o.created_at >= ? AND o.created_at <= ?'
       : 'COALESCE(o.business_date, DATE(o.created_at)) = ?'; // UTC dates fix
     const dateParams = useRange ? [fromUtc, toUtc] : [date];
-    const userFilter = cashierId > 0 ? ' AND o.created_by = ?' : '';
+    const userFilter = (cashierId > 0 ? ' AND o.created_by = ?' : '') + SHOP_DRAWER('o.');
     const params = cashierId > 0
       ? [...dateParams, req.user.tenantId, cashierId]
       : [...dateParams, req.user.tenantId];

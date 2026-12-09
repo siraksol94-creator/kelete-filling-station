@@ -112,6 +112,8 @@ const CashReport = () => {
   });
 
   const [dailyRevenue, setDailyRevenue] = useState(0);
+  // 2026-12-09 — sales left out of this drawer because another report counts them.
+  const [elsewhere, setElsewhere] = useState({ pump: 0, pumpCount: 0, fuelTickets: 0 });
   const [daySummary, setDaySummary] = useState({ totalExpected: 0, totalCash: 0 });
   // v1.8.22 — per-currency totals across ALL cashiers for the selected date.
   // Drives the top KPI bar above the form (Liquor-style summary but split
@@ -316,6 +318,7 @@ const CashReport = () => {
 
     if (daily) {
       setDailyRevenue(parseFloat(daily.total_revenue || 0));
+      setElsewhere({ pump: parseFloat(daily.pump_shift_sales || 0), pumpCount: daily.pump_shift_count || 0, fuelTickets: parseFloat(daily.fuel_tickets || 0) });
       // v1.8.11 — snapshot per-currency expected from POS (orders).
       // On Liquor style, read from cash_net/momo_net/bank_net so the snapshot
       // subtracts change_amount (matches the top card). Legacy usd_received
@@ -1142,6 +1145,14 @@ const CashReport = () => {
         );
       })()}
 
+      {(elsewhere.pump > 0 || elsewhere.fuelTickets > 0) && (
+        <div role="note" className="no-print" style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#ecfeff', border: '1px solid #a5f3fc', color: '#155e75', fontSize: 13 }}>
+          <b>Counted in the Fuel Cash Report, not in this drawer:</b>{' '}
+          {elsewhere.pump > 0 && dailyRevenue === 0 && <>at a fuel station every POS sale belongs to an attendant's pump shift, so its money is counted there. </>}
+          {elsewhere.pump > 0 && <>K{elsewhere.pump.toLocaleString('en-ZM', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} sold on the POS by attendants during pump shifts ({elsewhere.pumpCount} sale{elsewhere.pumpCount === 1 ? '' : 's'}). </>}
+          {elsewhere.fuelTickets > 0 && <>K{elsewhere.fuelTickets.toLocaleString('en-ZM', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} of fuel credit tickets.</>}
+        </div>
+      )}
       {/* ── Cash Report Form ─────────────────────────────────────── */}
       <div className="card" id="cash-report-print" style={{ marginBottom: 24 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>

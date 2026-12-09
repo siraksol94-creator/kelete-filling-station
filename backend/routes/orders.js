@@ -541,7 +541,17 @@ router.post('/', auth, async (req, res) => {
     // attendant_shift so Fuel Cash Report can reconcile it. Admin
     // webhook sync and the fuel credit-sale route stamp the shift
     // themselves and bypass this via x-skip-shift-gate.
-    if (req.headers['x-skip-shift-gate'] !== '1') {
+    // 2026-12-09 — a shop (business_type 'grocery') has no pumps, so it can
+    // never open an attendant shift, and every shop sale failed with
+    // NO_OPEN_SHIFT. A shop's sales are counted in its Cash Report instead.
+    // Fuel stations are unchanged. (Same rule as main's 3a16837, without the
+    // cash-report lock that came with it.)
+    let isShop = false;
+    try {
+      const bt = db.prepare('SELECT business_type FROM business_settings ORDER BY id ASC LIMIT 1').get();
+      isShop = String(bt?.business_type || '').toLowerCase() === 'grocery';
+    } catch (_) { /* older book: treated as a fuel station, as before */ }
+    if (req.headers['x-skip-shift-gate'] !== '1' && !isShop) {
       const openShift = db.prepare(
         "SELECT id FROM attendant_shifts WHERE attendant_user_id = ? AND status = 'Open' ORDER BY id DESC LIMIT 1"
       ).get(req.user.id);

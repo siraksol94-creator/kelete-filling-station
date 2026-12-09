@@ -282,6 +282,7 @@ automatically at start-up, once, each in its own transaction.
 | 66 | Sales Report | Fuel credit tickets out of Sales Report and shop profit; fuel ticket products out of POS, Sales Inventory, Bin Card | — |
 | 67 | HQ and settings | HQ has no till (no POS shortcut); K not $ in System Settings | — |
 | 68 | Suppliers | One list with filters; supplies, TPIN, bank, terms, active; statement; fuel-only pickers for 1Card and deliveries | 18 |
+| 69 | Cash Report | Cash counted once; shops sell without a pump shift | — |
 
 Before tagging, on the test machine:
 
