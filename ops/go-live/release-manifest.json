@@ -643,6 +643,13 @@
    "covers": "Demo: HQ Purchase and HR",
    "what": "make-demo-data.js: HQ's catalogue is taken from the two branches (same item ids; fuel left out); 4 HQ suppliers; 5 HQ purchases through the screens' own steps (branch confirms receipt, HQ generates GRN): two complete (one 3 bags short), one waiting at the Mini Mart (Incoming Stock), one waiting for HQ to generate the GRN, one draft; an HQ supplier payment. HR: salaries for every login, an advance, overtime, a waived shortage, leave. Station items renamed Water 500ml / Crisps 50g so no two items share a name.",
    "migrations": []
+  },
+  {
+   "n": 87,
+   "subject": "New HQ Purchase offers only the suppliers for the chosen kind of branch: HQ suppliers are marked Fuel stations or Shops; the only fitting branch is filled in (for review)",
+   "covers": "HQ suppliers by branch type",
+   "what": "routes/hqSuppliers.js: supplies (fuel | shop) saved on create / edit; the list returns kind, from the supplier or worked out from where its purchases went (kind_from history); unmarked = null. routes/hqPurchases.js: a supplier marked for shops is refused for a fuel station's purchase and the other way round (WRONG_SUPPLIER_TYPE). HqPurchases: supplier dropdown filtered by Buying for, unmarked suppliers under their own heading, quick-add marks the new supplier, the only fitting branch is selected, balances in K (were $). HqSuppliers: Supplies on the form (required), shown under each name; phone 10 digits, email checked. Test 47-hq-supplier-kind.",
+   "migrations": []
   }
  ],
  "migrations": [

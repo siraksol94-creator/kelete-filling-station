@@ -13,6 +13,7 @@ import {
   deleteHqSupplier, recordHqSupplierPayment, deleteHqSupplierPayment,
 } from '../services/api';
 import { businessToday } from '../utils/businessDate';
+import { isPhone, isEmail, phoneTyping, normalisePhone } from '../ux/contactRules';
 
 const fmtMoney = (n) => {
   const v = parseFloat(n || 0);
@@ -182,6 +183,14 @@ export default function HqSuppliers() {
                   <tr key={s.id} style={{ borderTop: '1px solid #f1f5f9' }}>
                     <td style={td}>
                       <strong>{s.name}</strong>
+                      {/* 2026-12-09 — which branches this supplier supplies */}
+                      <div style={{ marginTop: 3 }}>
+                        {s.kind
+                          ? <span className={`k-kind k-kind-${s.kind}`} title={s.kind_from === 'history' ? 'Worked out from where its purchases went. Edit the supplier to set it.' : undefined}>
+                              {s.kind === 'fuel' ? 'Fuel stations' : 'Shops'}{s.kind_from === 'history' ? ' · from purchases' : ''}
+                            </span>
+                          : <span style={{ fontSize: 11, fontWeight: 700, color: '#b45309' }}>Not marked: edit to choose fuel stations or shops</span>}
+                      </div>
                       {/* TPIN under the name — it is how ZRA identifies this
                           supplier and how a pulled purchase finds them, so it
                           belongs on the row rather than only inside the form. */}
@@ -267,19 +276,24 @@ function RollupCard({ icon, label, value, color, highlight }) {
 function SupplierForm({ existing, onClose, onSaved, onError }) {
   const [form, setForm] = useState({
     name:           existing?.name           || '',
-    phone:          existing?.phone          || '',
+    phone:          existing?.phone ? phoneTyping(normalisePhone(existing.phone)) : '',
     email:          existing?.email          || '',
     address:        existing?.address        || '',
     contact_person: existing?.contact_person || '',
     tpin:           existing?.tpin           || '',
     notes:          existing?.notes          || '',
     status:         existing?.status         || 'Active',
+    // 2026-12-09 — fuel stations or shops: decides where New HQ Purchase offers it
+    supplies:       existing?.supplies || existing?.kind || '',
   });
   const [submitting, setSubmitting] = useState(false);
   const update = (field, v) => setForm(f => ({ ...f, [field]: v }));
 
   const submit = async () => {
     if (!form.name.trim()) return onError('Name is required');
+    if (!form.supplies) return onError('Choose what this supplier supplies: fuel stations or shops.');
+    if (form.phone && !isPhone(form.phone)) return onError('The phone number must be 10 digits, e.g. 0977123456.');
+    if (form.email && !isEmail(form.email)) return onError('That email address does not look right.');
     setSubmitting(true);
     try {
       if (existing) await updateHqSupplier(existing.id, form);
@@ -300,8 +314,19 @@ function SupplierForm({ existing, onClose, onSaved, onError }) {
         </div>
         <div style={{ display: 'grid', gap: 12 }}>
           <Field label="Name *"><input type="text" value={form.name} onChange={e => update('name', e.target.value.toUpperCase())} style={inp} autoFocus /></Field>
+          <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
+            <legend style={{ fontSize: 12, fontWeight: 700, color: '#334155', marginBottom: 6 }}>Supplies *</legend>
+            <div className="k-sup-seg" role="radiogroup" style={{ display: 'flex', gap: 8 }}>
+              {[['fuel', 'Fuel stations'], ['shop', 'Shops']].map(([v, label]) => (
+                <label key={v} className={form.supplies === v ? `on is-${v}` : ''}>
+                  <input type="radio" name="hq-sup-supplies" value={v} checked={form.supplies === v} onChange={() => update('supplies', v)} /> {label}
+                </label>
+              ))}
+            </div>
+            <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 4 }}>New HQ Purchase offers this supplier only when buying for {form.supplies === 'shop' ? 'shops' : form.supplies === 'fuel' ? 'fuel stations' : 'that kind of branch'}.</div>
+          </fieldset>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <Field label="Phone"><input type="text" value={form.phone} onChange={e => update('phone', e.target.value)} style={inp} /></Field>
+            <Field label="Phone"><input type="tel" inputMode="numeric" maxLength={10} placeholder="0977123456" value={form.phone} onChange={e => update('phone', phoneTyping(e.target.value))} style={inp} /></Field>
             <Field label="Email"><input type="email" value={form.email} onChange={e => update('email', e.target.value)} style={inp} /></Field>
           </div>
           <Field label="Contact person"><input type="text" value={form.contact_person} onChange={e => update('contact_person', e.target.value)} style={inp} /></Field>

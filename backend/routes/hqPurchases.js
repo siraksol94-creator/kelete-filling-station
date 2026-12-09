@@ -193,6 +193,23 @@ function branchKindOf(slug) {
     return String(bt?.business_type || 'fuel').toLowerCase() === 'grocery' ? 'shop' : 'fuel';
   } catch (_) { return null; }
 }
+// 2026-12-09 — a supplier marked for shops is not used for a fuel station's
+// purchase (or the other way round). Unmarked suppliers are not checked.
+function assertSupplierFits(supplierId, lines) {
+  if (!supplierId) return;
+  let sup = null;
+  try { sup = require('../config/database').prepare('SELECT name, supplies FROM suppliers WHERE id = ?').get(supplierId); } catch (_) { return; }
+  const want = String(sup?.supplies || '').toLowerCase();
+  if (want !== 'fuel' && want !== 'shop') return;
+  for (const l of lines) {
+    const kind = branchKindOf(l.destination_slug);
+    if (kind && kind !== want) {
+      const e = badRequest(`${sup.name} supplies ${want === 'fuel' ? 'fuel stations' : 'shops'}; ${l.destination_name || l.destination_slug} is a ${kind === 'fuel' ? 'fuel station' : 'shop'}. Pick a supplier for ${kind === 'fuel' ? 'fuel stations' : 'shops'}, or change the supplier in HQ Suppliers.`);
+      e.code = 'WRONG_SUPPLIER_TYPE';
+      throw e;
+    }
+  }
+}
 function assertLinesFitBranches(lines) {
   const hqDb = require('../config/database');
   for (const l of lines) {
@@ -248,7 +265,7 @@ router.post('/', hqAuth, (req, res) => {
 
     const { ccy, rate } = parseCurrency(req.body || {});
     const { clean, totalAmount } = buildLines(items, ccy, rate);
-    if (!wantDraft) assertLinesFitBranches(clean);
+    if (!wantDraft) { assertLinesFitBranches(clean); assertSupplierFits(supplier_id, clean); }
 
     const syncId = randomUUID();
     const purchaseNumber = nextPurchaseNumber();

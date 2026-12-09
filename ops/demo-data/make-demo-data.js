@@ -547,9 +547,9 @@ async function hqCatalogue(tenants, Database) {
 // branch and makes what HQ owes the supplier. One purchase at every stage.
 async function hqPurchases(T) {
   const sup = {};
-  for (const [k, name, phone] of [['lub', 'Total Lubricants Zambia', '0977410022'], ['mill', 'National Milling Corporation', '0966330145'],
-    ['bev', 'Zambian Breweries (soft drinks)', '0955220913'], ['home', 'Unilever Zambia', '0977884410']]) {
-    sup[k] = await call('POST', '/api/hq/suppliers', { name, phone, address: 'Lusaka', contact_person: pick(['Mr Banda', 'Mrs Phiri', 'Ms Tembo']) }, T);
+  for (const [k, name, phone, supplies] of [['lub', 'Total Lubricants Zambia', '0977410022', 'fuel'], ['mill', 'National Milling Corporation', '0966330145', 'shop'],
+    ['bev', 'Zambian Breweries (soft drinks)', '0955220913', 'shop'], ['home', 'Unilever Zambia', '0977884410', 'shop']]) {
+    sup[k] = await call('POST', '/api/hq/suppliers', { name, phone, supplies, address: 'Lusaka', contact_person: pick(['Mr Banda', 'Mrs Phiri', 'Ms Tembo']) }, T);
   }
   const item = (name) => {
     const p = db.prepare('SELECT * FROM products WHERE name = ? AND deleted_at IS NULL').get(name);

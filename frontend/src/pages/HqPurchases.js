@@ -20,6 +20,9 @@ import { businessToday } from '../utils/businessDate';
 import { purchaseKind, purchaseLineProblem, destinationsFor, soldAtBadge, purchasableFor, initialBuyFor } from '../ux/itemRules';
 import { kindOfBranch } from '../ux/branchType';
 
+// 2026-12-09 — money in the supplier list is in Kwacha (it said $).
+const supMoney = (n) => `K${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
 // Read-only twins of the entry form's label and input, so the View modal
 // reads as the same screen rather than a different one.
 const vLbl = { display: 'block', fontSize: 11, fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 4 };
@@ -570,6 +573,21 @@ function CreatePurchaseModal({ branches, draft, onClose, onCreated, onError }) {
     setBuyFor(k);
     if (destBranch && kindOfBranch(destBranch) !== k) setDestinationSlug('');
   };
+  // 2026-12-09 — suppliers for this kind of branch only: marked for it, or
+  // worked out from where their purchases went. Suppliers not marked yet are
+  // offered too, under their own heading, until someone marks them in HQ
+  // Suppliers. Changing "Buying for" drops a supplier that no longer fits.
+  const supFits = suppliers.filter(s => buyFor && s.kind === buyFor);
+  const supUnmarked = suppliers.filter(s => !s.kind);
+  useEffect(() => {
+    if (!buyFor || !supplierId) return;
+    const s = suppliers.find(x => String(x.id) === String(supplierId));
+    if (s && s.kind && s.kind !== buyFor) setSupplierId('');
+  }, [buyFor]);   // only when the kind changes
+  // Only one branch of that kind: it is the destination.
+  useEffect(() => {
+    if (buyFor && !destinationSlug && allowedDest.length === 1) setDestinationSlug(allowedDest[0].slug);
+  }, [buyFor, allowedDest.length]);
   const lineProblems = lineFacts.map(l => (hqProducts.length ? purchaseLineProblem(l, buyKind, destKind) : null));
 
   function newItem() {
@@ -767,7 +785,7 @@ function CreatePurchaseModal({ branches, draft, onClose, onCreated, onError }) {
     setAddingSupplier(true);
     setAddSupplierError('');
     try {
-      const res = await createHqSupplier({ name, phone: newSupPhone.trim() || null });
+      const res = await createHqSupplier({ name, phone: newSupPhone.trim() || null, supplies: buyFor || null });
       const created = res.data?.supplier || res.data || null;
       // Refetch full list so the new supplier shows in dropdown ordering
       const list = await getHqSuppliers();
@@ -919,10 +937,15 @@ function CreatePurchaseModal({ branches, draft, onClose, onCreated, onError }) {
                   value={supplierId}
                   onChange={e => setSupplierId(e.target.value)}
                   style={{ ...inp, flex: 1 }}>
-                  <option value="">— select supplier —</option>
-                  {suppliers.map(s => (
-                    <option key={s.id} value={s.id}>{s.name}{s.balance > 0.001 ? `  (owes $${s.balance.toFixed(2)})` : ''}</option>
+                  <option value="">{buyFor ? `— supplier for ${buyFor === 'fuel' ? 'fuel stations' : 'shops'} —` : '— select supplier —'}</option>
+                  {supFits.map(s => (
+                    <option key={s.id} value={s.id}>{s.name}{s.balance > 0.001 ? `  (we owe ${supMoney(s.balance)})` : ''}</option>
                   ))}
+                  {supUnmarked.length > 0 && (
+                    <optgroup label="Not marked yet (set it in HQ Suppliers)">
+                      {supUnmarked.map(s => <option key={s.id} value={s.id}>{s.name}{s.balance > 0.001 ? `  (we owe ${supMoney(s.balance)})` : ''}</option>)}
+                    </optgroup>
+                  )}
                 </select>
                 <button
                   type="button"
@@ -935,7 +958,7 @@ function CreatePurchaseModal({ branches, draft, onClose, onCreated, onError }) {
 
               {showAddSupplier && (
                 <div style={{ marginTop: 8, padding: '12px 14px', background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 8 }}>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: '#15803d', marginBottom: 8 }}>Quick-add HQ Supplier</div>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: '#15803d', marginBottom: 8 }}>Quick-add HQ Supplier{buyFor ? ` · supplies ${buyFor === 'fuel' ? 'fuel stations' : 'shops'}` : ''}</div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     <input
                       value={newSupName} onChange={e => setNewSupName(e.target.value)}
