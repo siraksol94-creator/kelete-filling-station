@@ -636,6 +636,13 @@
    "covers": "Item Details tidy",
    "what": "pages/ItemDetails.js: the Default unit (GRN/SIV/POS) and Returnable Container (crate, units per container) sections are hidden behind SHOW_UNIT_AND_CRATE = false. Hidden, not removed: saved values are kept and still used.",
    "migrations": []
+  },
+  {
+   "n": 86,
+   "subject": "Demo data: HQ buys for the branches through HQ Purchase at every stage, and HR has salaries, shortages, an advance, overtime, a waiver and leave (for review)",
+   "covers": "Demo: HQ Purchase and HR",
+   "what": "make-demo-data.js: HQ's catalogue is taken from the two branches (same item ids; fuel left out); 4 HQ suppliers; 5 HQ purchases through the screens' own steps (branch confirms receipt, HQ generates GRN): two complete (one 3 bags short), one waiting at the Mini Mart (Incoming Stock), one waiting for HQ to generate the GRN, one draft; an HQ supplier payment. HR: salaries for every login, an advance, overtime, a waived shortage, leave. Station items renamed Water 500ml / Crisps 50g so no two items share a name.",
+   "migrations": []
   }
  ],
  "migrations": [

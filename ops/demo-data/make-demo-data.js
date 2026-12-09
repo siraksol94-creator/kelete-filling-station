@@ -88,7 +88,10 @@ fs.mkdirSync(FILES, { recursive: true });
 require(path.join(ROOT, 'backend/test/helpers/harness')).installNetworkGuard();
 
 const http = require('http');
-const { app } = require(path.join(ROOT, 'backend/server.js'));
+// Head Office runs on the multi-branch server (its HQ routes live only there);
+// its first Administrator is made the way a fresh setup does it.
+if (KIND === 'hq') process.env.KELETE_ALLOW_WEB_SETUP = '1';
+const { app } = require(path.join(ROOT, KIND === 'hq' ? 'backend/server-tenant.js' : 'backend/server.js'));
 const db = require(path.join(ROOT, 'backend/config/database'));
 
 // deterministic "random" so every run gives the same data
@@ -249,9 +252,9 @@ async function fuelStation() {
       brake: await item(T, 'LUB005', 'Brake Fluid 500ml', cLub, 45, 75, 20),
       wiper: await item(T, 'CC001', 'Wiper Blades (pair)', cCar, 80, 140, 12),
       freshener: await item(T, 'CC002', 'Car Air Freshener', cCar, 18, 35, 30),
-      water: await item(T, 'DS001', 'Water 750ml', cDrinks, 5, 10, 120),
+      water: await item(T, 'DS001', 'Water 500ml', cDrinks, 4, 8, 120),
       coke: await item(T, 'DS002', 'Coca-Cola 500ml', cDrinks, 9, 15, 96),
-      chips: await item(T, 'DS003', 'Chips 125g', cDrinks, 12, 18, 40),
+      chips: await item(T, 'DS003', 'Crisps 50g', cDrinks, 6, 10, 40),
     };
     const sup = {
       puma: await supplier(T, 'Puma Energy Zambia', 'Fuel', 'fuel', '30 days', '1001234567'),
@@ -355,6 +358,41 @@ async function fuelStation() {
     if (d === 0 && refused) console.log(`   (${refused} credit ticket(s) refused at the credit limit, as the app should)`);
     if (d >= 2 && d <= DAYS) await at(d, 23, 0, () => call('POST', `/api/fuel-day-approvals/${zambiaToday()}/approve`, { notes: 'Checked' }, T)).catch((e) => console.log('   (approval skipped: ' + e.message.slice(0, 120) + ')'));
   }
+  await hrDemo(T, [['manager@kelete.test', 9000, 'Station Manager'], ['john@kelete.test', 3500, 'Pump Attendant'], ['mary@kelete.test', 3500, 'Pump Attendant'],
+    ['peter@kelete.test', 3500, 'Pump Attendant'], ['ruth@kelete.test', 3500, 'Pump Attendant']],
+  { advance: ['peter@kelete.test', 1500, 'School fees'], overtime: ['ruth@kelete.test', 400, 'Covered a night shift'], waive: 'john@kelete.test', leave: 'mary@kelete.test' });
+}
+
+// ── HR & Payroll ─────────────────────────────────────────────────────────────
+// Salaries for everyone with a login, so this month's payroll has something to
+// show: shortages come off automatically (short pump shifts, short cash
+// reports); one advance, one overtime, one waived shortage, one leave.
+async function hrDemo(T, salaries, extras) {
+  const period = zambiaToday().slice(0, 7);
+  const staff = await call('GET', '/api/hr/staff', undefined, T);
+  const byLogin = (email) => staff.find((x) => x.login_email === email);
+  for (const [email, salary, job] of salaries) {
+    const st = byLogin(email);
+    if (st) await call('PUT', `/api/hr/staff/${st.sync_id}`, { basic_salary: salary, job_title: job, start_date: '2025-03-01', annual_leave_days: 24 }, T);
+  }
+  if (extras.advance) {
+    const st = byLogin(extras.advance[0]);
+    await call('POST', '/api/hr/advances', { staff_sync_id: st.sync_id, date: zambiaToday(), kind: 'Advance', amount: extras.advance[1], instalments: 3, start_period: period, reason: extras.advance[2], paid_from: 'Cash' }, T);
+  }
+  if (extras.overtime) {
+    const st = byLogin(extras.overtime[0]);
+    await call('POST', '/api/hr/adjustments', { staff_sync_id: st.sync_id, period, kind: 'Overtime', amount: extras.overtime[1], note: extras.overtime[2] }, T);
+  }
+  if (extras.waive) {
+    const st = byLogin(extras.waive);
+    const line = (await call('GET', `/api/hr/payroll/${period}`, undefined, T)).lines.find((l) => l.staff_sync_id === st.sync_id);
+    const sh = (line?.details?.shortages || []).find((x) => x.deducted > 0);
+    if (sh) await call('POST', '/api/hr/waivers', { staff_sync_id: st.sync_id, source_key: sh.source_key, period, amount: Math.min(sh.deducted, 50), reason: 'Pump meter was re-read; the gap was a misread' }, T);
+  }
+  if (extras.leave) {
+    const st = byLogin(extras.leave);
+    await call('POST', '/api/hr/leave', { staff_sync_id: st.sync_id, kind: 'Annual', from_date: zambiaDay(6), to_date: zambiaDay(4), days: 3, note: 'Family visit' }, T);
+  }
 }
 
 // ── the shop ─────────────────────────────────────────────────────────────────
@@ -437,6 +475,8 @@ async function shop() {
     }
     if (rnd() < 0.4) await at(d, 13, 0, () => expense(T, pick(['ZESCO — electricity tokens', 'Cleaning materials', 'Transport for stock', 'Staff lunch']), int(80, 500), 'Other'));
   }
+  await hrDemo(T, [['manager@kelete.test', 7500, 'Shop Manager'], ['esther@kelete.test', 3200, 'Cashier'], ['moses@kelete.test', 3200, 'Cashier']],
+    { advance: ['moses@kelete.test', 900, 'Medical bill'] });
 }
 
 // ── Head Office ──────────────────────────────────────────────────────────────
@@ -459,6 +499,101 @@ async function headOffice() {
     from.close();
     if (!master.isRegistered(slug)) master.registerTenant(slug, name, ADMIN.email);
   }
+  await hqCatalogue(tenants, Database);
+  await hqPurchases(T);
+}
+
+// HQ's item list is the group's catalogue: on the VPS the branches get their
+// items from HQ, with the same ids (sync_id). The demo branches were made on
+// their own, so HQ takes its catalogue from them — main categories,
+// categories and items, same sync_ids — and HQ's push finds them already
+// there instead of adding look-alikes. Fuel itself is left out (it is not
+// bought through HQ Purchase).
+async function hqCatalogue(tenants, Database) {
+  const cols = (t) => db.prepare(`PRAGMA table_info("${t}")`).all().map((c) => c.name);
+  const copy = (src, table, where, fix) => {
+    const have = new Set(cols(table));
+    const rows = src.prepare(`SELECT * FROM "${table}" WHERE deleted_at IS NULL${where ? ` AND ${where}` : ''}`).all();
+    for (const r of rows) {
+      if (db.prepare(`SELECT 1 FROM "${table}" WHERE sync_id = ?`).get(r.sync_id)) continue;
+      const row = { ...r };
+      delete row.id;
+      if (fix) fix(row);
+      const keys = Object.keys(row).filter((k) => have.has(k));
+      db.prepare(`INSERT INTO "${table}" (${keys.map((k) => `"${k}"`).join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`).run(...keys.map((k) => row[k]));
+    }
+  };
+  const idBySync = (table, sync) => (sync ? db.prepare(`SELECT id FROM "${table}" WHERE sync_id = ?`).get(sync)?.id ?? null : null);
+  const hqTenant = db.prepare("SELECT value FROM sync_config WHERE key = 'tenant_id'").get()?.value || null;
+  for (const slug of ['lumumba', 'minimart']) {
+    const src = new Database(path.join(tenants, `${slug}.db`), { readonly: true, fileMustExist: true });
+    const syncOf = (table, id) => (id ? src.prepare(`SELECT sync_id FROM "${table}" WHERE id = ?`).get(id)?.sync_id : null);
+    copy(src, 'main_categories', null, (r) => { r.tenant_id = hqTenant; });
+    copy(src, 'categories', "LOWER(TRIM(name)) != 'fuel'", (r) => {
+      r.tenant_id = hqTenant;
+      r.main_category_id = idBySync('main_categories', r.main_category_sync_id || syncOf('main_categories', r.main_category_id));
+    });
+    copy(src, 'products', "COALESCE(category_id, 0) NOT IN (SELECT id FROM categories WHERE LOWER(TRIM(name)) = 'fuel')", (r) => {
+      r.tenant_id = hqTenant;
+      r.category_id = idBySync('categories', r.category_sync_id || syncOf('categories', r.category_id));
+      r.current_stock = 0;   // HQ has no warehouse: stock lives at the branches
+    });
+    src.close();
+  }
+}
+
+// HQ Purchase: HQ buys from its suppliers for the branches; each branch counts
+// what arrived (its GRN) and HQ confirms it, which puts the stock in the
+// branch and makes what HQ owes the supplier. One purchase at every stage.
+async function hqPurchases(T) {
+  const sup = {};
+  for (const [k, name, phone] of [['lub', 'Total Lubricants Zambia', '0977410022'], ['mill', 'National Milling Corporation', '0966330145'],
+    ['bev', 'Zambian Breweries (soft drinks)', '0955220913'], ['home', 'Unilever Zambia', '0977884410']]) {
+    sup[k] = await call('POST', '/api/hq/suppliers', { name, phone, address: 'Lusaka', contact_person: pick(['Mr Banda', 'Mrs Phiri', 'Ms Tembo']) }, T);
+  }
+  const item = (name) => {
+    const p = db.prepare('SELECT * FROM products WHERE name = ? AND deleted_at IS NULL').get(name);
+    if (!p) throw new Error(`HQ item "${name}" missing`);
+    return p;
+  };
+  const line = (name, qty, cost, slug, destName) => {
+    const p = item(name);
+    return { product_sync_id: p.sync_id, product_name: p.name, unit: p.unit || 'pcs', dispatched_qty: qty, base_price: cost, cost_price: cost, vat_amount: 0, discount_amount: 0, destination_slug: slug, destination_name: destName };
+  };
+  const LUM = ['lumumba', 'Kelete Lumumba Road'];
+  const MM = ['minimart', 'Kelete Mini Mart'];
+  const buy = (supplier, invoice, daysAgo, lines, extra = {}) => call('POST', '/api/hq/purchases', { supplier_id: supplier.id, supplier_name: supplier.name, invoice_number: invoice, date: zambiaDay(daysAgo), notes: null, items: lines, ...extra }, T);
+  const linesOf = (po) => db.prepare('SELECT 1').get() && require(path.join(ROOT, 'backend/config/masterDb')).masterDb.prepare('SELECT * FROM hq_purchase_items WHERE purchase_sync_id = ? ORDER BY id').all(po.sync_id || po.purchase?.sync_id);
+  const poOf = (r) => r.purchase || r;
+  // The screens' own steps (Incoming Stock → Generate GRN): the branch
+  // reports what arrived with the supplier's invoice number, then HQ
+  // generates the GRN from it, which puts the stock in the branch and sends
+  // the GRN to AP Approvals.
+  const report = (po, slug, invoice, qty = (it) => it.dispatched_qty) => call('POST', `/api/branch/po-receipts/${po.sync_id}/confirm`, {
+    branch_slug: slug, supplier_invoice_number: invoice, invoice_attachment: null, credit_notes: [], extras: [],
+    lines: linesOf(po).map((it) => ({ purchase_item_sync_id: it.sync_id, received_qty: qty(it), reason: qty(it) === it.dispatched_qty ? 'OK' : 'Short', notes: qty(it) === it.dispatched_qty ? null : `${it.dispatched_qty - qty(it)} short on arrival` })),
+  }, T);
+  const generate = (po, daysAgo) => call('POST', '/api/hq/grns/generate', {
+    purchase_sync_id: po.sync_id, date: zambiaDay(daysAgo), notes: null,
+    items: linesOf(po).filter((it) => Number(it.received_qty) > 0).map((it) => ({ product_sync_id: it.product_sync_id, product_name: it.product_name, unit: it.unit, quantity: Number(it.received_qty), unit_price: Number(it.cost_price), expiry_date: null, is_extra: false, po_expected_qty: it.dispatched_qty })),
+  }, T);
+
+  // 1. Lubricants for the station, 12 days ago: arrived in full, GRN generated, part-paid.
+  const p1 = poOf(await buy(sup.lub, 'TLZ-50211', 12, [line('Engine Oil 15W-40 5L', 12, 405, ...LUM), line('Engine Oil 5W-30 1L', 36, 92, ...LUM), line('Coolant 5L', 10, 158, ...LUM)]));
+  await report(p1, 'lumumba', 'TLZ-50211');
+  await generate(p1, 11);
+  await call('POST', `/api/hq/suppliers/${sup.lub.id}/payments`, { amount: 5000, payment_date: zambiaDay(5), payment_method: 'Bank', reference: 'EFT 70311', notes: 'Part payment TLZ-50211' }, T);
+  // 2. Staples for the shop, 8 days ago: 3 bags short on arrival; GRN generated for what came.
+  const p2 = poOf(await buy(sup.mill, 'NMC-88120', 8, [line('Mealie Meal Breakfast 25kg', 30, 250, ...MM), line('Mealie Meal Roller 10kg', 40, 93, ...MM), line('Rice 2kg', 40, 47, ...MM)]));
+  await report(p2, 'minimart', 'NMC-88120', (it) => (it.product_name === 'Mealie Meal Roller 10kg' ? 37 : it.dispatched_qty));
+  await generate(p2, 7);
+  // 3. Drinks for the shop, yesterday: on the way — the Mini Mart still has to count it (Incoming Stock).
+  await buy(sup.bev, 'ZB-310045', 1, [line('Coca-Cola 2L', 48, 21.5, ...MM), line('Water 750ml', 96, 4.8, ...MM), line('Maheu 500ml', 72, 6.9, ...MM)]);
+  // 4. Lubricants for the station, today: the station counted it; HQ still has to generate the GRN.
+  const p4 = poOf(await buy(sup.lub, 'TLZ-50388', 0, [line('ATF Gear Oil 1L', 24, 86, ...LUM), line('Brake Fluid 500ml', 24, 44, ...LUM)]));
+  await report(p4, 'lumumba', 'TLZ-50388');
+  // 5. Household for the shop: parked as a draft at HQ, not sent yet.
+  await buy(sup.home, '', 0, [line('Washing Powder 1kg', 24, 37, ...MM), line('Bath Soap', 48, 8.6, ...MM)], { status: 'DRAFT' });
 }
 
 (async () => {
