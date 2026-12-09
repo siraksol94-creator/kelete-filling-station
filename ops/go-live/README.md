@@ -294,6 +294,7 @@ automatically at start-up, once, each in its own transaction.
 | 78 | Deep-test fixes | Shift cash with till sales, credit limit on tickets, tank size, trading day, station clock | — |
 | 79 | Demo data | Demo data for trying the app | — |
 | 80 | Kelete logo | Kelete logo instead of Red Sea's | — |
+| 81 | Form rules and fuel number entry | Supplier/user checks, grouped fuel numbers, tank and delivery rules | — |
 
 Before tagging, on the test machine:
 

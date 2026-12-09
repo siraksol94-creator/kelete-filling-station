@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { isLogin, isPhone, phoneTyping, normalisePhone } from '../ux/contactRules';
+import { useDialog } from '../ux/ForecourtKit';
 import { getUsers, getUserStats, createUser, updateUser, deleteUser, isHqHost } from '../services/api';
 import { FiPlus, FiSearch, FiEdit2, FiTrash2, FiUsers, FiUserCheck, FiUserX, FiShield, FiX, FiEye, FiEyeOff, FiUser, FiMail, FiPhone, FiLock } from 'react-icons/fi';
 import Toast from '../components/Toast';
@@ -173,6 +175,7 @@ const emptyForm = { firstName: '', lastName: '', email: '', password: '', phone:
 const getInitials = (first, last) => `${(first || '')[0] || ''}${(last || '')[0] || ''}`.toUpperCase() || '?';
 
 const Users = () => {
+  const [dialog, ui] = useDialog();   // in-app boxes instead of browser pop-ups
   const [stats, setStats] = useState({ totalUsers: 0, active: 0, inactive: 0, administrators: 0 });
   const [users, setUsers] = useState([]);
   const [search, setSearch] = useState('');
@@ -227,7 +230,7 @@ const Users = () => {
       lastName: user.last_name || '',
       email: user.email || '',
       password: '',
-      phone: user.phone || '',
+      phone: user.phone ? phoneTyping(normalisePhone(user.phone)) : '',
       role: user.role || 'Cashier',
       status: user.status || 'Active',
       isRouteSeller: Number(user.is_route_seller) === 1,
@@ -262,15 +265,31 @@ const Users = () => {
 
   const handleSave = async () => {
     if (!form.firstName.trim() || !form.lastName.trim() || !form.email.trim()) {
-      setError('First name, last name, and email are required.');
+      setError('First name, last name and username (or email) are required.');
+      return;
+    }
+    // 2026-12-09 — the sign-in name is a username (3–40 letters, digits, . _ -)
+    // or an email address; the phone, when given, is 10 digits.
+    if (!isLogin(form.email)) {
+      setError(form.email.includes('@')
+        ? 'That email address does not look right (e.g. mary@kelete.co.zm).'
+        : 'A username is 3 to 40 letters or digits (dot, dash and underscore allowed), with no spaces.');
+      return;
+    }
+    if (form.phone && !isPhone(form.phone)) {
+      setError('The phone number must be 10 digits, e.g. 0977123456.');
       return;
     }
     if (modal === 'add' && !form.password.trim()) {
       setError('Password is required for new users.');
       return;
     }
+    if (form.password && form.password.length < 6) {
+      setError('A password needs at least 6 characters.');
+      return;
+    }
     if (modal === 'edit') {
-      if (!window.confirm('Are you sure you want to update this record?')) return;
+      if (!(await ui.confirm({ title: 'Update user', text: `Save the changes to ${form.firstName} ${form.lastName}?`, okLabel: 'Save' }))) return;
     }
     setSaving(true);
     setError('');
@@ -369,6 +388,7 @@ const Users = () => {
 
   return (
     <div className="page-content">
+      {dialog}
       <div className="page-header">
         <div>
           <h1>User Management</h1>
@@ -527,19 +547,25 @@ const Users = () => {
               </div>
 
               <div style={{ marginBottom: 14 }}>
-                <label style={labelStyle}>Username *</label>
+                <label style={labelStyle} htmlFor="user-login">Username or email *</label>
                 <div style={inputWrap}>
                   <FiMail size={14} style={iconStyle} />
-                  <input style={inputStyle} placeholder="Username" autoComplete="off" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} />
+                  <input id="user-login" style={{ ...inputStyle, ...(form.email && !isLogin(form.email) ? { borderColor: '#d97706' } : null) }} placeholder="e.g. mary.phiri or mary@kelete.co.zm" autoComplete="off" value={form.email}
+                    aria-invalid={form.email && !isLogin(form.email) ? 'true' : undefined}
+                    onChange={e => setForm(f => ({ ...f, email: e.target.value.trim() }))} />
                 </div>
+                {form.email && !isLogin(form.email) && <small className="k-field-hint">{form.email.includes('@') ? 'Not a complete email address yet' : 'Letters, digits, . _ - only; at least 3'}</small>}
               </div>
 
               <div style={{ marginBottom: 14 }}>
-                <label style={labelStyle}>Phone</label>
+                <label style={labelStyle} htmlFor="user-phone">Phone</label>
                 <div style={inputWrap}>
                   <FiPhone size={14} style={iconStyle} />
-                  <input style={inputStyle} placeholder="Phone number" autoComplete="tel" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
+                  <input id="user-phone" type="tel" inputMode="numeric" maxLength={10} style={{ ...inputStyle, ...(form.phone && !isPhone(form.phone) ? { borderColor: '#d97706' } : null) }} placeholder="0977123456 (10 digits)" autoComplete="tel" value={form.phone}
+                    aria-invalid={form.phone && !isPhone(form.phone) ? 'true' : undefined}
+                    onChange={e => setForm(f => ({ ...f, phone: phoneTyping(e.target.value) }))} />
                 </div>
+                {form.phone && !isPhone(form.phone) && <small className="k-field-hint">{form.phone.length} of 10 digits</small>}
               </div>
 
               <div style={{ marginBottom: 14 }}>

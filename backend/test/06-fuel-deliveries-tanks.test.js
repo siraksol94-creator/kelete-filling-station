@@ -5,7 +5,7 @@ setupEnv();
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { startApp } = require('./helpers/app');
-const { seedStaff, seedFuel } = require('./helpers/fixtures');
+const { seedStaff, seedFuel, fuelSupplierId } = require('./helpers/fixtures');
 const { tankLedger } = require('./helpers/invariants');
 const { knownDefect } = require('./helpers/knownDefect');
 
@@ -14,7 +14,7 @@ const T = () => staff.tokens.owner;
 const vol = (id) => db.prepare('SELECT current_volume AS v FROM tanks WHERE id = ?').get(id).v;
 const cost = (id) => db.prepare('SELECT cost_price AS c FROM fuel_grades WHERE id = ?').get(id).c;
 const deliver = (litres, cpl, extra = {}) => app.request('POST', '/api/fuel-deliveries', { token: T(),
-  body: { tank_id: fuel.t1.id, litres_delivered: litres, cost_per_litre: cpl, invoice_number: 'INV-' + litres, ...extra } });
+  body: { supplier_id: fuelSupplierId(db), tank_id: fuel.t1.id, litres_delivered: litres, cost_per_litre: cpl, invoice_number: 'INV-' + litres, ...extra } });
 
 before(async () => {
   app = await startApp(); db = app.db; staff = await seedStaff(app);

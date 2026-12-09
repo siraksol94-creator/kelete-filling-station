@@ -13,7 +13,7 @@ setupEnv();
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { startApp } = require('./helpers/app');
-const { seedStaff, seedFuel, createCustomer } = require('./helpers/fixtures');
+const { seedStaff, seedFuel, createCustomer, fuelSupplierId } = require('./helpers/fixtures');
 const businessTime = require('../config/businessTime');
 
 let app, staff, fuel, product, att;
@@ -84,10 +84,10 @@ test('fuel credit tickets: On Hold and the credit limit apply, as on the till', 
 });
 
 test('a delivery of more litres than the tank holds is refused', async () => {
-  const r = await app.request('POST', '/api/fuel-deliveries', { token: T(), body: { tank_id: fuel.t1.id, litres_delivered: 100000, cost_per_litre: 20 } });
+  const r = await app.request('POST', '/api/fuel-deliveries', { token: T(), body: { supplier_id: fuelSupplierId(app.db), tank_id: fuel.t1.id, litres_delivered: 100000, cost_per_litre: 20 } });
   assert.equal(r.status >= 400, true, r.text);
   assert.match(r.body.error, /more than .* holds \(30,000 L\)/);
-  ok(await app.request('POST', '/api/fuel-deliveries', { token: T(), body: { tank_id: fuel.t1.id, litres_delivered: 5000, cost_per_litre: 20 } }), 'a normal delivery');
+  ok(await app.request('POST', '/api/fuel-deliveries', { token: T(), body: { supplier_id: fuelSupplierId(app.db), tank_id: fuel.t1.id, litres_delivered: 5000, cost_per_litre: 20 } }), 'a normal delivery');
 });
 
 test('Sales Report: an order is found under its trading day', async () => {

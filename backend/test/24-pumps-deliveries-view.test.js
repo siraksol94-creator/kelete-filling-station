@@ -5,7 +5,7 @@ setupEnv();
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { startApp } = require('./helpers/app');
-const { seedStaff, seedFuel } = require('./helpers/fixtures');
+const { seedStaff, seedFuel, fuelSupplierId } = require('./helpers/fixtures');
 
 let app, staff, fuel;
 before(async () => {
@@ -29,7 +29,7 @@ test('pumps list who is on shift at each pump (open shifts only)', async () => {
 
 test('deliveries carry the grade colour and the tank capacity', async () => {
   const T = staff.tokens.owner;
-  const c = await app.request('POST', '/api/fuel-deliveries', { token: T, body: { tank_id: fuel.t1.id, litres_delivered: 5000, cost_per_litre: 20, dip_before: 10000, dip_after: 14980, litres_ordered: 5000 } });
+  const c = await app.request('POST', '/api/fuel-deliveries', { token: T, body: { supplier_id: fuelSupplierId(app.db), tank_id: fuel.t1.id, litres_delivered: 5000, cost_per_litre: 20, dip_before: 10000, dip_after: 14980, litres_ordered: 5000 } });
   assert.ok(c.status < 300, c.text);
   const rows = (await app.request('GET', '/api/fuel-deliveries', { token: T })).body;
   assert.equal(rows[0].tank_capacity, 30000);

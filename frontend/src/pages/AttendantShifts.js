@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import NumberField from '../ux/NumberField';
 import { FiPlus, FiX, FiPlay, FiStopCircle, FiClock, FiCheckCircle, FiTrash2, FiFileText, FiEdit, FiUnlock } from 'react-icons/fi';
 import { getShifts, getShift, openShift, closeShift, getNozzles, getTanks, getPumpsWithNozzles, addShiftCreditSale, reopenShift, deleteShift } from '../services/fuelApi';
 import { getUsers, getCustomers } from '../services/api';
@@ -657,10 +658,10 @@ export default function AttendantShifts() {
                   </select>
                 </label>
                 <label style={S.lbl}>Litres *
-                  <input type="number" step="0.01" value={ticket.litres} onChange={e => setTicket({ ...ticket, litres: e.target.value })} required style={S.input} />
+                  <NumberField value={ticket.litres} onChange={v => setTicket({ ...ticket, litres: v })} required style={S.input} suffix="L" />
                 </label>
                 <label style={S.lbl}>K/L
-                  <input type="number" step="0.01" value={ticket.price_per_litre} onChange={e => setTicket({ ...ticket, price_per_litre: e.target.value })} style={S.input} />
+                  <NumberField decimals={4} value={ticket.price_per_litre} onChange={v => setTicket({ ...ticket, price_per_litre: v })} style={S.input} prefix="K" suffix="/L" />
                 </label>
                 <label style={S.lbl}>Amount
                   <input value={fmtK(Number(ticket.litres || 0) * Number(ticket.price_per_litre || 0))} readOnly style={{ ...S.input, background: '#f1f5f9', fontWeight: 700 }} />
@@ -802,8 +803,8 @@ function PayRow({ label, value, onChange, readOnly, highlight }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 10, alignItems: 'center', padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
       <span style={{ fontSize: 13, color: '#334155', fontWeight: highlight ? 700 : 500 }}>{label}</span>
-      <input type="number" step="0.01" value={value} readOnly={readOnly} onChange={readOnly ? undefined : e => onChange(e.target.value)}
-        style={{ ...S.input, width: 140, textAlign: 'right', background: readOnly ? '#f1f5f9' : '#fff', fontWeight: highlight ? 700 : 500 }} />
+      <NumberField value={value} readOnly={readOnly} onChange={readOnly ? undefined : onChange} aria-label={typeof label === 'string' ? label : undefined} prefix="K"
+        style={{ ...S.input, width: 150, textAlign: 'right', background: readOnly ? '#f1f5f9' : '#fff', fontWeight: highlight ? 700 : 500 }} />
     </div>
   );
 }

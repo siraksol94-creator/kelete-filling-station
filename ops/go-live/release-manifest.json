@@ -595,6 +595,13 @@
    "covers": "Kelete logo",
    "what": "New Kelete mark (fuel drop with a white K and a green road, navy badge; source frontend/src/assets/kelete-mark.svg) in every image the app ships: src/assets/kelete-logo.png, public icon/favicon, electron icon.png/icon.ico, capacitor assets icon/splash, mobile-shell logo, root logo.png and logoPicture1.png (wordmark). The wine-glass emoji from Red Sea replaced on Customer Display, Register and backend/public/admin.html. Images and markup only. No migration.",
    "migrations": []
+  },
+  {
+   "n": 81,
+   "subject": "Forms: suppliers are fuel or shop goods with a 10-digit phone and digits-only account; users get username/email and phone checks; fuel numbers grouped as typed; a tank cannot open above capacity; deliveries need a supplier and suggest the cost per litre (for review)",
+   "covers": "Form rules and fuel number entry",
+   "what": "services/contactRules.js + ux/contactRules.js: phone 10 digits (+260 stored as 0...), account digits only, real email, username 3-40 of letters/digits/._- or an email, one per person, password 6+. Suppliers: Fuel or Shop goods only (existing 'both' kept until edited). Users: checks + in-app confirm. ux/NumberField (numberEntry): fuel numbers grouped as typed (1,000,000) with K / L marks on Tanks, Fuel Deliveries, Pumps, Fuel Grades, tickets, dips, Fuel Cash Report. Tanks: opening and low-stock alert not above capacity (screen and server). Fuel Deliveries: supplier required (screen and server); cost per litre suggested from the tank's grade only (ux/deliveryCost). Tests 43-form-rules, ux numberEntry / contactRules / deliveryCost. No migration.",
+   "migrations": []
   }
  ],
  "migrations": [

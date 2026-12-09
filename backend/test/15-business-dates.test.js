@@ -7,7 +7,7 @@ setupEnv();
 const { test, before, after, describe, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { startApp } = require('./helpers/app');
-const { seedStaff, seedFuel, createCustomer } = require('./helpers/fixtures');
+const { seedStaff, seedFuel, createCustomer, fuelSupplierId } = require('./helpers/fixtures');
 const bt = require('../config/businessTime');
 
 let app, db, staff, fuel, customer;
@@ -71,7 +71,7 @@ describe('a night shift opened at 00:30 Lusaka (22:30 UTC the day before)', () =
     assert.equal(db.prepare('SELECT date FROM shift_credit_sales WHERE shift_id = ?').get(shift.id).date, '2026-11-19');
     ok(await app.request('POST', '/api/tank-dips', { token: T(), body: { tank_id: fuel.t2.id, measured_litres: 9990, shift_type: 'NIGHT' } }), 'dip');
     assert.equal(db.prepare('SELECT dip_date FROM tank_dips WHERE tank_id = ? ORDER BY id DESC').get(fuel.t2.id).dip_date, '2026-11-19');
-    const d = ok(await app.request('POST', '/api/fuel-deliveries', { token: T(), body: { tank_id: fuel.t2.id, fuel_grade_id: fuel.diesel.id, litres_delivered: 100, cost_per_litre: 19 } }), 'delivery');
+    const d = ok(await app.request('POST', '/api/fuel-deliveries', { token: T(), body: { supplier_id: fuelSupplierId(app.db), tank_id: fuel.t2.id, fuel_grade_id: fuel.diesel.id, litres_delivered: 100, cost_per_litre: 19 } }), 'delivery');
     const del = db.prepare('SELECT delivery_date FROM fuel_deliveries WHERE id = ?').get(d.id || d.delivery?.id);
     assert.equal(del.delivery_date, '2026-11-19');
     const mv = db.prepare("SELECT movement_date FROM tank_movements WHERE ref_table = 'fuel_deliveries' ORDER BY id DESC").get();

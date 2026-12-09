@@ -1700,3 +1700,29 @@
 .k-viewing.is-hq { background: #334155; }
 .k-viewing button { background: #fff; color: #0f172a; border: none; border-radius: 8px; padding: 6px 12px; font-weight: 700; font-size: 13px; cursor: pointer; }
 @media (max-width: 640px) { .k-viewbranch { margin-left: 0; } .k-viewbranch span { display: none; } }
+
+/* 2026-12-09 — NumberField: K / L in front of or behind a number box */
+.k-numf { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.k-numf > input { width: 100%; }
+.k-numf-pre, .k-numf-suf {
+  position: absolute; top: 50%; transform: translateY(calc(-50% + 1px));
+  font-size: 13px; font-weight: 800; color: #475569; pointer-events: none; letter-spacing: .02em;
+}
+.k-numf-pre { left: 12px; }
+.k-numf-suf { right: 12px; }
+
+/* 2026-12-09 — New Fuel Delivery: suggested cost per litre */
+.k-dl-sugg { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.k-dl-sugg button {
+  border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; border-radius: 999px;
+  padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; min-height: 30px;
+}
+.k-dl-sugg button b { color: #0f172a; }
+.k-dl-sugg button:hover { border-color: #0e7490; background: #ecfeff; }
+.k-dl-sugg button.on { border-color: #0e7490; background: #0e7490; color: #fff; }
+.k-dl-sugg button.on b { color: #fff; }
+.k-dl-sugg button:focus-visible { outline: 3px solid #0e7490; outline-offset: 2px; }
+
+/* 2026-12-09 — a short note under a field that is not right yet */
+.k-field-hint { color: #b45309; font-size: 11.5px; font-weight: 700; margin-top: 2px; }
+.k-sup-grid input[aria-invalid="true"] { border-color: #d97706; box-shadow: 0 0 0 3px rgba(217, 119, 6, .15); }

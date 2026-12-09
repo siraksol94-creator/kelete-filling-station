@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import NumberField from '../ux/NumberField';
 import { FiPlus, FiEdit2, FiTrash2, FiX, FiZap, FiUser } from 'react-icons/fi';
 // UX-8 — the forecourt view: pump drawings, meter displays, who's on shift.
 import { PageHero, EmptyState, useDialog } from '../ux/ForecourtKit';
@@ -191,7 +192,7 @@ export default function PumpsNozzles() {
                     {tankPickerOptions(tanks).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
                 </label>
-                <label style={S.lbl}>Meter Reading (L)<input type="number" step="0.01" value={nozForm.current_meter_reading} onChange={e => setNozForm({ ...nozForm, current_meter_reading: e.target.value })} style={S.input} /></label>
+                <label style={S.lbl}>Meter Reading<NumberField value={nozForm.current_meter_reading} onChange={v => setNozForm({ ...nozForm, current_meter_reading: v })} style={S.input} suffix="L" /></label>
               </div>
               <div style={S.modalFooter}>
                 <button type="button" onClick={() => setNozForm(null)} style={S.btnSecondary}>Cancel</button>

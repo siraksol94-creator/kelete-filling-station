@@ -10,7 +10,7 @@ setupEnv();
 const { test, before, after, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const { startApp } = require('./helpers/app');
-const { seedStaff, seedFuel } = require('./helpers/fixtures');
+const { seedStaff, seedFuel, fuelSupplierId } = require('./helpers/fixtures');
 
 let app, db, staff, fuel;
 const tok = (who) => staff.tokens[who];
@@ -70,7 +70,7 @@ describe('nozzle meter corrections: supervisors may change the meter, nothing el
 });
 
 describe('fuel deliveries: Managers / Supervisors / Administrators only', () => {
-  const delivery = () => ({ tank_id: fuel.t1.id, fuel_grade_id: fuel.petrol.id, litres_delivered: 500, cost_per_litre: 20 });
+  const delivery = () => ({ supplier_id: fuelSupplierId(app.db), tank_id: fuel.t1.id, fuel_grade_id: fuel.petrol.id, litres_delivered: 500, cost_per_litre: 20 });
   test('a cashier or attendant cannot see, record or delete deliveries', async () => {
     for (const who of ['cashier', 'att1']) {
       assert.equal((await req(who, 'GET', '/api/fuel-deliveries')).status, 403);

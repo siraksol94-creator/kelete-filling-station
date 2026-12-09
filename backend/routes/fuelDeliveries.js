@@ -61,6 +61,12 @@ router.post('/', auth, supervisorsOnly, (req, res) => {
     if (!tank_id || !litres_delivered || !cost_per_litre) {
       throw new Error('tank_id, litres_delivered, cost_per_litre are required');
     }
+    // 2026-12-09 — every delivery is owed to a supplier (Account Payables):
+    // without one it was stock that nobody was owed for.
+    if (!supplier_id) throw new Error('Pick the supplier who delivered this fuel.');
+    if (!db.prepare('SELECT id FROM suppliers WHERE id = ? AND deleted_at IS NULL').get(supplier_id)) {
+      throw new Error('That supplier no longer exists. Pick another one.');
+    }
     const tank = db.prepare('SELECT * FROM tanks WHERE id = ?').get(tank_id);
     if (!tank) throw new Error('Tank not found');
 

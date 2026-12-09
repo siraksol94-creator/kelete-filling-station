@@ -2217,6 +2217,7 @@
    "path": "/fuel-grades",
    "any": true,
    "screens": [
+    "fuel/deliveries",
     "fuel/grades",
     "fuel/tank-dips",
     "fuel/tank-ledger",

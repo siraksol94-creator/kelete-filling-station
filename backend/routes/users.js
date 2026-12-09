@@ -1,4 +1,5 @@
 const router = require('express').Router();
+const { isLogin, isPhone, normalisePhone } = require('../services/contactRules');
 const db = require('../config/database');
 const { auth, adminOnly, readOnlyGuard } = require('../middleware/auth');
 const bcrypt = require('bcrypt');
@@ -55,9 +56,37 @@ router.get('/stats', auth, readOnlyGuard, (req, res) => {
   }
 });
 
+
+// 2026-12-09 — the sign-in name is a username or an email address; a phone,
+// when given, is 10 digits; one sign-in name per person. Returns an error
+// message, or null. `id` is the user being edited (left out when adding).
+function checkContact({ email, phone, password }, id = null, existing = null) {
+  if (email !== undefined) {
+    const login = String(email || '').trim();
+    if (!login) return 'Enter a username or email address.';
+    const changedLogin = !existing || String(existing.email || '') !== login;
+    if (changedLogin && !isLogin(login)) {
+      return login.includes('@') ? 'That email address does not look right.'
+        : 'A username is 3 to 40 letters or digits (dot, dash and underscore allowed), with no spaces.';
+    }
+    const clash = db.prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND deleted_at IS NULL AND id != ?').get(login, id || -1);
+    if (clash) return `"${login}" is already used by another user.`;
+  }
+  if (phone !== undefined && phone !== null && String(phone).trim() !== '') {
+    const changedPhone = !existing || String(existing.phone || '') !== String(phone);
+    if (changedPhone && !isPhone(phone)) return 'The phone number must be 10 digits, e.g. 0977123456.';
+  }
+  if (password !== undefined && password !== null && password !== '' && String(password).length < 6) return 'A password needs at least 6 characters.';
+  return null;
+}
+
 router.post('/', auth, adminOnly, async (req, res) => {
   try {
-    const { firstName, lastName, email, password, phone, role, permissions, isRouteSeller } = req.body;
+    const { firstName, lastName, email, password, role, permissions, isRouteSeller } = req.body;
+    if (!password) return res.status(400).json({ error: 'A new user needs a password.' });
+    const bad = checkContact({ email, phone: req.body.phone, password });
+    if (bad) return res.status(400).json({ error: bad });
+    const phone = req.body.phone ? normalisePhone(req.body.phone) : null;
     const hashedPassword = await bcrypt.hash(password, 10);
     const tenantId = syncConfig.getTenantId(req);
     const { branchId, deviceId } = syncConfig.getConfig();
@@ -94,7 +123,12 @@ function isLastActiveAdmin(targetId) {
 // POST /auth/change-password, which is untouched.
 router.put('/:id', auth, adminOnly, async (req, res) => {
   try {
-    const { firstName, lastName, email, phone, role, permissions, status, password, isRouteSeller } = req.body;
+    const { firstName, lastName, email, role, permissions, status, password, isRouteSeller } = req.body;
+    const before = db.prepare('SELECT email, phone FROM users WHERE id = ? AND deleted_at IS NULL').get(req.params.id);
+    if (!before) return res.status(404).json({ error: 'User not found' });
+    const bad = checkContact({ email, phone: req.body.phone, password }, Number(req.params.id), before);
+    if (bad) return res.status(400).json({ error: bad });
+    const phone = req.body.phone && String(req.body.phone) !== String(before.phone || '') ? normalisePhone(req.body.phone) : req.body.phone;
     // S2 — refuse to demote or deactivate the last active Administrator,
     // which would lock everyone out of user management.
     const losingAdmin = (role !== undefined && role !== 'Administrator')

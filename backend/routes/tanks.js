@@ -145,12 +145,30 @@ router.get('/group/:code/bin-card', auth, (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// 2026-12-09 — capacity above 0; opening balance and low-stock alert between
+// 0 and the capacity. Thrown as a 400 with words a person can act on.
+function checkLitres({ capacity, opening = null, low = null }) {
+  const fmt = (v) => `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })} L`;
+  const cap = Number(capacity);
+  if (!(cap > 0)) throw Object.assign(new Error('The capacity must be more than 0 litres.'), { status: 400 });
+  if (opening != null && opening !== '') {
+    const o = Number(opening);
+    if (!Number.isFinite(o) || o < 0) throw Object.assign(new Error('The opening balance cannot be below 0 litres.'), { status: 400 });
+    if (o > cap) throw Object.assign(new Error(`The opening balance (${fmt(o)}) is more than the tank holds (${fmt(cap)}).`), { status: 400 });
+  }
+  if (low != null && low !== '' && Number(low) > cap) {
+    throw Object.assign(new Error(`The low-stock alert (${fmt(low)}) cannot be more than the tank holds (${fmt(cap)}).`), { status: 400 });
+  }
+}
+
 router.post('/', auth, adminOnly, (req, res) => {
   const tx = db.transaction(() => {
     const { code, name, fuel_grade_id, capacity_litres, current_volume = 0, low_stock_litres = 1000, vessel_count = 1, group_code = null, branch_id = null } = req.body;
     if (!code || !name || !fuel_grade_id || !capacity_litres) {
       throw new Error('code, name, fuel_grade_id, capacity_litres are required');
     }
+    // 2026-12-09 — a tank cannot start with more fuel than it holds.
+    checkLitres({ capacity: capacity_litres, opening: current_volume, low: req.body.low_stock_litres ?? null });
     // Create with ZERO current_volume; opening balance goes in through the
     // ledger so there's a traceable 'opening' row with a date and user.
     const info = db.prepare(`
@@ -167,7 +185,7 @@ router.post('/', auth, adminOnly, (req, res) => {
     }
     return db.prepare('SELECT * FROM tanks WHERE id = ?').get(info.lastInsertRowid);
   });
-  try { res.status(201).json(tx()); } catch (e) { res.status(400).json({ error: e.message }); }
+  try { res.status(201).json(tx()); } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 });
 
 // Update: metadata is safe to edit directly (code, name, grade, capacity,
@@ -197,6 +215,11 @@ router.put('/:id', auth, adminOnly, (req, res) => {
     const openingDelta = (b.opening_litres != null && b.opening_litres !== '')
       ? Number((Number(b.opening_litres) - currentOpening).toFixed(4)) : 0;
     if (!isFinite(openingDelta)) throw new Error('opening_litres must be a number');
+    checkLitres({
+      capacity: b.capacity_litres != null ? b.capacity_litres : existing.capacity_litres,
+      opening: (b.opening_litres != null && b.opening_litres !== '') ? b.opening_litres : null,
+      low: b.low_stock_litres != null ? b.low_stock_litres : null,
+    });
     if (openingDelta !== 0 && !isActiveAdmin(req)) {
       throw Object.assign(new Error('Only an Administrator can correct a tank opening balance.'), { status: 403 });
     }

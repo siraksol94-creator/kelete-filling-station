@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import NumberField from '../ux/NumberField';
 import { FiActivity, FiRefreshCw, FiCheckCircle, FiClock } from 'react-icons/fi';
 import { getTankDips, saveTankDip } from '../services/fuelApi';
 import { useAuth } from '../context/AuthContext';
@@ -144,12 +145,12 @@ export default function TankDips({ embedded = false } = {}) {
                   <td style={S.td}><span style={{ ...S.pill(row.grade_color || '#64748b'), whiteSpace: 'nowrap' }}>{row.grade_name || '-'}</span></td>
                   <td style={{ ...S.tdR, whiteSpace: 'nowrap' }}>{fmtL(row.book_volume)}</td>
                   <td style={S.tdR}>
-                    <input type="number" step="0.01" min="0" inputMode="decimal" value={ip.measured || ''}
+                    <NumberField value={ip.measured || ''}
                       disabled={fullyPosted}
                       data-k-dip={idx}
                       aria-label={`Measured litres for ${row.tank_code}`}
                       aria-invalid={fieldError(ip.measured) ? 'true' : undefined}
-                      onChange={e => setEdits({ ...edits, [key]: { ...ip, measured: e.target.value } })}
+                      onChange={v => setEdits({ ...edits, [key]: { ...ip, measured: v } })}
                       onKeyDown={e => {
                         if (e.key !== 'Enter') return;
                         e.preventDefault();

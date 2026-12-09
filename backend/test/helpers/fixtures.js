@@ -58,4 +58,15 @@ async function createCustomer(app, token, name = 'Fleet Transport Ltd') {
   return r.body;
 }
 
-module.exports = { PASSWORD, createUser, login, seedStaff, seedFuel, createCustomer };
+// 2026-12-09 — a fuel delivery needs a supplier. One plain fuel supplier,
+// written straight into the table (so screens counting suppliers through the
+// API are not surprised), made once per database.
+function fuelSupplierId(db) {
+  const found = db.prepare("SELECT id FROM suppliers WHERE name = 'Test Fuel Supplier'").get();
+  if (found) return found.id;
+  const tenantId = db.prepare("SELECT value FROM sync_config WHERE key = 'tenant_id'").get()?.value || null;
+  return db.prepare("INSERT INTO suppliers (name, supplies, sync_id, tenant_id, created_at, updated_at) VALUES ('Test Fuel Supplier', 'fuel', ?, ?, datetime('now'), datetime('now'))")
+    .run(randomUUID(), tenantId).lastInsertRowid;
+}
+
+module.exports = { PASSWORD, createUser, login, seedStaff, seedFuel, createCustomer, fuelSupplierId };

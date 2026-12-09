@@ -239,7 +239,7 @@ async function fuelStation() {
     const sup = {
       puma: await supplier(T, 'Puma Energy Zambia', 'Fuel', 'fuel', '30 days', '1001234567'),
       engen: await supplier(T, 'Engen Petroleum Zambia', 'Fuel', 'fuel', '30 days', '1002345678'),
-      lub: await supplier(T, 'Lusaka Lubricants Ltd', 'Lubricants', 'both', '14 days'),
+      lub: await supplier(T, 'Lusaka Lubricants Ltd', 'Lubricants', 'shop', '14 days'),
       bev: await supplier(T, 'Varun Beverages Zambia', 'Drinks', 'shop', 'Cash on delivery'),
     };
     const cust = {
