@@ -95,3 +95,19 @@ export function isFuelItem(item) {
 export function tillItems(items) {
   return shopItems(items).filter((i) => !isFuelItem(i));
 }
+
+// 2026-12-09 — HQ Purchase: the user first picks who the purchase is for
+// ('fuel' = fuel stations, 'shop' = shops). Only items sold there are
+// offered — items with a category sold at that kind or at both. Fuel itself
+// (category Fuel = a fuel grade) isn't bought here: it reaches a station's
+// tanks as a Fuel Delivery. Items with no category can't be bought yet.
+export function purchasableFor(items, buyFor) {
+  if (buyFor !== 'fuel' && buyFor !== 'shop') return [];
+  return (items || []).filter((p) => p && p.category_id && !isFuelItem(p) && soldAtFits(p.category_sold_at, buyFor));
+}
+// The type a saved purchase was raised for: its branch's kind, else its items'.
+export function initialBuyFor(destKind, lineKind) {
+  if (destKind === 'fuel' || destKind === 'shop') return destKind;
+  if (lineKind === 'fuel' || lineKind === 'shop') return lineKind;
+  return '';
+}

@@ -84,3 +84,20 @@ test('fuel items (category Fuel) stay off the till but in Item Details', async (
   assert.deepEqual(tillItems([dsl, oil]).map((i) => i.code), ['LUB1']);
   assert.deepEqual(shopItems([dsl, oil]).map((i) => i.code), ['DSL95', 'LUB1']);
 });
+
+test('HQ Purchase: only items for the chosen type; fuel grades and uncategorised never', async () => {
+  const { purchasableFor, initialBuyFor } = await import('../../src/ux/itemRules');
+  const items = [
+    { code: 'BK1', category_id: 1, category_sold_at: 'shop' },
+    { code: 'LUB1', category_id: 2, category_sold_at: 'fuel' },
+    { code: 'COKE', category_id: 3, category_sold_at: null },
+    { code: 'DSL95', category_id: 4, category_sold_at: 'fuel', category_name: 'Fuel' },
+    { code: 'CHIPS' },
+  ];
+  assert.deepEqual(purchasableFor(items, 'shop').map((i) => i.code), ['BK1', 'COKE']);
+  assert.deepEqual(purchasableFor(items, 'fuel').map((i) => i.code), ['LUB1', 'COKE']);
+  assert.deepEqual(purchasableFor(items, ''), []);
+  assert.equal(initialBuyFor('shop', 'fuel'), 'shop');
+  assert.equal(initialBuyFor(null, 'fuel'), 'fuel');
+  assert.equal(initialBuyFor(null, 'both'), '');
+});

@@ -546,6 +546,13 @@
    "covers": "Fuel grades",
    "what": "services/fuelItems.js: saving an item whose category is Fuel creates or updates the fuel grade with the item's code (name, selling price, active); adding or repricing a grade on Fuel Grades creates or updates its item (a Fuel category is created if missing). Credit and 1Card tickets use the grade's item instead of a hidden FUEL-<code> product (older ones still work). Fuel items stay off the POS, Sales Inventory and Bin Card (ux/itemRules isFuelItem) and out of the Dashboard's shelf stock; Item Details explains them. Tests 40-fuel-items-grades, 05 updated. No migration.",
    "migrations": []
+  },
+  {
+   "n": 74,
+   "subject": "HQ Purchase: choose Fuel stations or Shops first; only that type's items and branches are offered, and fuel itself is ordered as a Fuel Delivery (for review)",
+   "covers": "HQ Purchase",
+   "what": "pages/HqPurchases.js: a required 'Buying for' choice (Fuel stations / Shops) comes first; until it is made the rest of the form is inactive. The item picker lists only items whose category is sold at that type or at both (ux/itemRules purchasableFor); the Destination list only that type's branches. The type can't change while items are on the purchase. A saved draft opens on its branch's type. Server (routes/hqPurchases.js): category looked up by id or sync id (an item with only a category_id was called uncategorised), and fuel items (category Fuel) are refused: fuel reaches a station's tanks as a Fuel Delivery. No migration.",
+   "migrations": []
   }
  ],
  "migrations": [

@@ -17,7 +17,7 @@ import Portal from '../utils/Portal';
 import { useSort, SortTh } from '../components/SortableTable';
 import { usePurchaseTrace, TraceSearchBox, TracePanel, TrackButton } from '../components/PurchaseTrace';
 import { businessToday } from '../utils/businessDate';
-import { purchaseKind, purchaseLineProblem, destinationsFor, soldAtBadge } from '../ux/itemRules';
+import { purchaseKind, purchaseLineProblem, destinationsFor, soldAtBadge, purchasableFor, initialBuyFor } from '../ux/itemRules';
 import { kindOfBranch } from '../ux/branchType';
 
 // Read-only twins of the entry form's label and input, so the View modal
@@ -550,9 +550,26 @@ function CreatePurchaseModal({ branches, draft, onClose, onCreated, onError }) {
     return { product_sync_id: it.product_sync_id, name: p?.name || it.product_name || '',
              has_category: p ? !!p.category_id : true, sold_at: p?.category_sold_at };
   });
-  const buyKind = purchaseKind(lineFacts);
+  const lineKind = purchaseKind(lineFacts);
   const destKind = destBranch ? kindOfBranch(destBranch) : null;
-  const allowedDest = destinationsFor(branches, buyKind, kindOfBranch);
+  // 2026-12-09 — "Buying for" is chosen first (fuel stations or shops); it
+  // decides the items and the branches offered. A saved draft starts on the
+  // type of its branch or items.
+  const [buyFor, setBuyFor] = useState(() => initialBuyFor(
+    draft?.items?.[0]?.destination_slug ? kindOfBranch(branches.find(b => b.slug === draft.items[0].destination_slug) || {}) : null, null));
+  useEffect(() => {
+    if (!buyFor) { const k = initialBuyFor(destKind, lineKind); if (k) setBuyFor(k); }
+  }, [destKind, lineKind]);   // (once branches/items load for a saved draft)
+  const buyKind = buyFor || lineKind;
+  const allowedDest = buyFor ? destinationsFor(branches, buyFor, kindOfBranch).filter(b => kindOfBranch(b) === buyFor) : [];
+  const pickable = purchasableFor(hqProducts, buyFor);
+  const hasLines = items.some(it => it.product_sync_id);
+  const chooseBuyFor = (k) => {
+    if (k === buyFor) return;
+    if (hasLines) { onError('Remove the items first: a purchase is for fuel stations or for shops, not both.'); return; }
+    setBuyFor(k);
+    if (destBranch && kindOfBranch(destBranch) !== k) setDestinationSlug('');
+  };
   const lineProblems = lineFacts.map(l => (hqProducts.length ? purchaseLineProblem(l, buyKind, destKind) : null));
 
   function newItem() {
@@ -776,6 +793,7 @@ function CreatePurchaseModal({ branches, draft, onClose, onCreated, onError }) {
     // v1.9.19 — single destination for the entire PO. Stamp it onto every
     // line so the backend (which still validates per-line destination_slug)
     // accepts the payload unchanged.
+    if (!buyFor) return onError('Choose who this purchase is for: fuel stations or shops.');
     if (!destinationSlug) return onError('Pick a destination branch for this PO.');
     const firstProblem = lineProblems.find(Boolean);
     if (firstProblem && !asDraft) return onError(firstProblem);
@@ -878,7 +896,19 @@ function CreatePurchaseModal({ branches, draft, onClose, onCreated, onError }) {
         </div>
 
         <div style={{ padding: 16, overflowY: 'auto', flex: 1 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', gap: 12, marginBottom: 14 }}>
+          <fieldset style={{ border: 'none', padding: 0, margin: '0 0 14px' }}>
+            <legend style={{ ...lbl, marginBottom: 6 }}>Buying for <span style={{ color: '#dc2626' }}>*</span></legend>
+            <div role="radiogroup" style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              {[['fuel', 'Fuel stations', 'Lubricants and other forecourt items'], ['shop', 'Shops (grocery)', 'Bread, drinks, snacks and other shop items']].map(([k, label, sub]) => (
+                <label key={k} className={`k-buyfor is-${k}${buyFor === k ? ' on' : ''}`}>
+                  <input type="radio" name="buy-for" checked={buyFor === k} onChange={() => chooseBuyFor(k)} />
+                  <span><b>{label}</b><small>{sub}</small></span>
+                </label>
+              ))}
+            </div>
+            {!buyFor && <div style={{ marginTop: 6, fontSize: 12.5, color: '#b45309' }}>Choose this first: it decides which items and branches you can pick.</div>}
+          </fieldset>
+          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', gap: 12, marginBottom: 14, opacity: buyFor ? 1 : 0.5, pointerEvents: buyFor ? 'auto' : 'none' }} aria-disabled={!buyFor}>
             <div>
               <label style={lbl}>Supplier <span style={{ color: '#dc2626' }}>*</span></label>
               {/* v1.9.0 — strict supplier picker. Same pattern as GRN page:
@@ -942,10 +972,9 @@ function CreatePurchaseModal({ branches, draft, onClose, onCreated, onError }) {
                 {allowedDest.map(b => <option key={b.slug} value={b.slug}>{b.name}</option>)}
                 {destBranch && !allowedDest.includes(destBranch) && <option value={destBranch.slug}>{destBranch.name} (doesn't fit)</option>}
               </select>
-              {buyKind !== 'both' && (
+              {buyFor && (
                 <div style={{ marginTop: 4, fontSize: 11.5, color: '#475569' }}>
-                  <span className={`k-kind k-kind-${buyKind}`}>{buyKind === 'fuel' ? 'Fuel stations' : 'Shops'} only</span>{' '}
-                  because of the first {buyKind === 'fuel' ? 'fuel-station' : 'shop'} item.
+                  <span className={`k-kind k-kind-${buyFor}`}>{buyFor === 'fuel' ? 'Fuel stations' : 'Shops'} only</span>
                 </div>
               )}
             </div>
@@ -1052,7 +1081,7 @@ function CreatePurchaseModal({ branches, draft, onClose, onCreated, onError }) {
                             of a typeable input. */}
                         {hqProducts.length > 0 ? (
                           <ItemPicker
-                            products={hqProducts}
+                            products={pickable}
                             badgeFor={soldAtBadge}
                             text={it.product_text || ''}
                             selected={!!it.product_sync_id}

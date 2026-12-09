@@ -1681,3 +1681,12 @@
 .k-sup-stmt-tools input { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; }
 .k-sup-table tfoot td { border-top: 2px solid #0f172a; }
 @media (max-width: 640px) { .k-sup-grid { grid-template-columns: 1fr; } }
+
+/* ─── 2026-12-09 · HQ Purchase "Buying for" (pages/HqPurchases.js) ──────── */
+.k-buyfor { display: flex; align-items: flex-start; gap: 10px; min-width: 240px; flex: 1 1 240px; padding: 10px 14px; border: 1.5px solid #cbd5e1; border-radius: 10px; background: #fff; cursor: pointer; }
+.k-buyfor input { margin-top: 3px; }
+.k-buyfor span { display: flex; flex-direction: column; gap: 2px; }
+.k-buyfor b { font-size: 14px; color: #0f172a; }
+.k-buyfor small { font-size: 12px; color: #475569; }
+.k-buyfor.is-fuel.on { border-color: var(--k-fuel); background: var(--k-fuel-bg); }
+.k-buyfor.is-shop.on { border-color: var(--k-shop); background: var(--k-shop-bg); }
