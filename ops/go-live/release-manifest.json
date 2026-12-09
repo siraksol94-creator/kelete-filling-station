@@ -629,6 +629,13 @@
    "covers": "Fresh HQ install fix",
    "what": "config/masterDb.js: the invoice columns of hq_grn_items (base_price, vat_amount, discount_amount) and the credit-note columns were added before those tables were created, so on a brand-new master.db they were never added and Generate GRN failed ('no column named base_price'). A second, idempotent pass after all tables exist. Existing installs unchanged. Test 46-master-fresh-install.",
    "migrations": []
+  },
+  {
+   "n": 85,
+   "subject": "Item Details: Default unit and Returnable Container (crates) hidden (for review)",
+   "covers": "Item Details tidy",
+   "what": "pages/ItemDetails.js: the Default unit (GRN/SIV/POS) and Returnable Container (crate, units per container) sections are hidden behind SHOW_UNIT_AND_CRATE = false. Hidden, not removed: saved values are kept and still used.",
+   "migrations": []
   }
  ],
  "migrations": [

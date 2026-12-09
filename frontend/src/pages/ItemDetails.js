@@ -19,6 +19,9 @@ import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
 import { matchTokens } from '../utils/tokenSearch';
 import { SHOW_ZRA } from '../ux/zraSwitch';
 
+// 2026-12-09 — Default unit and Returnable Container sections (hidden).
+const SHOW_UNIT_AND_CRATE = false;
+
 const API_BASE = process.env.REACT_APP_API_URL?.replace('/api', '') || 'http://localhost:5300';
 
 // 2026-09-02 — "Push Prices to All Branches" HIDDEN at the user's request:
@@ -1641,6 +1644,11 @@ const ItemDetails = () => {
               </div>
               )}
 
+              {/* 2026-12-09 — "Default unit" and "Returnable Container" are hidden
+                  (decision 2026-12-09: not used at Kelete's stations and shops).
+                  Hidden, not removed: an item's saved values are kept and still
+                  used; set SHOW_UNIT_AND_CRATE to true to show them again. */}
+              {SHOW_UNIT_AND_CRATE && (<>
               {/* Default unit — auto-selected on GRN/SIV/POS lines (instead of always defaulting to base). */}
               <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 10, padding: 14, marginTop: 12 }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: '#1e40af', marginBottom: 6 }}>Default unit (auto-selected on GRN, SIV, POS)</div>
@@ -1697,6 +1705,7 @@ const ItemDetails = () => {
                   </div>
                 </div>
               </div>
+              </>)}
               </>)}{/* end tab===details block B — packagings/default/container */}
               {tab === 'pricing' && (<>
               {/* v1.7.2 (Grocery pattern): one Opening input per unit (base + each

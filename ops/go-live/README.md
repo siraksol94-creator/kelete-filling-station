@@ -298,6 +298,7 @@ automatically at start-up, once, each in its own transaction.
 | 82 | HQ demo; HQ pays fuel suppliers only | HQ demo, HQ pays fuel suppliers only | — |
 | 83 | HR & Payroll + batch salary payment | HR from main + batch pay | 19, 20, 21, 22, 23 |
 | 84 | Fresh HQ install fix | Generate GRN on a new HQ | — |
+| 85 | Item Details tidy | Default unit and crates hidden | — |
 
 Before tagging, on the test machine:
 
