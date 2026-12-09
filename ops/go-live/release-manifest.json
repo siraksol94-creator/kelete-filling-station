@@ -602,6 +602,13 @@
    "covers": "Form rules and fuel number entry",
    "what": "services/contactRules.js + ux/contactRules.js: phone 10 digits (+260 stored as 0...), account digits only, real email, username 3-40 of letters/digits/._- or an email, one per person, password 6+. Suppliers: Fuel or Shop goods only (existing 'both' kept until edited). Users: checks + in-app confirm. ux/NumberField (numberEntry): fuel numbers grouped as typed (1,000,000) with K / L marks on Tanks, Fuel Deliveries, Pumps, Fuel Grades, tickets, dips, Fuel Cash Report. Tanks: opening and low-stock alert not above capacity (screen and server). Fuel Deliveries: supplier required (screen and server); cost per litre suggested from the tank's grade only (ux/deliveryCost). Tests 43-form-rules, ux numberEntry / contactRules / deliveryCost. No migration.",
    "migrations": []
+  },
+  {
+   "n": 82,
+   "subject": "Head Office demo on a PC (RUN-DEMO.bat hq) with the fuel station and the shop as its branches; HQ's Owed-by-stations list and Pay keep to fuel suppliers (for review)",
+   "covers": "HQ demo; HQ pays fuel suppliers only",
+   "what": "make-demo-data.js also makes demo-data/hq (HQ book + master.db + COPIES of fuel.db/shop.db as tenants lumumba/minimart). RUN-DEMO.bat hq starts server-tenant.js on 5304 and ops/demo-data/hq-proxy.js on 5303 (marks requests keletezm.com, as Nginx does). services/api.js: REACT_APP_KELETE_DEMO=hq|branch (set only by RUN-DEMO) decides HQ or branch on localhost; unset in real builds. hqStationPayables: only fuel suppliers (marked Fuel, or older records with fuel deliveries / 1Card) are listed and payable by HQ; shop-goods suppliers refused (NOT_FUEL_SUPPLIER). Test 38 extended. No migration.",
+   "migrations": []
   }
  ],
  "migrations": [

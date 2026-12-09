@@ -24,8 +24,15 @@ export const isElectronUa = () => {
   try { return /electron/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || ''); }
   catch { return false; }
 };
+// 2026-12-09 — demo on a PC (ops/demo-data/RUN-DEMO.bat): the launcher says
+// whether these screens are Head Office or a branch, so localhost can be
+// either without editing this file. Unset in every real build: unchanged.
+let DEMO_SIDE = '';
+try { DEMO_SIDE = process.env.REACT_APP_KELETE_DEMO || ''; } catch { /* not a CRA build */ }
 export const isHqHost = () => {
   try {
+    if (DEMO_SIDE === 'hq') return true;
+    if (DEMO_SIDE === 'branch') return false;
     if (isElectronUa()) return false;
     return HQ_HOSTS.has(window.location.hostname);
   } catch { return false; }

@@ -295,6 +295,7 @@ automatically at start-up, once, each in its own transaction.
 | 79 | Demo data | Demo data for trying the app | — |
 | 80 | Kelete logo | Kelete logo instead of Red Sea's | — |
 | 81 | Form rules and fuel number entry | Supplier/user checks, grouped fuel numbers, tank and delivery rules | — |
+| 82 | HQ demo; HQ pays fuel suppliers only | HQ demo, HQ pays fuel suppliers only | — |
 
 Before tagging, on the test machine:
 

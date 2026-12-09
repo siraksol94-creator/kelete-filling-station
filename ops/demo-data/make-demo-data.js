@@ -6,6 +6,8 @@
 // Makes two NEW databases in the demo-data folder at the top of the project:
 //   demo-data/fuel.db  — "Kelete Lumumba Road" filling station
 //   demo-data/shop.db  — "Kelete Mini Mart" grocery shop
+//   demo-data/hq/      — Head Office: its own book, plus COPIES of the two
+//                        above as its branches "lumumba" and "minimart"
 // each with two weeks of trading: staff, items, suppliers, customers, fuel
 // grades, tanks, pumps, shifts, deliveries, goods received, sales, credit and
 // 1Card tickets, expenses, payments and cash reports.
@@ -15,7 +17,7 @@
 // back to its own date and hour. The script refuses to touch a database that
 // already exists, never connects to anything but this PC, and never reads or
 // changes any other database. Start the app on one of them with
-// ops\demo-data\RUN-DEMO.bat fuel   (or shop).
+// ops\demo-data\RUN-DEMO.bat fuel   (or shop, or hq).
 //
 // Sign in as admin@kelete.test / Kelete2026!  (staff: see STAFF below).
 
@@ -45,7 +47,21 @@ if (!process.argv.includes('--one')) {
     const r = spawnSync(process.execPath, [__filename, '--one', kind, file], { stdio: 'inherit', cwd: path.join(ROOT, 'backend') });
     if (r.status !== 0) { console.error(`✗ ${kind}.db failed — nothing else was touched.`); process.exit(1); }
   }
-  console.log('\nDone. Start one with:  ops\\demo-data\\RUN-DEMO.bat fuel   (or shop)');
+  // Head Office: its own book + copies of the two branches (never the originals)
+  const hqDir = path.join(OUT, 'hq');
+  if (fs.existsSync(path.join(hqDir, 'hq.db')) && !replace) {
+    console.log('• hq already exists — kept as it is (add --replace to make it again).');
+  } else {
+    if (fs.existsSync(hqDir)) {
+      const keep = `${hqDir}.old-${Date.now()}`;
+      fs.renameSync(hqDir, keep);
+      console.log(`• the old hq folder was renamed to ${path.basename(keep)}`);
+    }
+    console.log('• making hq (Head Office with the two branches) …');
+    const r = spawnSync(process.execPath, [__filename, '--one', 'hq', path.join(hqDir, 'hq.db')], { stdio: 'inherit', cwd: path.join(ROOT, 'backend') });
+    if (r.status !== 0) { console.error('✗ hq failed — nothing else was touched.'); process.exit(1); }
+  }
+  console.log('\nDone. Start one with:  ops\\demo-data\\RUN-DEMO.bat fuel   (or shop, or hq)');
   console.log(`Sign in: ${ADMIN.email} / ${ADMIN.password}`);
   process.exit(0);
 }
@@ -54,12 +70,13 @@ if (!process.argv.includes('--one')) {
 const KIND = process.argv[process.argv.indexOf('--one') + 1];
 const FILE = process.argv[process.argv.indexOf('--one') + 2];
 if (fs.existsSync(FILE)) { console.error('refusing: database already exists'); process.exit(1); }
-const FILES = FILE.replace(/\.db$/, '-files');
+const FILES = KIND === 'hq' ? path.dirname(FILE) : FILE.replace(/\.db$/, '-files');
 const crypto = require('crypto');
 Object.assign(process.env, {
   KELETE_NO_AUTOSTART: '1', NODE_ENV: 'production',
   DB_PATH: FILE,
   MASTER_DB_PATH: path.join(FILES, 'master.db'), TENANTS_DIR: path.join(FILES, 'tenants'),
+  ...(KIND === 'hq' ? { UPLOADS_DIR: path.join(FILES, 'uploads') } : {}),
   UPLOADS_DIR: path.join(FILES, 'uploads'), CHAT_FILES_DIR: path.join(FILES, 'chat-files'),
   KELETE_BACKUP_DIR: path.join(FILES, 'backups'),
   JWT_SECRET: crypto.randomBytes(32).toString('hex'),
@@ -422,12 +439,34 @@ async function shop() {
   }
 }
 
+// ── Head Office ──────────────────────────────────────────────────────────────
+// HQ's own book (its Administrator, business name) and the two demo branches
+// registered with it, as on the VPS. The branches are COPIES of fuel.db and
+// shop.db, so trying HQ never changes the branch demos.
+async function headOffice() {
+  const T = await setup('Kelete Investment HQ', 'fuel');
+  await user(T, 'Grace', 'Mulenga', 'accounts@kelete.test', 'Manager', ['All']);
+  const tenants = path.join(FILES, 'tenants');
+  fs.mkdirSync(tenants, { recursive: true });
+  const Database = require(require.resolve('better-sqlite3', { paths: [path.join(ROOT, 'backend')] }));
+  const master = require(path.join(ROOT, 'backend/config/masterDb'));
+  for (const [kind, slug, name] of [['fuel', 'lumumba', 'Kelete Lumumba Road'], ['shop', 'minimart', 'Kelete Mini Mart']]) {
+    const src = path.join(OUT, `${kind}.db`);
+    if (!fs.existsSync(src)) throw new Error(`${kind}.db is missing — make the branch demos first`);
+    // a clean single-file copy, even if the branch demo is open in the app
+    const from = new Database(src, { readonly: true, fileMustExist: true });
+    await from.backup(path.join(tenants, `${slug}.db`));
+    from.close();
+    if (!master.isRegistered(slug)) master.registerTenant(slug, name, ADMIN.email);
+  }
+}
+
 (async () => {
   const server = http.createServer(app);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
   try {
-    if (KIND === 'fuel') await fuelStation(); else await shop();
+    if (KIND === 'fuel') await fuelStation(); else if (KIND === 'hq') await headOffice(); else await shop();
     const n = (t) => { try { return db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n; } catch (_) { return 0; } };
     console.log(`  ✓ ${KIND}.db: ${n('users')} staff, ${n('products')} items, ${n('orders')} sales, ${n('attendant_shifts')} shifts, ${n('fuel_deliveries')} fuel deliveries, ${n('grn')} goods received`);
     server.close();

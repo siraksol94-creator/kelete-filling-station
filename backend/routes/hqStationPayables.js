@@ -64,6 +64,17 @@ function openBranch(slug) {
   return { t, bdb, tenantId: bookTenant(bdb, t.tenant_id) };
 }
 
+// 2026-12-09 — HQ pays the FUEL suppliers (decision 2026-12-09); each branch
+// pays its own shop-goods suppliers. A fuel supplier: marked Fuel, or (older
+// "both" / unmarked records) one this branch has had fuel deliveries or 1Card
+// tickets from. Shop-goods suppliers are left out of HQ's list and refused by Pay.
+function isFuelSupplier(row, supplies) {
+  const v = String(supplies || '').toLowerCase();
+  if (v === 'fuel') return true;
+  if (v === 'shop') return false;
+  return Number(row.fuel_purchases || 0) > 0 || Number(row.offset_1card || 0) > 0;
+}
+
 router.get('/', hqAuth, (req, res) => {
   try {
     const stations = [];
@@ -76,10 +87,13 @@ router.get('/', hqAuth, (req, res) => {
       if (!tenantId) continue;
       let rows = [];
       try { rows = ledgerRows(bdb, tenantId); } catch (_) { rows = []; }
+      let suppliesOf = new Map();
+      try { suppliesOf = new Map(bdb.prepare('SELECT id, supplies FROM suppliers').all().map((x) => [x.id, x.supplies])); } catch (_) { /* older book */ }
       const suppliers = rows
         .filter((r) => Math.abs(r.balance) > 0.005 || r.total_purchases > 0)
+        .filter((r) => isFuelSupplier(r, suppliesOf.get(r.id)))
         .map((r) => ({
-          id: r.id, name: r.supplier_name || r.name || '', supplies: r.supplies || null,
+          id: r.id, name: r.supplier_name || r.name || '', supplies: suppliesOf.get(r.id) || null,
           fuel_purchases: r2(r.fuel_purchases), grn_purchases: r2(r.grn_purchases),
           offset_1card: r2(r.offset_1card), total_paid: r2(r.total_paid), total_credits: r2(r.total_credits),
           balance: r2(r.balance), last_purchase_date: r.last_purchase_date || null,
@@ -142,6 +156,13 @@ router.post('/:slug/:supplierId/pay', hqAuth, (req, res) => {
     if (!b) return res.status(404).json({ error: 'Branch not found.' });
     const supplier = b.bdb.prepare('SELECT * FROM suppliers WHERE id = ? AND deleted_at IS NULL').get(parseInt(req.params.supplierId, 10));
     if (!supplier) return res.status(404).json({ error: 'Supplier not found at this branch.' });
+    {
+      let led = null;
+      try { led = ledgerRows(b.bdb, b.tenantId).find((r) => r.id === supplier.id); } catch (_) { /* none */ }
+      if (!isFuelSupplier(led || {}, supplier.supplies)) {
+        return res.status(400).json({ error: `${supplier.name} supplies shop goods; the branch pays it from its own Account Payables.`, code: 'NOT_FUEL_SUPPLIER' });
+      }
+    }
     const amount = r2(req.body?.amount);
     if (!(amount > 0)) return res.status(400).json({ error: 'Enter the amount HQ paid.' });
     const method = String(req.body?.paid_from || 'Bank');

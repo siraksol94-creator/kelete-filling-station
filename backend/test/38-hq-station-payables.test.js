@@ -66,3 +66,17 @@ test('only Administrators or Account Payables users can record a payment', async
   const r = await app.request('POST', `/api/hq/station-payables/lumumba/${engenId}/pay`, { token: other, body: { amount: 5, paid_from: 'Bank' } });
   assert.equal(r.status, 403);
 });
+
+test('a shop-goods supplier is the branch\'s own to pay: not listed at HQ, and HQ Pay refuses it', async () => {
+  const tid = 'tenant-lumumba';
+  const millersId = bdb.prepare(`INSERT INTO suppliers (name, supplies, status, sync_id, tenant_id, synced, created_at, updated_at)
+                                 VALUES ('Lusaka Millers','shop','Active','sup-millers',?,0,datetime('now'),datetime('now'))`).run(tid).lastInsertRowid;
+  bdb.prepare(`INSERT INTO grn (grn_number, supplier_sync_id, supplier_name, total_amount, date, sync_id, tenant_id, synced, created_at, updated_at)
+               VALUES ('GRN-2','sup-millers','Lusaka Millers',5000,date('now'),'grn-2',?,0,datetime('now'),datetime('now'))`).run(tid);
+  const r = ok(await app.request('GET', '/api/hq/station-payables', { token: T() }), 'list');
+  const st = r.stations.find((s) => s.slug === 'lumumba');
+  assert.equal(st.suppliers.find((s) => s.name === 'Lusaka Millers'), undefined);
+  const pay = await app.request('POST', `/api/hq/station-payables/lumumba/${millersId}/pay`, { token: T(), body: { amount: 100, paid_from: 'Bank' } });
+  assert.equal(pay.status, 400);
+  assert.equal(pay.body.code, 'NOT_FUEL_SUPPLIER');
+});
