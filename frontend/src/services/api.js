@@ -24,8 +24,15 @@ export const isElectronUa = () => {
   try { return /electron/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || ''); }
   catch { return false; }
 };
+// 2026-12-09 — demo on a PC (ops/demo-data/RUN-DEMO.bat): the launcher says
+// whether these screens are Head Office or a branch, so localhost can be
+// either without editing this file. Unset in every real build: unchanged.
+let DEMO_SIDE = '';
+try { DEMO_SIDE = process.env.REACT_APP_KELETE_DEMO || ''; } catch { /* not a CRA build */ }
 export const isHqHost = () => {
   try {
+    if (DEMO_SIDE === 'hq') return true;
+    if (DEMO_SIDE === 'branch') return false;
     if (isElectronUa()) return false;
     return HQ_HOSTS.has(window.location.hostname);
   } catch { return false; }
@@ -269,6 +276,8 @@ export const getDispatchInbox = () => api.get('/orders/dispatch-inbox');
 export const confirmDispatch = (id) => api.put(`/orders/${id}/confirm-dispatch`);
 
 // HQ — public list of registered branches for the login + sidebar picker.
+// 2026-12-09 — every branch's customers, for Head Office (read-only list).
+export const getHqCustomers = () => api.get('/hq/customers');
 export const getHqBranches = () => api.get('/hq/branches');
 // 2026-09-12 — every depot's PVs in one read-only list (HQ "All Depots" tab).
 export const getHqPaymentVouchers = (params) => api.get('/hq/payment-vouchers', { params });
@@ -511,8 +520,9 @@ export const getReconciliation = (id) => api.get(`/stock-reconciliation/${id}`);
 export const createReconciliation = (data) => api.post('/stock-reconciliation', data);
 export const deleteReconciliation = (id) => api.delete(`/stock-reconciliation/${id}`);
 // shop: 1 leaves fuel credit tickets (FUEL-…) out: the Sales Report is the shop's.
-export const getOrderProductSummary = (from, to, userId) => api.get('/orders/product-summary', { params: { from, to, userId, shop: 1 } });
-export const getProductBreakdown = (productName, from, to, userId) => api.get('/orders/product-breakdown', { params: { productName, from, to, userId, shop: 1 } });
+// day_from / day_to (trading days) win over from / to on servers that know them.
+export const getOrderProductSummary = (from, to, userId, dayFrom, dayTo) => api.get('/orders/product-summary', { params: { from, to, userId, shop: 1, day_from: dayFrom || undefined, day_to: dayTo || undefined } });
+export const getProductBreakdown = (productName, from, to, userId, dayFrom, dayTo) => api.get('/orders/product-breakdown', { params: { productName, from, to, userId, shop: 1, day_from: dayFrom || undefined, day_to: dayTo || undefined } });
 
 // GRN
 export const getGRNs = () => api.get('/grn');
@@ -648,6 +658,8 @@ export const deleteCashReceipt = (id) => api.delete(`/cash-receipts/${id}`);
 // v1.10.43 — fromUtc / toUtc: SQLite-format UTC datetime bounds
 // corresponding to the LOCAL day. Same shape /cash-reports/daily accepts.
 // When both are provided the backend uses them and ignores date/from/to.
+// 2026-12-09 — shop cashier-days with sales but no cash report yet.
+export const getOpenCashDays = () => api.get('/cash-reports/open-days');
 export const getSalesCashiers = (date, from, to, fromUtc, toUtc) => {
   const params = {};
   if (date)    params.date     = date;
@@ -691,6 +703,14 @@ export const deleteCashTransfer = (id) => api.delete(`/cash-book/transfers/${id}
 
 // Account Payables
 export const getAccountPayables = (params) => api.get('/account-payables', { params });
+// 2026-12-09 — HQ pays the fuel suppliers: what each station owes, its statement, and HQ's payment.
+export const getStationPayables = () => api.get('/hq/station-payables');
+// 2026-12-09 — System Settings / Cloud Sync passcode, set by an Administrator.
+export const getSettingsPasscode = () => api.get('/settings/settings-passcode');
+export const verifySettingsPasscode = (code) => api.post('/settings/settings-passcode/verify', { code });
+export const setSettingsPasscode = (code) => api.put('/settings/settings-passcode', { code });
+export const getStationSupplierStatement = (slug, supplierId, params) => api.get(`/hq/station-payables/${encodeURIComponent(slug)}/${supplierId}/statement`, { params });
+export const payStationSupplier = (slug, supplierId, body) => api.post(`/hq/station-payables/${encodeURIComponent(slug)}/${supplierId}/pay`, body);
 export const getSupplierBreakdown = (supplierId) => api.get(`/account-payables/breakdown/${supplierId}`);
 export const createApPayment = (data) => api.post('/ap-payments', data);
 // One payment settling several GRNs of the SAME supplier. The server allocates

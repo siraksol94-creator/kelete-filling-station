@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { normalisePhone, isPhone, isAccountNumber, isEmail, phoneTyping, digitsOnly } from '../ux/contactRules';
 import { getSuppliers, getSupplierStats, createSupplier, updateSupplier, deleteSupplier, getSupplierStatement } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
@@ -123,14 +123,21 @@ const Suppliers = () => {
     const f = {};
     for (const k of Object.keys(emptyForm)) f[k] = s[k] == null ? '' : String(s[k]);
     f.status = isActive(s) ? 'Active' : 'Inactive';
+    // 2026-12-09 — "both" is no longer offered: the person picks Fuel or Shop
+    // goods when they next edit; a +260 number shows as its 10 digits.
+    if (f.supplies === 'both') f.supplies = '';
+    if (f.phone) f.phone = phoneTyping(normalisePhone(f.phone));
     setForm(f); setError(''); setShowForm(true);
   };
 
   const handleSave = async () => {
     setError('');
     if (!form.name.trim()) return setError('Give the supplier a name.');
-    if (!form.supplies) return setError('Pick what this supplier supplies: fuel, shop goods or both.');
+    if (!form.supplies) return setError('Pick what this supplier supplies: fuel or shop goods.');
     if (form.tpin.trim() && !/^\d{10}$/.test(form.tpin.trim())) return setError('A TPIN is 10 digits.');
+    if (form.phone.trim() && !isPhone(form.phone)) return setError('The phone number must be 10 digits, e.g. 0977123456.');
+    if (form.bank_account.trim() && !isAccountNumber(form.bank_account)) return setError('The account number can only have digits.');
+    if (form.email.trim() && !isEmail(form.email)) return setError('That email address does not look right.');
     setSaving(true);
     try {
       if (editingId) await updateSupplier(editingId, form);
@@ -324,23 +331,27 @@ const Suppliers = () => {
                   <fieldset className="span2">
                     <legend>Supplies *</legend>
                     <div className="k-sup-seg" role="radiogroup">
-                      {SUPPLIES.map((v) => (
+                      {SUPPLIES.filter((v) => v !== 'both').map((v) => (
                         <label key={v} className={form.supplies === v ? `on is-${v}` : ''}>
                           <input type="radio" name="sup-supplies" value={v} checked={form.supplies === v} onChange={set('supplies')} />
-                          {v === 'fuel' ? 'Fuel' : v === 'shop' ? 'Shop goods' : 'Both'}
+                          {v === 'fuel' ? 'Fuel' : 'Shop goods'}
                         </label>
                       ))}
                     </div>
-                    <small>Fuel suppliers are the ones offered for 1Card tickets and fuel deliveries.</small>
+                    <small>Fuel suppliers are the ones offered for 1Card tickets and fuel deliveries; shop-goods suppliers for goods received (lubricants included).</small>
                   </fieldset>
-                  <label>TPIN<input type="text" inputMode="numeric" maxLength={10} placeholder="10 digits" value={form.tpin} onChange={set('tpin')} /></label>
+                  <label>TPIN<input type="text" inputMode="numeric" maxLength={10} placeholder="10 digits" value={form.tpin} onChange={(e) => setForm({ ...form, tpin: digitsOnly(e.target.value).slice(0, 10) })} /></label>
                   <label>Kind of goods<input type="text" placeholder="e.g. Bakery, Lubricants" value={form.type} onChange={set('type')} /></label>
-                  <label>Phone<input type="tel" placeholder="+260 97 …" value={form.phone} onChange={set('phone')} /></label>
-                  <label>Email<input type="email" placeholder="accounts@supplier.co.zm" value={form.email} onChange={set('email')} /></label>
+                  <label>Phone<input type="tel" inputMode="numeric" maxLength={10} placeholder="0977123456 (10 digits)" value={form.phone}
+                    onChange={(e) => setForm({ ...form, phone: phoneTyping(e.target.value) })}
+                    aria-invalid={form.phone && !isPhone(form.phone) ? 'true' : undefined} />
+                    {form.phone && !isPhone(form.phone) && <small className="k-field-hint">{form.phone.length} of 10 digits</small>}</label>
+                  <label>Email<input type="email" placeholder="accounts@supplier.co.zm" value={form.email} onChange={set('email')}
+                    aria-invalid={form.email && !isEmail(form.email) ? 'true' : undefined} /></label>
                   <label>Contact person<input type="text" value={form.contact_person} onChange={set('contact_person')} /></label>
                   <label>Address<input type="text" placeholder="Street, town" value={form.address} onChange={set('address')} /></label>
                   <label>Bank<input type="text" placeholder="e.g. Zanaco, Cairo Road" value={form.bank_name} onChange={set('bank_name')} /></label>
-                  <label>Account number<input type="text" value={form.bank_account} onChange={set('bank_account')} /></label>
+                  <label>Account number<input type="text" inputMode="numeric" placeholder="Digits only" value={form.bank_account} onChange={(e) => setForm({ ...form, bank_account: digitsOnly(e.target.value) })} /></label>
                   <label>Payment terms
                     <input type="text" list="sup-terms" placeholder="e.g. 30 days" value={form.payment_terms} onChange={set('payment_terms')} />
                     <datalist id="sup-terms">{TERMS.map((x) => <option key={x} value={x} />)}</datalist>

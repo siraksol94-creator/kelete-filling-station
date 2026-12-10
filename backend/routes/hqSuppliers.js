@@ -39,6 +39,52 @@ function getHqDb() {
 // sync_config is empty), so we use it verbatim for every new HQ row.
 const HQ_TENANT_ID = 'local-only';
 
+// 2026-12-09 — which branches an HQ supplier supplies: 'fuel' (fuel stations)
+// or 'shop' (shops), so New HQ Purchase offers only the suppliers that fit
+// the purchase. Set on the supplier (supplies). A supplier saved before this
+// has none: it is worked out from where its past purchases went, when they
+// all went to one kind of branch (kind_from: 'history'); otherwise it stays
+// unmarked (kind null) and is offered for both, under "not marked yet".
+const SUPPLIES = new Set(['fuel', 'shop']);
+function cleanSupplies(v) {
+  if (v === undefined) return undefined;
+  const x = String(v || '').trim().toLowerCase();
+  if (!x) return null;
+  if (!SUPPLIES.has(x)) throw Object.assign(new Error('Supplies must be fuel stations or shops.'), { status: 400 });
+  return x;
+}
+function kindsFromHistory() {
+  const out = new Map();
+  try {
+    const { listTenants } = require('../config/masterDb');
+    const { getTenantDb } = require('../config/tenantDb');
+    const kindOf = new Map();
+    for (const t of listTenants()) {
+      try {
+        const b = getTenantDb(t.slug).prepare('SELECT business_type FROM business_settings ORDER BY id ASC LIMIT 1').get();
+        kindOf.set(t.slug, String(b?.business_type || 'fuel').toLowerCase() === 'grocery' ? 'shop' : 'fuel');
+      } catch (_) { /* branch unavailable */ }
+    }
+    const rows = masterDb.prepare(`SELECT DISTINCT p.supplier_id, i.destination_slug FROM hq_purchases p
+                                      JOIN hq_purchase_items i ON i.purchase_id = p.id
+                                     WHERE p.supplier_id IS NOT NULL AND COALESCE(p.status, '') NOT IN ('CANCELLED')`).all();
+    for (const r of rows) {
+      const k = kindOf.get(r.destination_slug);
+      if (!k) continue;
+      const set = out.get(r.supplier_id) || new Set();
+      set.add(k); out.set(r.supplier_id, set);
+    }
+  } catch (_) { /* no purchases table yet */ }
+  return out;
+}
+function withKind(s, history) {
+  const own = String(s.supplies || '').toLowerCase();
+  if (SUPPLIES.has(own)) return { kind: own, kind_from: 'supplier' };
+  const h = history.get(s.id);
+  if (h && h.size === 1) return { kind: [...h][0], kind_from: 'history' };
+  return { kind: null, kind_from: null };
+}
+
 function hqAuth(req, res, next) {
   try {
     const token = req.header('Authorization')?.replace('Bearer ', '');
@@ -166,7 +212,8 @@ router.get('/', hqAuth, (req, res) => {
       SELECT * FROM suppliers WHERE COALESCE(status, 'Active') != 'Deleted' AND deleted_at IS NULL
        ORDER BY name COLLATE NOCASE ASC
     `).all();
-    const enriched = suppliers.map(s => ({ ...s, ...getBalances(s.id, s.name) }));
+    const history = kindsFromHistory();
+    const enriched = suppliers.map(s => ({ ...s, ...getBalances(s.id, s.name), ...withKind(s, history) }));
     res.json({ suppliers: enriched });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -238,6 +285,8 @@ router.post('/', hqAuth, (req, res) => {
     // wrote it, so it could not be seen or corrected from anywhere.
     const { name, phone, email, address, contact_person, notes, tpin } = req.body || {};
     if (!name || !name.trim()) return res.status(400).json({ error: 'name is required' });
+    let supplies;
+    try { supplies = cleanSupplies(req.body?.supplies); } catch (e) { return res.status(400).json({ error: e.message }); }
     const cleanTpin = (tpin || '').toString().trim() || null;
     const dup = hqDb.prepare(
       `SELECT id FROM suppliers WHERE LOWER(name) = LOWER(?) AND COALESCE(status,'Active') != 'Deleted' AND deleted_at IS NULL`
@@ -251,8 +300,9 @@ router.post('/', hqAuth, (req, res) => {
     `).run(name.trim(), phone || null, email || null, address || null, contact_person || null,
            cleanTpin,
            randomUUID(), HQ_TENANT_ID, null, null);
+    if (supplies) hqDb.prepare('UPDATE suppliers SET supplies = ? WHERE id = ?').run(supplies, info.lastInsertRowid);
     const row = hqDb.prepare(`SELECT * FROM suppliers WHERE id = ?`).get(info.lastInsertRowid);
-    res.status(201).json({ ...row, ...getBalances(row.id, row.name) });
+    res.status(201).json({ ...row, ...getBalances(row.id, row.name), ...withKind(row, new Map()) });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -269,6 +319,9 @@ router.put('/:id', hqAuth, (req, res) => {
     // deliberate clear. Distinguishing them matters: an older client that does
     // not send tpin must not wipe one the ZRA resolver recorded.
     const nextTpin = (tpin === undefined) ? s.tpin : ((tpin || '').toString().trim() || null);
+    let nextSupplies;
+    try { nextSupplies = cleanSupplies(req.body?.supplies); } catch (e) { return res.status(400).json({ error: e.message }); }
+    if (nextSupplies === undefined) nextSupplies = s.supplies ?? null;
     if (!name || !name.trim()) return res.status(400).json({ error: 'name is required' });
     if (name.trim().toLowerCase() !== s.name.toLowerCase()) {
       const dup = hqDb.prepare(
@@ -279,10 +332,10 @@ router.put('/:id', hqAuth, (req, res) => {
     hqDb.prepare(`
       UPDATE suppliers
          SET name = ?, phone = ?, email = ?, address = ?, contact_person = ?,
-             tpin = ?, status = ?, updated_at = datetime('now'), synced = 0
+             tpin = ?, status = ?, supplies = ?, updated_at = datetime('now'), synced = 0
        WHERE id = ?
     `).run(name.trim(), phone || null, email || null, address || null, contact_person || null,
-           nextTpin, (status === 'Inactive' ? 'Inactive' : 'Active'), req.params.id);
+           nextTpin, (status === 'Inactive' ? 'Inactive' : 'Active'), nextSupplies, req.params.id);
     const row = hqDb.prepare(`SELECT * FROM suppliers WHERE id = ?`).get(req.params.id);
     res.json({ ...row, ...getBalances(row.id, row.name) });
   } catch (error) {

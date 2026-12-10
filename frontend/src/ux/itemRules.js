@@ -21,17 +21,6 @@ export function soldAtFits(soldAt, kind) {
 // They are managed under Fuel Grades and carry no category; showing them in
 // Item Details put litres of diesel among the shop stock with a margin.
 // An item someone deliberately filed under a category is never hidden.
-// The till (decision 2026-12-07): a branch sells only items whose category is
-// sold at its kind ('fuel' | 'shop'), the same rule HQ Purchase applies.
-// Head office (or an unknown kind) filters nothing, and an item with no
-// category yet keeps selling, so nothing that sells today disappears.
-// `item.category_sold_at` comes from /api/inventory.
-export function sellsHere(item, kind) {
-  if (kind !== 'fuel' && kind !== 'shop') return true;
-  if (!item || !item.category_id) return true;
-  return soldAtFits(item.category_sold_at, kind);
-}
-
 export function isFuelSystemItem(item) {
   return /^FUEL-/i.test(String(item?.code || '')) && !item?.category_id;
 }
@@ -84,4 +73,41 @@ export function soldAtBadge(p) {
   if (!p || !p.category_id) return { label: 'No category', className: 'k-kind k-sold-none' };
   const s = soldAtOf(p.category_sold_at);
   return { label: s === 'both' ? 'Both' : s === 'fuel' ? 'Fuel stations' : 'Shops', className: `k-kind k-sold-${s}` };
+}
+
+// 2026-12-09 — what a branch's till and item list show. A shop doesn't see
+// items whose category is sold at fuel stations only (engine oil), and a fuel
+// station — fuel, lubricants & other — doesn't see shop-only items (bread).
+// Items sold at both, and items with no category yet, show everywhere; HQ
+// sees everything. Nothing is deleted: changing the type brings them back.
+export function sellsHere(item, kind) {
+  if (kind !== 'fuel' && kind !== 'shop') return true;
+  if (!item || !item.category_id) return true;
+  return soldAtFits(item.category_sold_at, kind);
+}
+
+// 2026-12-09 — an item in category "Fuel" IS a fuel grade (backend
+// services/fuelItems.js): sold at the pumps, never on the shop till, and not
+// counted as shop stock. Item Details still lists it — that's where it's set up.
+export function isFuelItem(item) {
+  return String(item?.category_name || '').trim().toLowerCase() === 'fuel';
+}
+export function tillItems(items) {
+  return shopItems(items).filter((i) => !isFuelItem(i));
+}
+
+// 2026-12-09 — HQ Purchase: the user first picks who the purchase is for
+// ('fuel' = fuel stations, 'shop' = shops). Only items sold there are
+// offered — items with a category sold at that kind or at both. Fuel itself
+// (category Fuel = a fuel grade) isn't bought here: it reaches a station's
+// tanks as a Fuel Delivery. Items with no category can't be bought yet.
+export function purchasableFor(items, buyFor) {
+  if (buyFor !== 'fuel' && buyFor !== 'shop') return [];
+  return (items || []).filter((p) => p && p.category_id && !isFuelItem(p) && soldAtFits(p.category_sold_at, buyFor));
+}
+// The type a saved purchase was raised for: its branch's kind, else its items'.
+export function initialBuyFor(destKind, lineKind) {
+  if (destKind === 'fuel' || destKind === 'shop') return destKind;
+  if (lineKind === 'fuel' || lineKind === 'shop') return lineKind;
+  return '';
 }

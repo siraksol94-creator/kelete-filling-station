@@ -1,5 +1,6 @@
 import React from 'react';
 import fmtInvoiceNo from '../utils/fmtInvoiceNo';
+import { SHOW_ZRA } from '../ux/zraSwitch';
 
 /**
  * InvoiceNo — 2026-09-03
@@ -31,7 +32,7 @@ const zraLabel = (order, prefix = 'INV') => {
 // the thing a driver reads off the paper, so it needs to be bigger, not
 // smaller. Default 13 keeps every existing table exactly as it was.
 const InvoiceNo = ({ order, prefix = 'INV', size = 13, children }) => {
-  const zra = zraLabel(order, prefix);
+  const zra = SHOW_ZRA ? zraLabel(order, prefix) : null;
   const own = fmtInvoiceNo(order?.order_number);
 
   // Signed: ZRA number leads, ours becomes the subtitle.
@@ -53,7 +54,7 @@ const InvoiceNo = ({ order, prefix = 'INV', size = 13, children }) => {
   // about fiscal state we cannot support — the Dispatch inbox did exactly
   // that on 2026-09-04, for invoices ZRA had already signed. When the field
   // is absent, show the number and assert nothing.
-  if (order && !Object.prototype.hasOwnProperty.call(order, 'zra_rcpt_no')) {
+  if (!SHOW_ZRA || (order && !Object.prototype.hasOwnProperty.call(order, 'zra_rcpt_no'))) {
     return (
       <div style={{ fontSize: size, fontWeight: 700, color: '#0f172a', lineHeight: 1.25 }}>
         {own}{children}

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import NumberField from '../ux/NumberField';
 import { FiPlus, FiEdit2, FiTrash2, FiX, FiDroplet, FiCheck } from 'react-icons/fi';
 // UX-9 — price board, margin per litre, named colours; the Forecourt kit look.
 import { S } from './fuelStyles';
@@ -132,8 +133,8 @@ export default function FuelGrades() {
                 <label style={S.lbl}>Code *<input value={form.code} onChange={e => setForm({ ...form, code: e.target.value.toUpperCase() })} required style={S.input} placeholder="PMS / AGO / DPK" /></label>
                 <label style={S.lbl}>Name *<input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} required style={S.input} placeholder="Petrol / Diesel / Paraffin" /></label>
                 <label style={S.lbl}>Unit<input value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })} style={S.input} /></label>
-                <label style={S.lbl}>Selling Price (K / litre) *<input type="number" step="0.0001" value={form.selling_price} onChange={e => setForm({ ...form, selling_price: e.target.value })} required style={S.input} /></label>
-                <label style={S.lbl}>Cost Price (K / litre, WAC)<input type="number" step="0.0001" value={form.cost_price} onChange={e => setForm({ ...form, cost_price: e.target.value })} style={S.input} /></label>
+                <label style={S.lbl}>Selling Price *<NumberField decimals={4} value={form.selling_price} onChange={v => setForm({ ...form, selling_price: v })} required style={S.input} prefix="K" suffix="/L" /></label>
+                <label style={S.lbl}>Cost Price (average)<NumberField decimals={4} value={form.cost_price} onChange={v => setForm({ ...form, cost_price: v })} style={S.input} prefix="K" suffix="/L" /></label>
                 <label style={S.lbl}>Status
                   <select value={form.status} onChange={e => setForm({ ...form, status: e.target.value })} style={S.input}>
                     <option>Active</option><option>Inactive</option>

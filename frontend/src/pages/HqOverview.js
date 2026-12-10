@@ -57,7 +57,7 @@ export default function HqOverview() {
     <div className="page-content">
       <div className="page-header desk-only">
         <div>
-          <h1>HQ Overview</h1>
+          <h1>Dashboard</h1>
           <p>Live snapshot across all branches</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -128,13 +128,13 @@ export default function HqOverview() {
                     </div>
                     <div className="nowrap-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 3 }}>
                       <span style={{ fontSize: 11.5, color: b.error ? '#b91c1c' : '#475569', minWidth: 0 }}>
-                        {b.error ? b.error : (b.takings ? (b.station || b.takings.fuel > 0 ? `fuel ${fmtMoney(b.takings.fuel)} · shop ${fmtMoney(b.takings.shop)}` : `shop ${fmtMoney(b.takings.shop)}`) : `${fmtInt(b.today.orders)} orders`)}
+                        {b.error ? b.error : (b.takings ? (kindOfBranch(b) === 'fuel' ? `fuel ${fmtMoney(b.takings.fuel)} · lubricants & other ${fmtMoney(b.takings.shop)}` : `shop ${fmtMoney(b.takings.shop)}`) : `${fmtInt(b.today.orders)} orders`)}
                         {low > 0 && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 800, padding: '1px 7px', borderRadius: 999, background: '#fdecec', color: '#9b0008' }}>{fmtInt(low)} low</span>}
                       </span>
                       <span style={{ color: '#64748b', fontSize: 14 }}>{open ? '▾' : '›'}</span>
                     </div>
                     {bar && (
-                      <div className="k-hq-row-bar" role="img" aria-label={`Fuel ${fmtMoney(bar.fuel)}, shop ${fmtMoney(bar.shop)}`}>
+                      <div className="k-hq-row-bar" role="img" aria-label={kindOfBranch(b) === 'fuel' ? `Fuel ${fmtMoney(bar.fuel)}, lubricants and other ${fmtMoney(bar.shop)}` : `Shop ${fmtMoney(bar.shop)}`}>
                         <div className="k-split-fuel" style={{ width: `${bar.fuelPct * 100}%` }} />
                         <div className="k-split-shop" style={{ width: `${bar.shopPct * 100}%` }} />
                       </div>
@@ -171,7 +171,7 @@ export default function HqOverview() {
                 <React.Fragment key={g.kind}>
                   <div className={`k-hq-group desk-only is-${g.kind}`}>
                     <span className={`k-kind k-kind-${g.kind}`}>{g.label} · {g.branches.length}</span>
-                    <span className="k-hq-group-sum">{fmtMoney(g.total)} today{g.kind === 'fuel' ? ` · fuel ${fmtMoney(g.fuel)} · shop ${fmtMoney(g.shop)}` : ''}</span>
+                    <span className="k-hq-group-sum">{fmtMoney(g.total)} today{g.kind === 'fuel' ? ` · fuel ${fmtMoney(g.fuel)} · lubricants & other ${fmtMoney(g.shop)}` : ''}</span>
                   </div>
                   <div className="k-branch-grid desk-only">
                     {g.branches.map(b => <BranchTile key={b.slug} b={b} />)}

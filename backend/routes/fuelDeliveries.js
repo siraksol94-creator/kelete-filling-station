@@ -61,11 +61,27 @@ router.post('/', auth, supervisorsOnly, (req, res) => {
     if (!tank_id || !litres_delivered || !cost_per_litre) {
       throw new Error('tank_id, litres_delivered, cost_per_litre are required');
     }
+    // 2026-12-09 — every delivery is owed to a supplier (Account Payables):
+    // without one it was stock that nobody was owed for.
+    if (!supplier_id) throw new Error('Pick the supplier who delivered this fuel.');
+    if (!db.prepare('SELECT id FROM suppliers WHERE id = ? AND deleted_at IS NULL').get(supplier_id)) {
+      throw new Error('That supplier no longer exists. Pick another one.');
+    }
     const tank = db.prepare('SELECT * FROM tanks WHERE id = ?').get(tank_id);
     if (!tank) throw new Error('Tank not found');
 
     const litres = Number(litres_delivered);
     const cpl = Number(cost_per_litre);
+    if (!(litres > 0) || !(cpl > 0)) throw new Error('Litres delivered and cost per litre must be more than 0');
+    // 2026-12-09 — more litres than the whole tank holds can only be a typing
+    // mistake (100000 for 10000): it would inflate the stock and what we owe
+    // the supplier. Refused with the tank's size. (A delivery that only takes
+    // the BOOK volume past capacity is still saved: the book can be off, and
+    // the next dip puts it right.)
+    const cap = Number(tank.capacity_litres) || 0;
+    if (cap > 0 && litres > cap) {
+      throw new Error(`${litres.toLocaleString('en-US')} L is more than ${tank.name || tank.code} holds (${cap.toLocaleString('en-US')} L). Check the litres on the delivery note.`);
+    }
     const total = litres * cpl;
     const number = nextDeliveryNumber();
 

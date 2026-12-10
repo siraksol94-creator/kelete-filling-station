@@ -11,6 +11,7 @@ import { displayInDefaultUnit } from '../utils/productUnits';
 import printHtml from '../utils/printHtml';
 import { matchTokens } from '../utils/tokenSearch';
 import { businessToday } from '../utils/businessDate';
+import { isFuelItem } from '../ux/itemRules';
 
 const getCategoryClass = (cat) => {
   const map = { 'Beef': 'category-beef', 'Chicken': 'category-chicken', 'Pork': 'category-pork', 'Lamb': 'category-lamb', 'Processed': 'category-processed' };
@@ -52,7 +53,9 @@ const Inventory = ({ viewLocation = 'store' }) => {
       if (t2) params.to   = t2;
       const res = await fetchFn(params);
       // v1.6.3: hide inactive items from operational pages.
-      const live = (res.data || []).filter(p => (p.status || 'Active') !== 'Inactive');
+      // 2026-12-09 — fuel items (category Fuel) are stocked in the tanks, not
+      // the store: left out here, as on the sales stock screens.
+      const live = (res.data || []).filter(p => (p.status || 'Active') !== 'Inactive' && !isFuelItem(p));
       setItems(live);
     } catch (err) { /* keep empty */ }
   };
@@ -244,8 +247,8 @@ const Inventory = ({ viewLocation = 'store' }) => {
 
       {subtotalsByMain.length > 1 && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-          {subtotalsByMain.map(s => (
-            <div key={s.name} style={{
+          {subtotalsByMain.map((s, i) => (
+            <div key={`${s.name}-${i}`} style={{
               padding: '6px 12px', borderRadius: 8,
               background: (s.color || '#64748b') + '15',
               border: `1px solid ${(s.color || '#64748b')}40`,
@@ -277,7 +280,7 @@ const Inventory = ({ viewLocation = 'store' }) => {
           <tbody>
             {filtered.length === 0 ? (
               <tr><td colSpan={isSalesView ? 11 : 10} style={{ textAlign: 'center', padding: 40, color: '#64748b' }}>{t('noData')}</td></tr>
-            ) : filtered.map(item => {
+            ) : filtered.map((item, row) => {
               const storeBalance = parseFloat(item.store_balance);
               const openingBalance = parseFloat(item.opening_balance || 0);
               const totalIn = parseFloat(item.total_in || 0);
@@ -292,7 +295,7 @@ const Inventory = ({ viewLocation = 'store' }) => {
               const transitDisp = displayInDefaultUnit(transitQty, item);
               const minDisp = displayInDefaultUnit(parseFloat(item.min_stock || 0), item);
               return (
-                <tr key={item.id}>
+                <tr key={`${item.id}-${item.sync_id || row}`}>
                   <td style={{ fontWeight: 500 }}>{item.code}</td>
                   <td style={{ fontWeight: 500 }}>{item.name}</td>
                   <td><span className={`badge ${getCategoryClass(item.category_name)}`}>{item.category_name}</span></td>

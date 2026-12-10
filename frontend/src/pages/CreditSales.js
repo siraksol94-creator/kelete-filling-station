@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import NumberField from '../ux/NumberField';
 import { FiPlus, FiTrash2, FiX, FiCreditCard, FiFilter, FiPrinter, FiCheckCircle, FiAlertTriangle } from 'react-icons/fi';
 import { getAllTickets, addShiftCreditSale, deleteShiftCreditSale, getShifts, getNozzles } from '../services/fuelApi';
 import { getCustomers, getSettings, getSuppliers } from '../services/api';
@@ -251,8 +252,8 @@ export function TicketsPage({ method }) {
                     {grades.map(g => <option key={g.grade_id} value={g.grade_id}>{g.grade_name}</option>)}
                   </select>
                 </label>
-                <label style={S.lbl}>Litres *<input type="number" step="0.01" value={form.litres} onChange={e => setForm({ ...form, litres: e.target.value })} required style={S.input} /></label>
-                <label style={S.lbl}>K/L<input type="number" step="0.01" value={form.price_per_litre} onChange={e => setForm({ ...form, price_per_litre: e.target.value })} style={S.input} /></label>
+                <label style={S.lbl}>Litres *<NumberField value={form.litres} onChange={v => setForm({ ...form, litres: v })} required style={S.input} suffix="L" /></label>
+                <label style={S.lbl}>Price per litre<NumberField decimals={4} value={form.price_per_litre} onChange={v => setForm({ ...form, price_per_litre: v })} style={S.input} prefix="K" suffix="/L" /></label>
                 <label style={S.lbl}>Amount<input value={fmtK(Number(form.litres || 0) * Number(form.price_per_litre || 0))} readOnly style={{ ...S.input, background: '#f1f5f9', fontWeight: 800 }} /></label>
                 {(() => {
                   const amt = Number(form.litres || 0) * Number(form.price_per_litre || 0);

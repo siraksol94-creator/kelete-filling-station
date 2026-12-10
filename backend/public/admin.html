@@ -93,7 +93,31 @@
 <!-- ═══════════════════════════════ LOGIN ════════════════════════════════════ -->
 <div id="login-screen">
   <div class="login-card">
-    <div class="login-logo">🍷</div>
+    <div class="login-logo"><svg width="56" height="56" viewBox="0 0 512 512" aria-hidden="true">
+  <defs>
+    <linearGradient id="bgA" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14416a"/><stop offset="1" stop-color="#0a2240"/>
+    </linearGradient>
+    <linearGradient id="dropA" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7a63d"/><stop offset="1" stop-color="#e2611a"/>
+    </linearGradient>
+    <clipPath id="dcA"><path d="M256 62 C 212 124 124 220 124 314 A 132 132 0 0 0 388 314 C 388 220 300 124 256 62 Z"/></clipPath>
+  </defs>
+  <circle cx="256" cy="256" r="256" fill="url(#bgA)"/>
+  <circle cx="256" cy="256" r="238" fill="none" stroke="#f7a63d" stroke-opacity=".55" stroke-width="5"/>
+  <path d="M256 62 C 212 124 124 220 124 314 A 132 132 0 0 0 388 314 C 388 220 300 124 256 62 Z" fill="url(#dropA)"/>
+  <!-- the road: green, sweeping across the base of the drop -->
+  <g clip-path="url(#dcA)">
+    <path d="M100 420 C 190 380 300 372 420 392 L420 470 L100 470 Z" fill="#1f9d57"/>
+    <path d="M100 420 C 190 380 300 372 420 392" fill="none" stroke="#ffffff" stroke-width="7" stroke-dasharray="22 16" stroke-opacity=".9"/>
+  </g>
+  <!-- K -->
+  <g fill="#ffffff">
+    <rect x="196" y="188" width="44" height="164" rx="5"/>
+    <path d="M224 288 L300 188 L352 188 L262 304 Z"/>
+    <path d="M234 256 L350 352 L296 352 L224 292 Z"/>
+  </g>
+</svg></div>
     <h1>Kelete</h1>
     <p>Admin Panel — License Management</p>
     <input type="password" id="pw-input" placeholder="Admin password" onkeydown="if(event.key==='Enter')login()" />
@@ -106,14 +130,38 @@
 <div id="app">
   <div class="sidebar">
     <div class="sidebar-logo">
-      <div style="font-size:32px">🍷</div>
+      <div><svg width="36" height="36" viewBox="0 0 512 512" aria-hidden="true">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14416a"/><stop offset="1" stop-color="#0a2240"/>
+    </linearGradient>
+    <linearGradient id="drop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7a63d"/><stop offset="1" stop-color="#e2611a"/>
+    </linearGradient>
+    <clipPath id="dc"><path d="M256 62 C 212 124 124 220 124 314 A 132 132 0 0 0 388 314 C 388 220 300 124 256 62 Z"/></clipPath>
+  </defs>
+  <circle cx="256" cy="256" r="256" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="238" fill="none" stroke="#f7a63d" stroke-opacity=".55" stroke-width="5"/>
+  <path d="M256 62 C 212 124 124 220 124 314 A 132 132 0 0 0 388 314 C 388 220 300 124 256 62 Z" fill="url(#drop)"/>
+  <!-- the road: green, sweeping across the base of the drop -->
+  <g clip-path="url(#dc)">
+    <path d="M100 420 C 190 380 300 372 420 392 L420 470 L100 470 Z" fill="#1f9d57"/>
+    <path d="M100 420 C 190 380 300 372 420 392" fill="none" stroke="#ffffff" stroke-width="7" stroke-dasharray="22 16" stroke-opacity=".9"/>
+  </g>
+  <!-- K -->
+  <g fill="#ffffff">
+    <rect x="196" y="188" width="44" height="164" rx="5"/>
+    <path d="M224 288 L300 188 L352 188 L262 304 Z"/>
+    <path d="M234 256 L350 352 L296 352 L224 292 Z"/>
+  </g>
+</svg></div>
       <h2>Kelete</h2>
       <p>Admin Panel</p>
     </div>
     <nav>
       <div class="nav-item active" onclick="showPage('dashboard')">📊 Dashboard</div>
       <div class="nav-divider"></div>
-      <div class="nav-item" onclick="toggleKelete()" id="nav-kelete">🍷 Kelete</div>
+      <div class="nav-item" onclick="toggleKelete()" id="nav-kelete">⛽ Kelete</div>
       <div id="kelete-subnav" style="display:none">
         <div class="nav-sub" onclick="showPage('tenants')" id="nav-kelete-tenants">🏢 Tenants</div>
         <div class="nav-sub" onclick="showPage('licenses')" id="nav-kelete-licenses">🔑 Licenses</div>

@@ -339,6 +339,12 @@ module.exports = [
       }
     },
   },
+  // 2026-12-09 — 19 to 23 are copied from main unchanged, with the same
+  // numbers, so a book migrated by either version means the same thing. HR
+  // (21, 23) is why they came over; 19, 20 and 22 came with them so the list
+  // has no gaps (test 03). In this version 19 and 20 only add the two
+  // settings columns, and the "Fuel station" right that 22 gives existing
+  // staff is not checked by anything here.
   {
     version: 19,
     name: 'show_zra',

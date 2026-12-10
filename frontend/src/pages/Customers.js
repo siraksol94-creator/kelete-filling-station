@@ -4,6 +4,7 @@ import {
   getCustomerStatement, getCustomerAging, getCustomerInsights,
   getCustomerPayments, createCustomerPayment, updateCustomerPayment, deleteCustomerPayment,
   getOrphanOrders, claimOrphanOrders, lookupZraCustomer,
+  isHqHost, getHqBranch,
 } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
 import fmtInvoiceNo from '../utils/fmtInvoiceNo';
@@ -11,10 +12,12 @@ import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { FiSearch, FiEdit2, FiTrash2, FiX, FiTrendingUp, FiPlus, FiFileText } from 'react-icons/fi';
 import Portal from '../utils/Portal';
+import HqCustomers from '../ux/HqCustomers';
 import { matchTokens } from '../utils/tokenSearch';
 import useModalScrollLock from '../utils/useModalScrollLock';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
 import { businessToday } from '../utils/businessDate';
+import { SHOW_ZRA } from '../ux/zraSwitch';
 
 const TYPES = ['Regular', 'Wholesale', 'Retail'];
 const typeColors = { Regular: '#16a34a', Wholesale: '#2563eb', Retail: '#9333ea' };
@@ -26,7 +29,7 @@ const emptyForm = {
   credit_limit: '', payment_terms_days: '', credit_status: 'Active',
 };
 
-const Customers = () => {
+const BranchCustomers = () => {
   const { t } = useLanguage();
   const { hasPermission } = useAuth();
   const { symbol: curSym, methodShown, zraShown } = useCurrency();
@@ -446,7 +449,7 @@ const Customers = () => {
                 <input value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} />
               </div>
               <div className="form-group">
-                <label>Buyer TPIN <span style={{ fontWeight: 400, color: '#64748b' }}>(10-digit — leave blank for walk-in)</span></label>
+                <label>TPIN <span style={{ fontWeight: 400, color: '#64748b' }}>(10 digits, optional)</span></label>
                 {/* v1.13.128k — TPIN + inline Verify button. Mirrors the POS Pay
                     modal so operators get consistent behaviour: type TPIN,
                     click Verify, ZRA auto-fills the Name + Address. */}
@@ -460,8 +463,7 @@ const Customers = () => {
                     maxLength={10}
                     style={{ flex: 1 }}
                   />
-                  {/* Verifying a TPIN asks ZRA — hidden while ZRA is kept off. */}
-                  {zraShown && (
+                  {SHOW_ZRA && (   /* 2026-12-09 — ZRA hidden (ux/zraSwitch) */
                   <button
                     type="button"
                     onClick={verifyTpinNow}
@@ -790,5 +792,9 @@ const Customers = () => {
     </div>
   );
 };
+
+// 2026-12-09 — at Head Office (not viewing a branch): every branch's customers.
+// Viewing a branch, or at the branch itself: that branch's Customers screen.
+const Customers = () => (isHqHost() && !getHqBranch() ? <HqCustomers /> : <BranchCustomers />);
 
 export default Customers;

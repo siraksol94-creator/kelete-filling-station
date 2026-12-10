@@ -937,6 +937,18 @@ try {
   //   updated_at last-write time, used as the pull cursor and to settle
   //              conflicts (newest write wins).
   //
+  // 2026-12-09 — the same columns again, now that every table exists. On a
+  // brand-new master.db (a new HQ install) the adds above ran before
+  // hq_grn_items and the credit-note tables were created, failed quietly, and
+  // Generate GRN then broke with "hq_grn_items has no column named
+  // base_price". Existing installs already have them: nothing happens there.
+  for (const [t, c, d] of [
+    ['hq_grn_items', 'base_price', 'REAL NOT NULL DEFAULT 0'], ['hq_grn_items', 'vat_amount', 'REAL NOT NULL DEFAULT 0'],
+    ['hq_grn_items', 'discount_amount', 'REAL NOT NULL DEFAULT 0'],
+    ['hq_receipt_credit_notes', 'vat_amount', 'REAL NOT NULL DEFAULT 0'], ['hq_receipt_credit_note_items', 'discount', 'REAL NOT NULL DEFAULT 0'],
+    ['hq_supplier_credit_notes', 'vat_amount', 'REAL NOT NULL DEFAULT 0'], ['hq_supplier_credit_note_items', 'discount', 'REAL NOT NULL DEFAULT 0'],
+  ]) addHqCol(t, c, d);
+
   // ── CONTRACT ─────────────────────────────────────────────────────────────
   // Route code MUST NOT set `updated_at` or `synced` on these tables. The
   // triggers below stamp both on every local write. The triggers deliberately

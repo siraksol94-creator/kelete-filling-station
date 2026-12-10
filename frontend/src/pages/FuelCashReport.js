@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import NumberField from '../ux/NumberField';
 import { FiDollarSign, FiCheckCircle, FiRefreshCw, FiShield, FiUnlock, FiLock } from 'react-icons/fi';
 import { getDailyRollup, finalizeShift, getDaySummary, approveShift, unApproveShift, getShifts } from '../services/fuelApi';
 import { useAuth } from '../context/AuthContext';
 import { S, shade } from './fuelStyles';
-import { businessToday } from '../utils/businessDate';
+import { businessToday, stationTime } from '../utils/businessDate';
 import { useHotkeys } from '../ux/useHotkeys';
 import { dayProgress, shiftSteps } from '../ux/fuelProgress';
 import { StepTrail, ShortcutHelp, ShortcutHint } from '../ux/components';
@@ -254,7 +255,7 @@ export default function FuelCashReport() {
                           <AttendantAvatar profile={profileOf(s)} size={38} showName />
                           <div className="k-cr-meta">
                             <span>Shift #{s.id}</span>
-                            <span>opened {String(s.opened_at || '').slice(11, 16) || '—'}</span>
+                            <span>opened {stationTime(s.opened_at)?.hm || '—'}</span>
                             <span style={S.pill(closed ? '#64748b' : '#16a34a')}>{s.status}</span>
                             {locked && <span className="k-cr-lock"><FiLock aria-hidden="true" /> Locked</span>}
                           </div>
@@ -283,8 +284,8 @@ export default function FuelCashReport() {
                             <span>Cash counted *{locked && <FiLock aria-hidden="true" style={{ marginLeft: 6 }} />}</span>
                             <div className="k-cr-cash-input">
                               <b aria-hidden="true">K</b>
-                              <input type="number" step="0.01" inputMode="decimal" value={ip.payment_cash || ''} readOnly={locked}
-                                onChange={e => set('payment_cash')(e.target.value)} aria-label={`Cash counted for ${s.attendant_name}`}
+                              <NumberField value={ip.payment_cash || ''} readOnly={locked}
+                                onChange={v => set('payment_cash')(v)} aria-label={`Cash counted for ${s.attendant_name}`}
                                 title={locked ? 'Shift approved — un-approve to edit' : ''} placeholder="0.00" />
                             </div>
                           </label>
@@ -557,8 +558,8 @@ function FlowRow({ label, hint, value, sign, input, onChange, locked, total, str
       <span className="k-flow-sign" aria-hidden="true">{sign || (total ? '=' : '')}</span>
       <span className="k-flow-label">{label}{hint && <em>{hint}</em>}</span>
       {input ? (
-        <input type="number" step="0.01" inputMode="decimal" value={value || ''} readOnly={locked}
-          onChange={e => onChange(e.target.value)} aria-label={label} placeholder="0.00"
+        <NumberField value={value || ''} readOnly={locked}
+          onChange={v => onChange(v)} aria-label={label} placeholder="0.00"
           title={locked ? 'Shift approved — un-approve to edit' : ''} className="k-flow-input" />
       ) : (
         <span className="k-flow-value k-fc-num">{fmtK(value)}</span>

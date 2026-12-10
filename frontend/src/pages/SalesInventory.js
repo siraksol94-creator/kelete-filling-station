@@ -1,7 +1,7 @@
 import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect } from 'react';
 import { getSalesInventory, getSalesMonthlySummary, getSalesDailySummary, getSIVBreakdown, saveSalesActualBalance, getCategories, getMainCategories, getSettings } from '../services/api';
-import { shopItems } from '../ux/itemRules';
+import { tillItems } from '../ux/itemRules';
 import CategoryFilter from '../components/CategoryFilter';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
@@ -73,7 +73,7 @@ const SalesInventory = () => {
       setProfitSummary(profitRes.data || { revenue: 0, cogs: 0, diff_value: 0, cash_difference: 0, gross_profit: 0, pv_total: 0, stock_adj: 0, net_profit: 0 });
       // v1.6.3: hide inactive items from operational pages.
       // 2026-11-28: and the FUEL-… credit-ticket products, which are forecourt stock.
-      const data = shopItems(res.data).filter(p => (p.status || 'Active') !== 'Inactive');
+      const data = tillItems(res.data).filter(p => (p.status || 'Active') !== 'Inactive');
       setProducts(data);
       const savedAB = {}, savedReasons = {}, newSavedRows = {};
       data.forEach(p => {

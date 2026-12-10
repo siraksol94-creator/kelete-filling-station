@@ -1,14 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import NumberField from '../ux/NumberField';
 import { FiPlus, FiX, FiPlay, FiStopCircle, FiClock, FiCheckCircle, FiTrash2, FiFileText, FiEdit, FiUnlock } from 'react-icons/fi';
 import { getShifts, getShift, openShift, closeShift, getNozzles, getTanks, getPumpsWithNozzles, addShiftCreditSale, reopenShift, deleteShift } from '../services/fuelApi';
 import { getUsers, getCustomers } from '../services/api';
 import { S } from './fuelStyles';
-import { businessToday } from '../utils/businessDate';
+import { businessToday, stationTime } from '../utils/businessDate';
 import { useHotkeys } from '../ux/useHotkeys';
 import { closeChecklist, cleanStreak, shiftSummary, formatKwacha } from '../ux/fuelProgress';
 import { fmtK, fmtDay } from '../ux/forecourt';
-// UX-10 — "Thu 19 Nov · 06:02" for a shift's open / close stamp (shown as stored).
-const whenOf = (stamp) => { const t = String(stamp || ''); return t ? `${fmtDay(t.slice(0, 10))} · ${t.slice(11, 16)}` : '—'; };
+// UX-10 — "Thu 19 Nov · 06:02" for a shift's open / close stamp, on the
+// station's clock (stored in UTC; 2026-12-09 it was shown as stored, 2 h early).
+const whenOf = (stamp) => { const t = stationTime(stamp); return t ? `${fmtDay(t.day)} · ${t.hm}` : '—'; };
 import { Checklist, ProgressBar, ShortcutHelp, ShortcutHint, SummaryStrip, Kbd } from '../ux/components';
 import FuelLoader from '../ux/FuelLoader';
 import AttendantAvatar, { Celebration } from '../ux/AttendantAvatar';
@@ -353,7 +355,7 @@ export default function AttendantShifts() {
                 </td>
                 <td style={{ ...S.td, whiteSpace: 'nowrap' }}>{whenOf(s.opened_at)}</td>
                 <td style={{ ...S.td, whiteSpace: 'nowrap' }}>{s.closed_at ? whenOf(s.closed_at) : '—'}</td>
-                <td style={{ ...S.tdR, whiteSpace: 'nowrap' }}>{formatKwacha(Number((s.expected_cash || 0) + Number(s.payment_swipes || 0) + Number(s.payment_1card || 0) + Number(s.payment_mobile || 0) + Number(s.payment_credit ?? s.payment_other ?? 0) + (s.payment_credit != null ? Number(s.payment_other || 0) : 0)))}</td>
+                <td style={{ ...S.tdR, whiteSpace: 'nowrap' }}>{s.gross_total != null ? formatKwacha(s.gross_total) : formatKwacha(Number((s.expected_cash || 0) + Number(s.payment_swipes || 0) + Number(s.payment_1card || 0) + Number(s.payment_mobile || 0) + Number(s.payment_credit ?? s.payment_other ?? 0) + (s.payment_credit != null ? Number(s.payment_other || 0) : 0)))}</td>
                 <td style={{ ...S.tdR, whiteSpace: 'nowrap' }}>{formatKwacha(s.expected_cash || 0)}</td>
                 <td style={{ ...S.tdR, whiteSpace: 'nowrap' }}>{formatKwacha(s.actual_cash || 0)}</td>
                 <td style={{ ...S.tdR, whiteSpace: 'nowrap', fontWeight: 700, color: Math.abs(s.variance || 0) < 0.01 ? '#0f172a' : (s.variance < 0 ? '#b91c1c' : '#15803d') }}>{formatKwacha(s.variance || 0)}</td>
@@ -656,10 +658,10 @@ export default function AttendantShifts() {
                   </select>
                 </label>
                 <label style={S.lbl}>Litres *
-                  <input type="number" step="0.01" value={ticket.litres} onChange={e => setTicket({ ...ticket, litres: e.target.value })} required style={S.input} />
+                  <NumberField value={ticket.litres} onChange={v => setTicket({ ...ticket, litres: v })} required style={S.input} suffix="L" />
                 </label>
                 <label style={S.lbl}>K/L
-                  <input type="number" step="0.01" value={ticket.price_per_litre} onChange={e => setTicket({ ...ticket, price_per_litre: e.target.value })} style={S.input} />
+                  <NumberField decimals={4} value={ticket.price_per_litre} onChange={v => setTicket({ ...ticket, price_per_litre: v })} style={S.input} prefix="K" suffix="/L" />
                 </label>
                 <label style={S.lbl}>Amount
                   <input value={fmtK(Number(ticket.litres || 0) * Number(ticket.price_per_litre || 0))} readOnly style={{ ...S.input, background: '#f1f5f9', fontWeight: 700 }} />
@@ -683,7 +685,7 @@ export default function AttendantShifts() {
               <button onClick={() => setViewShift(null)} style={S.iconBtn}><FiX /></button>
             </div>
             <div style={{ padding: 20 }}>
-              <div style={{ color: '#64748b', marginBottom: 12 }}>Opened: {viewShift.opened_at} &nbsp;·&nbsp; Closed: {viewShift.closed_at}</div>
+              <div style={{ color: '#64748b', marginBottom: 12 }}>Opened: {whenOf(viewShift.opened_at)} &nbsp;·&nbsp; Closed: {viewShift.closed_at ? whenOf(viewShift.closed_at) : '—'}</div>
               <h4>Nozzle Readings</h4>
               <table style={S.table}>
                 <thead><tr>
@@ -801,8 +803,8 @@ function PayRow({ label, value, onChange, readOnly, highlight }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 10, alignItems: 'center', padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
       <span style={{ fontSize: 13, color: '#334155', fontWeight: highlight ? 700 : 500 }}>{label}</span>
-      <input type="number" step="0.01" value={value} readOnly={readOnly} onChange={readOnly ? undefined : e => onChange(e.target.value)}
-        style={{ ...S.input, width: 140, textAlign: 'right', background: readOnly ? '#f1f5f9' : '#fff', fontWeight: highlight ? 700 : 500 }} />
+      <NumberField value={value} readOnly={readOnly} onChange={readOnly ? undefined : onChange} aria-label={typeof label === 'string' ? label : undefined} prefix="K"
+        style={{ ...S.input, width: 150, textAlign: 'right', background: readOnly ? '#f1f5f9' : '#fff', fontWeight: highlight ? 700 : 500 }} />
     </div>
   );
 }

@@ -1,7 +1,8 @@
 import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { getProducts, createProduct, updateProduct, updateProductBarcode, deleteProduct, uploadProductImage, deleteProductImage, getSettings, getCategories, getMainCategories, getUnits, deleteAllProducts, importProducts, isHqHost, getZraItemClasses, getZraCodes, bulkPushPrices, mirrorHqToAllBranches } from '../services/api';
-import { shopItems, uncategorised, SOLD_AT_LABEL, soldAtOf } from '../ux/itemRules';
+import { shopItems, uncategorised, SOLD_AT_LABEL, soldAtOf, sellsHere } from '../ux/itemRules';
+import { branchKind } from '../ux/branchType';
 import CategoryFilter from '../components/CategoryFilter';
 import CostPrices from './CostPrices';
 import MirrorResultModal from '../components/MirrorResultModal';
@@ -16,6 +17,10 @@ import Portal from '../utils/Portal';
 import useModalScrollLock from '../utils/useModalScrollLock';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
 import { matchTokens } from '../utils/tokenSearch';
+import { SHOW_ZRA } from '../ux/zraSwitch';
+
+// 2026-12-09 — Default unit and Returnable Container sections (hidden).
+const SHOW_UNIT_AND_CRATE = false;
 
 const API_BASE = process.env.REACT_APP_API_URL?.replace('/api', '') || 'http://localhost:5300';
 
@@ -116,7 +121,8 @@ const ItemDetails = () => {
   const [tab, setTab] = useState('items');
   const { t } = useLanguage();
   const { hasPermission, user: authUser } = useAuth();
-  const { symbol: curSym, zraShown } = useCurrency();
+  const { symbol: curSym, businessType } = useCurrency();
+  const branchKindHere = branchKind({ hq: isHqHost(), businessType });
   // v1.6.1: HQ uses the same Item Details page that branches use. HQ
   // sees the New/Import/Sample buttons; branches don't (only HQ creates).
   // Inside the modal the form is split into two tabs — Item Details
@@ -298,18 +304,21 @@ const ItemDetails = () => {
   }, [handleScannerKey]);
 
   useEffect(() => {
-    fetchItems();
     getSettings().then(r => setBusinessInfo(r.data?.business || {})).catch(() => {});
     getCategories().then(r => setDbCategories(r.data || [])).catch(() => {});
     getMainCategories().then(r => setDbMainCategories(r.data || [])).catch(() => {});
     getUnits().then(r => setDbUnits(r.data || [])).catch(() => {});
   }, []);
+  // The branch type can arrive after the first load; the list depends on it.
+  // (Runs again when the branch type changes; fetchItems/fetchData are stable here.)
+  useEffect(() => { fetchItems(); }, [branchKindHere]);
 
   const fetchItems = async () => {
     try {
       const res = await getProducts();
       // Fuel credit-ticket products (FUEL-…) belong to Fuel Grades, not the shop.
-      setItems(shopItems(res.data));
+      // 2026-12-09 — only what this kind of branch sells (HQ sees everything).
+      setItems(shopItems(res.data).filter(i => sellsHere(i, branchKindHere)));
     } catch (err) { setItems([]); }
   };
 
@@ -1343,7 +1352,11 @@ const ItemDetails = () => {
                   </select>
                   {(() => {
                     const c = dbCategories.find(x => String(x.id) === String(form.category_id));
-                    return c ? <small style={{ display: 'block', marginTop: 4, color: '#475569' }}>Sold at: {SOLD_AT_LABEL[soldAtOf(c.sold_at)]}</small> : null;
+                    if (!c) return null;
+                    if (String(c.name || '').trim().toLowerCase() === 'fuel') {
+                      return <small style={{ display: 'block', marginTop: 4, color: '#0e7490' }}>This item is a <b>fuel grade</b>: saving it creates or updates the grade with this code (tanks, pumps, price, shifts). It's sold at the pumps, not on the till.</small>;
+                    }
+                    return <small style={{ display: 'block', marginTop: 4, color: '#475569' }}>Sold at: {SOLD_AT_LABEL[soldAtOf(c.sold_at)]}</small>;
                   })()}
                 </div>
               </div>
@@ -1370,6 +1383,8 @@ const ItemDetails = () => {
               {zraShown && (<>
               {/* ZRA Smart Invoice fields — only used when VSDC is configured;
                   safe to leave blank otherwise. */}
+              {/* 2026-12-09 — ZRA hidden (ux/zraSwitch) */}
+              {SHOW_ZRA && (
               <div style={{ marginTop: 16, padding: 12, borderRadius: 8, background: '#f8fafc', border: '1px dashed #cbd5e1' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
                   <div style={{ fontSize: 12, fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: 0.4 }}>
@@ -1452,6 +1467,7 @@ const ItemDetails = () => {
                   </div>
                 </div>
               </div>
+              )}
               </>)}
               </>)}{/* end tab===details block A — code/name/unit/category */}
               {tab === 'pricing' && (<>
@@ -1677,6 +1693,11 @@ const ItemDetails = () => {
               </div>
               )}
 
+              {/* 2026-12-09 — "Default unit" and "Returnable Container" are hidden
+                  (decision 2026-12-09: not used at Kelete's stations and shops).
+                  Hidden, not removed: an item's saved values are kept and still
+                  used; set SHOW_UNIT_AND_CRATE to true to show them again. */}
+              {SHOW_UNIT_AND_CRATE && (<>
               {/* Default unit — auto-selected on GRN/SIV/POS lines (instead of always defaulting to base). */}
               <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 10, padding: 14, marginTop: 12 }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: '#1e40af', marginBottom: 6 }}>Default unit (auto-selected on GRN, SIV, POS)</div>
@@ -1733,6 +1754,7 @@ const ItemDetails = () => {
                   </div>
                 </div>
               </div>
+              </>)}
               </>)}{/* end tab===details block B — packagings/default/container */}
               {tab === 'pricing' && (<>
               {/* v1.7.2 (Grocery pattern): one Opening input per unit (base + each

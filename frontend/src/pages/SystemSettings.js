@@ -4,7 +4,7 @@ import { useCurrency } from '../context/CurrencyContext';
 import {
   getSettings, updateBusiness,
   getDrawerPort, updateDrawerPort,
-  getAppPasscode, updateAppPasscode,
+  getAppPasscode, updateAppPasscode, getSettingsPasscode, setSettingsPasscode,
   getLanConfig, updateLanConfig, getLanStatus,
   getHqBranches, isHqHost, getHqBranch,
 } from '../services/api';
@@ -110,7 +110,7 @@ const SystemSettings = () => {
     const io = new IntersectionObserver(entries => {
       entries.forEach(en => { if (en.isIntersecting) setActiveSection(en.target.id); });
     }, { rootMargin: '-15% 0px -70% 0px' });
-    ['ss-selling', 'ss-money', 'ss-app', 'ss-printer', 'ss-procurement', 'ss-device', 'ss-sync', 'ss-danger']
+    ['ss-selling', 'ss-money', 'ss-lock', 'ss-app', 'ss-printer', 'ss-procurement', 'ss-device', 'ss-sync', 'ss-danger']
       .forEach(id => { const el = document.getElementById(id); if (el) io.observe(el); });
     return () => { io.disconnect(); clearTimeout(toastTimer.current); };
   }, []);
@@ -130,6 +130,26 @@ const SystemSettings = () => {
     if (!showPasscode) return;
     getAppPasscode().then(r => setPasscodeSet(!!r.data?.isSet)).catch(() => {});
   }, [showPasscode]);
+  // 2026-12-09 — the passcode in front of this screen and Cloud Sync.
+  const [ssCodeSet, setSsCodeSet] = useState(false);
+  const [ssCode, setSsCode] = useState('');
+  const [savingSsCode, setSavingSsCode] = useState(false);
+  useEffect(() => {
+    if (!isAdmin) return;
+    getSettingsPasscode().then(r => setSsCodeSet(!!r.data?.isSet)).catch(() => {});
+  }, [isAdmin]);
+  const saveSsCode = async (code) => {
+    setSavingSsCode(true);
+    try {
+      const r = await setSettingsPasscode(code);
+      setSsCodeSet(!!r.data?.isSet);
+      setSsCode('');
+      flash(code ? 'Settings passcode saved' : 'Settings passcode removed');
+    } catch (err) {
+      flash(err?.response?.data?.error || 'Could not save the passcode.');
+    }
+    setSavingSsCode(false);
+  };
   const handleSavePasscode = async (code) => {
     setSavingPasscode(true);
     try {
@@ -388,6 +408,7 @@ const SystemSettings = () => {
   const goTo = (id) => (e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const NAV = [
     { group: 'This depot', items: [['ss-selling', 'Selling'], ['ss-money', 'Money & payments'],
+      ...(isAdmin ? [['ss-lock', 'Settings passcode']] : []),
       ...(showPasscode ? [['ss-app', 'Phone app']] : []),
       ['ss-printer', 'Receipt printer'], ['ss-procurement', 'Procurement']] },
     { group: 'This device', items: [['ss-device', 'Device & display']] },
@@ -539,6 +560,38 @@ const SystemSettings = () => {
               </div>
             </div>
           </section>
+
+          {isAdmin && (
+            <section id="ss-lock">
+              <div className="ss-group-head">
+                <span className="ss-scope depot">This depot</span><h2>Settings passcode</h2>
+                <p>Saved on its own, not with Save.</p>
+              </div>
+              <div className="ss-card">
+                <Row admin stack
+                  title="Passcode for System Settings and Cloud Sync"
+                  help={`Asked before these two screens open. ${ssCodeSet ? 'A passcode is set; typing a new one replaces it.' : 'No passcode is set, so they open without asking.'} It is stored scrambled, never shown again; if it is forgotten, an Administrator sets a new one here.`}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                    <input type="password" aria-label="Settings passcode"
+                      value={ssCode} placeholder={ssCodeSet ? 'Set — type to replace' : 'At least 4 characters'}
+                      autoComplete="new-password" data-keep-case
+                      onChange={e => setSsCode(e.target.value)}
+                      style={{ padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: 8, fontSize: 14, background: '#fff', minWidth: 220 }} />
+                    <button type="button" className="ss-btn" disabled={savingSsCode || ssCode.trim().length < 4}
+                      onClick={() => saveSsCode(ssCode.trim())}>
+                      {savingSsCode ? 'Saving…' : 'Save passcode'}
+                    </button>
+                    {ssCodeSet && (
+                      <button type="button" className="ss-btn danger" disabled={savingSsCode}
+                        onClick={() => saveSsCode('')}>
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </Row>
+              </div>
+            </section>
+          )}
 
           {showPasscode && (
             <section id="ss-app">

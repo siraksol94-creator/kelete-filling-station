@@ -5,7 +5,9 @@ import { PageHero, EmptyState, useDialog } from '../ux/ForecourtKit';
 import { fmtK, fmtL, fmtSignedL, fmtDay, daysAgo, deliveryCheck, fitCheck } from '../ux/forecourt';
 import Tank3D from '../ux/Tank3D';
 import TankerArt from '../ux/TankerArt';
-import { getFuelDeliveries, createFuelDelivery, deleteFuelDelivery, getTanks } from '../services/fuelApi';
+import { getFuelDeliveries, createFuelDelivery, deleteFuelDelivery, getTanks, getFuelGrades } from '../services/fuelApi';
+import NumberField from '../ux/NumberField';
+import { costSuggestions } from '../ux/deliveryCost';
 import { getSuppliers } from '../services/api';
 import { fuelSuppliers } from '../ux/supplierRules';
 import { S } from './fuelStyles';
@@ -21,6 +23,7 @@ export default function FuelDeliveries() {
   const [rows, setRows] = useState([]);
   const [tanks, setTanks] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
+  const [grades, setGrades] = useState([]);
   const [form, setForm] = useState(null);
   const [err, setErr] = useState('');
   const [dialog, ui] = useDialog();
@@ -31,14 +34,21 @@ export default function FuelDeliveries() {
       const [d, t, s] = await Promise.all([getFuelDeliveries(), getTanks(), getSuppliers()]);
       setRows(d.data || []); setTanks(t.data || []); setSuppliers(fuelSuppliers(s.data)); /* fuel suppliers only (2026-11-28) */
     } catch (e) {}
+    // the grades' average cost, for the cost-per-litre suggestion (extra, never required)
+    getFuelGrades().then((g) => setGrades(g.data || [])).catch(() => {});
   };
   useEffect(() => { load(); }, []);
 
   const save = async (e) => {
     e.preventDefault(); setErr('');
+    // 2026-12-09 — every delivery is owed to someone: the supplier is required.
+    if (!form.supplier_id) { setErr('Pick the supplier who delivered this fuel.'); return; }
+    if (!(Number(form.litres_delivered) > 0)) { setErr('Enter the litres delivered.'); return; }
+    if (!(Number(form.cost_per_litre) > 0)) { setErr('Enter the cost per litre (pick a suggestion under the box, or type the invoice price).'); return; }
     try {
+      const { cost_auto, ...body } = form;
       await createFuelDelivery({
-        ...form,
+        ...body,
         supplier_id: form.supplier_id || null,
       });
       setForm(null); await load();
@@ -60,6 +70,19 @@ export default function FuelDeliveries() {
   const formTank = form ? tanks.find((t) => String(t.id) === String(form.tank_id)) : null;
   const fit = formTank ? fitCheck(formTank.capacity_litres, formTank.current_volume, form.litres_delivered) : null;
   const formCheck = form ? deliveryCheck(form) : null;
+  // 2026-12-09 — cost per litre: what this grade cost before (last delivery
+  // from this supplier, the last delivery at all, the grade's average cost).
+  const suggestions = useMemo(() => (form && formTank ? costSuggestions({ tank: formTank, supplierId: form.supplier_id, deliveries: rows, grades, suppliers }) : []),
+    [form, formTank, rows, grades, suppliers]);
+  // Pick the tank (or supplier) and the best suggestion is filled in, unless
+  // a price was typed by hand.
+  const pickTankOrSupplier = (patch) => {
+    const next = { ...form, ...patch };
+    const tank = tanks.find((t) => String(t.id) === String(next.tank_id));
+    const sug = tank ? costSuggestions({ tank, supplierId: next.supplier_id, deliveries: rows, grades, suppliers }) : [];
+    if (sug.length && (!form.cost_per_litre || form.cost_auto)) { next.cost_per_litre = String(sug[0].value); next.cost_auto = true; }
+    setForm(next);
+  };
 
   return (
     <div style={S.page} className="k-page">
@@ -140,25 +163,40 @@ export default function FuelDeliveries() {
               <div className="k-dl-form">
               <div style={S.formGrid} className="k-form-grid">
                 <label style={S.lbl}>Date *<input type="date" value={form.delivery_date} onChange={e => setForm({ ...form, delivery_date: e.target.value })} required style={S.input} /></label>
-                <label style={S.lbl}>Supplier
-                  <select value={form.supplier_id} onChange={e => setForm({ ...form, supplier_id: e.target.value })} style={S.input}>
-                    <option value="">-- none --</option>
+                <label style={S.lbl}>Supplier *
+                  <select value={form.supplier_id} onChange={e => pickTankOrSupplier({ supplier_id: e.target.value })} required style={S.input}>
+                    <option value="">-- select --</option>
                     {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
                 </label>
                 <label style={S.lbl}>Tank *
-                  <select value={form.tank_id} onChange={e => setForm({ ...form, tank_id: e.target.value })} required style={S.input}>
+                  <select value={form.tank_id} onChange={e => pickTankOrSupplier({ tank_id: e.target.value })} required style={S.input}>
                     <option value="">-- select --</option>
                     {tanks.map(t => <option key={t.id} value={t.id}>{t.code} - {t.grade_name}</option>)}
                   </select>
                 </label>
                 <label style={S.lbl}>Invoice #<input value={form.invoice_number} onChange={e => setForm({ ...form, invoice_number: e.target.value })} style={S.input} /></label>
-                <label style={S.lbl}>Litres Ordered<input type="number" step="0.01" value={form.litres_ordered} onChange={e => setForm({ ...form, litres_ordered: e.target.value })} style={S.input} /></label>
-                <label style={S.lbl}>Litres Delivered *<input type="number" step="0.01" value={form.litres_delivered} onChange={e => setForm({ ...form, litres_delivered: e.target.value })} required style={S.input} /></label>
-                <label style={S.lbl}>Dip Before (L)<input type="number" step="0.01" value={form.dip_before} onChange={e => setForm({ ...form, dip_before: e.target.value })} style={S.input} /></label>
-                <label style={S.lbl}>Dip After (L)<input type="number" step="0.01" value={form.dip_after} onChange={e => setForm({ ...form, dip_after: e.target.value })} style={S.input} /></label>
-                <label style={S.lbl}>Cost / Litre *<input type="number" step="0.0001" value={form.cost_per_litre} onChange={e => setForm({ ...form, cost_per_litre: e.target.value })} required style={S.input} /></label>
-                <label style={S.lbl}>Total<input value={fmtK(total)} readOnly style={{ ...S.input, background: '#f1f5f9', fontWeight: 800 }} /></label>
+                <label style={S.lbl}>Litres Ordered<NumberField value={form.litres_ordered} onChange={v => setForm({ ...form, litres_ordered: v })} style={S.input} suffix="L" /></label>
+                <label style={S.lbl}>Litres Delivered *<NumberField value={form.litres_delivered} onChange={v => setForm({ ...form, litres_delivered: v })} required style={S.input} suffix="L" /></label>
+                <label style={S.lbl}>Dip Before<NumberField value={form.dip_before} onChange={v => setForm({ ...form, dip_before: v })} style={S.input} suffix="L" /></label>
+                <label style={S.lbl}>Dip After<NumberField value={form.dip_after} onChange={v => setForm({ ...form, dip_after: v })} style={S.input} suffix="L" /></label>
+                <div style={S.lbl}>
+                  <label htmlFor="dl-cpl">Cost per litre *</label>
+                  <NumberField id="dl-cpl" decimals={4} value={form.cost_per_litre} onChange={v => setForm({ ...form, cost_per_litre: v, cost_auto: false })} required style={S.input} prefix="K" suffix="/L" />
+                  {suggestions.length > 0 && (
+                    <div className="k-dl-sugg" role="group" aria-label="Suggested cost per litre">
+                      {suggestions.map((g) => (
+                        <button type="button" key={g.key} className={Number(form.cost_per_litre) === g.value ? 'on' : ''}
+                          onClick={() => setForm({ ...form, cost_per_litre: String(g.value), cost_auto: false })}
+                          title={g.hint}>
+                          <span>{g.label}</span> <b className="k-fc-num">K{g.value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</b>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {formTank && suggestions.length === 0 && <small style={{ color: '#64748b', fontWeight: 500 }}>No earlier price for {formTank.grade_name || 'this grade'}: type the price on the invoice.</small>}
+                </div>
+                <label style={S.lbl}>Total<span className="k-numf"><span className="k-numf-pre" aria-hidden="true">K</span><input value={fmtK(total).replace(/^K/, '')} readOnly style={{ ...S.input, paddingLeft: 29, background: '#f1f5f9', fontWeight: 800 }} /></span></label>
                 <label style={{ ...S.lbl, gridColumn: '1 / -1' }}>Notes<input value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} style={S.input} /></label>
               </div>
               <aside className="k-dl-preview" aria-live="polite">

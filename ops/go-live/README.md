@@ -282,6 +282,30 @@ automatically at start-up, once, each in its own transaction.
 | 66 | Sales Report | Fuel credit tickets out of Sales Report and shop profit; fuel ticket products out of POS, Sales Inventory, Bin Card | — |
 | 67 | HQ and settings | HQ has no till (no POS shortcut); K not $ in System Settings | — |
 | 68 | Suppliers | One list with filters; supplies, TPIN, bank, terms, active; statement; fuel-only pickers for 1Card and deliveries | 18 |
+| 69 | Cash Report | Cash counted once; shops sell without a pump shift | — |
+| 70 | Account Payables | HQ sees and pays what stations owe their suppliers; Suppliers back at fuel stations | — |
+| 71 | Branch types | Fuel station: 'Lubricants & other'; shop: no fuel in dashboard, Profit Report, till or items | — |
+| 72 | Cash Report | Shop cashier's day stays open until its cash report is saved | — |
+| 73 | Fuel grades | Item in category Fuel = fuel grade; grade gets its item; fuel off the till | — |
+| 74 | HQ Purchase | Buying for (fuel stations / shops) first; only that type's items and branches | — |
+| 75 | ZRA | ZRA & Smart Invoicing hidden (one switch) | — |
+| 76 | HQ | View a branch from HQ, with a clear Viewing / Back to HQ bar | — |
+| 77 | Settings and small fixes | Admin-set settings passcode; Messages hidden on tills without chat; Inventory keys | — |
+| 78 | Deep-test fixes | Shift cash with till sales, credit limit on tickets, tank size, trading day, station clock | — |
+| 79 | Demo data | Demo data for trying the app | — |
+| 80 | Kelete logo | Kelete logo instead of Red Sea's | — |
+| 81 | Form rules and fuel number entry | Supplier/user checks, grouped fuel numbers, tank and delivery rules | — |
+| 82 | HQ demo; HQ pays fuel suppliers only | HQ demo, HQ pays fuel suppliers only | — |
+| 83 | HR & Payroll + batch salary payment | HR from main + batch pay | 19, 20, 21, 22, 23 |
+| 84 | Fresh HQ install fix | Generate GRN on a new HQ | — |
+| 85 | Item Details tidy | Default unit and crates hidden | — |
+| 86 | Demo: HQ Purchase and HR | HQ Purchase and HR demo data | — |
+| 87 | HQ suppliers by branch type | HQ suppliers by branch type | — |
+| 88 | Demo: station without drinks | Station sells no drinks | — |
+| 89 | Customers at HQ | Customers at HQ | — |
+| 90 | HQ Overview labels; no Both on categories | Overview labels, no Both, low stock | — |
+| 91 | Group takings by branch kind | Group takings: fuel stations and shops | — |
+| 92 | HQ push recognises keletezm.com / www.keletezm.com; categories, main categories and items go only to their kind of branch; Overview renamed Dashboard; Route Selling hidden | HQ sync by kind + Dashboard + Route Selling hidden | — |
 
 Before tagging, on the test machine:
 
@@ -381,7 +405,7 @@ through.
    - `pm2 logs <name> --lines 300 | grep -E "\[migrate\]|FAILED|refuse"`: each
      database applied its migrations, and there's no `FAILED`
    - as Administrator: `GET /api/system/schema-status` for each branch shows
-     version 18
+     version 23
    - log in as Administrator, a supervisor and a cashier, and open each one's
      usual screens
    - `pm2 logs | grep "WOULD DENY"`: lines for legitimate work go on the list

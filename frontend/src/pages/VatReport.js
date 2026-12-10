@@ -110,7 +110,7 @@ const VatReport = () => {
         </div>
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: 20, fontWeight: 700 }}>VAT Transaction Report</div>
-          <div style={{ fontSize: 13, color: '#64748b' }}>Line-by-line list of VAT-exclusive value, VAT and total for non-reversed sales — for ZRA Ref 9 / attachment 5.</div>
+          <div style={{ fontSize: 13, color: '#64748b' }}>Line-by-line list of VAT-exclusive value, VAT and total for non-reversed sales.</div>
         </div>
         <button onClick={handleExport} disabled={!rows.length} style={{
           background: '#16a34a', color: 'white', border: 'none', borderRadius: 6,

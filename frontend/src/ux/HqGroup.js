@@ -8,7 +8,11 @@ import {
 } from 'react-icons/fi';
 import TankRow from './TankRow';
 import TrendBars from './TrendBars';
-import { kindOfBranch, KIND_LABEL } from './branchType';
+import { kindOfBranch, KIND_LABEL, sideLabel } from './branchType';
+
+// 2026-12-09 — across the group, what is not fuel is the fuel stations'
+// lubricants & other plus the shops' takings.
+const GROUP_OTHER = 'Lubricants & shops';
 import { ProgressBar, VarianceBadge } from './components';
 import { shiftSteps } from './stationMetrics';
 import { branchBars, forecourtFlags, fuelShare, shortBranch } from './hqMetrics';
@@ -32,10 +36,11 @@ function Card({ icon, title, className = '', children, aside }) {
 function Split({ fuel, shop }) {
   const total = Math.max(0, fuel) + Math.max(0, shop);
   const f = total > 0 ? Math.max(0, fuel) / total : 0;
+  // 2026-12-10 — nothing sold yet: an empty bar (it showed all "shop").
   return (
     <div className="k-split" role="img" aria-label={`Fuel ${K(fuel)}, shop ${K(shop)}`}>
       <div className="k-split-fuel" style={{ width: `${f * 100}%` }} />
-      <div className="k-split-shop" style={{ width: `${(1 - f) * 100}%` }} />
+      <div className="k-split-shop" style={{ width: `${total > 0 ? (1 - f) * 100 : 0}%` }} />
     </div>
   );
 }
@@ -83,7 +88,17 @@ function WeekSpark({ week }) {
 }
 
 export function GroupHero({ rollup, branches = [], today }) {
-  const share = fuelShare(rollup);
+  // 2026-12-09 — group takings by kind of branch: fuel stations (fuel and
+  // lubricants & other together) and shops. Older servers: fuel / other.
+  const byKind = rollup.takings_stations != null;
+  const first = byKind ? rollup.takings_stations : rollup.takings_fuel;
+  const second = byKind ? rollup.takings_shops : rollup.takings_shop;
+  const sold = (first + second) > 0;
+  const share = sold ? first / (first + second) : (byKind ? 0 : fuelShare(rollup));
+  // 2026-12-10 — nothing sold yet today: no percentages (it read "Shops · 100%").
+  const pct = (x) => (sold || !byKind ? ` · ${Math.round(x * 100)}%` : '');
+  const firstLabel = byKind ? 'Fuel stations' : 'Fuel';
+  const secondLabel = byKind ? 'Shops' : GROUP_OTHER;
   const branchCount = branches.length;
   // Litres per station, alphabetical, on one scale.
   const stations = branches.filter((b) => !b.error && b.station)
@@ -101,15 +116,16 @@ export function GroupHero({ rollup, branches = [], today }) {
       <div className="k-cockpit-grid">
         <Card icon={<FiDollarSign />} title="Group takings today" className="k-span-5">
           <div className="k-big">{K(rollup.takings_total)}</div>
-          <Split fuel={rollup.takings_fuel} shop={rollup.takings_shop} />
+          <Split fuel={first} shop={second} />
           <dl className="k-split-legend">
-            <div><dt><i className="k-dot-fuel" aria-hidden="true" />Fuel · {Math.round(share * 100)}%</dt><dd>{K(rollup.takings_fuel)}</dd></div>
-            <div><dt><i className="k-dot-shop" aria-hidden="true" />Shop · {Math.round((1 - share) * 100)}%</dt><dd>{K(rollup.takings_shop)}</dd></div>
+            <div><dt><i className="k-dot-fuel" aria-hidden="true" />{firstLabel}{pct(share)}</dt><dd>{K(first)}</dd></div>
+            <div><dt><i className="k-dot-shop" aria-hidden="true" />{secondLabel}{pct(1 - share)}</dt><dd>{K(second)}</dd></div>
           </dl>
+          {byKind && <div className="k-muted" style={{ fontSize: 12, marginTop: 6 }}>Fuel stations: fuel {K0(rollup.takings_fuel)} and lubricants &amp; other {K0(Math.max(0, rollup.takings_stations - rollup.takings_fuel))}</div>}
           <div className="k-hq-mtd">
             <span>Month to date</span>
             <strong>{K(rollup.mtd_total)}</strong>
-            <span className="k-muted">fuel {K0(rollup.mtd_fuel)} · shop {K0(rollup.mtd_shop)}</span>
+            <span className="k-muted">{byKind ? `fuel stations ${K0(rollup.mtd_stations)} · shops ${K0(rollup.mtd_shops)}` : `fuel ${K0(rollup.mtd_fuel)} · ${GROUP_OTHER.toLowerCase()} ${K0(rollup.mtd_shop)}`}</span>
           </div>
         </Card>
 
@@ -149,7 +165,7 @@ export function GroupHero({ rollup, branches = [], today }) {
         <Card icon={<FiPackage />} title="Held in stock and owed" className="k-span-3">
           <dl className="k-hq-held">
             <div><dt>Fuel in tanks, at cost</dt><dd>{K0(rollup.fuel_stock_value)}</dd></div>
-            <div><dt>Shop stock, at cost</dt><dd>{K0(rollup.stock_value)}</dd></div>
+            <div><dt>Stock (not fuel), at cost</dt><dd>{K0(rollup.stock_value)}</dd></div>
             <div><dt>Owed by customers</dt><dd className={rollup.ar_outstanding > 0.001 ? 'k-warn-text' : ''}>{K0(rollup.ar_outstanding)}</dd></div>
           </dl>
         </Card>
@@ -168,7 +184,7 @@ export function BranchCompare({ branches, rollup, today }) {
             {bars.map((b) => (
               <li key={b.slug}>
                 <div className="k-hq-bar-head"><span>{b.name}</span><strong>{K0(b.total)}</strong></div>
-                <div className="k-hq-bar" role="img" aria-label={`${b.name}: fuel ${K(b.fuel)}, shop ${K(b.shop)}`}>
+                <div className="k-hq-bar" role="img" aria-label={b.kind === 'shop' ? `${b.name}: shop ${K(b.shop)}` : `${b.name}: fuel ${K(b.fuel)}, lubricants and other ${K(b.shop)}`}>
                   <div className="k-split-fuel" style={{ width: `${b.fuelPct * 100}%` }} />
                   <div className="k-split-shop" style={{ width: `${b.shopPct * 100}%` }} />
                 </div>
@@ -178,12 +194,14 @@ export function BranchCompare({ branches, rollup, today }) {
         )}
         <div className="k-trend-legend" style={{ marginTop: 10 }}>
           <span><i style={{ background: '#0e7490' }} aria-hidden="true" />Fuel</span>
-          <span><i style={{ background: '#6d28d9' }} aria-hidden="true" />Shop</span>
+          <span><i style={{ background: '#6d28d9' }} aria-hidden="true" />Lubricants &amp; other · shop</span>
           <span className="k-muted">Alphabetical · one scale for all</span>
         </div>
       </Card>
-      <Card icon={<FiBarChart2 />} title="Group takings this week · fuel and shop" className="k-span-6">
-        <TrendBars rows={rollup.week || []} today={today} />
+      <Card icon={<FiBarChart2 />} title="Group takings this week · fuel stations and shops" className="k-span-6">
+        {(rollup.week || []).some((w) => w.stations != null)
+          ? <TrendBars rows={(rollup.week || []).map((w) => ({ date: w.date, fuel: w.stations, total: w.total }))} today={today} firstLabel="Fuel stations" otherLabel="Shops" />
+          : <TrendBars rows={rollup.week || []} today={today} otherLabel={GROUP_OTHER} />}
       </Card>
     </div>
   );
@@ -233,10 +251,12 @@ export function BranchTile({ b }) {
         </div>
         <WeekSpark week={b.week} />
       </div>
-      <Split fuel={t.fuel} shop={t.shop} />
+      {/* 2026-12-09 — a fuel station shows Fuel and Lubricants & other; a shop
+          shows its shop takings only (no fuel bar, no "fuel" line). */}
+      {kind === 'fuel' && <Split fuel={t.fuel} shop={t.shop} />}
       <div className="k-branch-legend">
-        {(st || t.fuel > 0) && <span><i className="k-dot-fuel" aria-hidden="true" />Fuel {K0(t.fuel)}</span>}
-        <span><i className="k-dot-shop" aria-hidden="true" />Shop {K0(t.shop)}</span>
+        {kind === 'fuel' && <span><i className="k-dot-fuel" aria-hidden="true" />Fuel {K0(t.fuel)}</span>}
+        <span><i className="k-dot-shop" aria-hidden="true" />{sideLabel(kind)} {K0(t.shop)}</span>
         <span className="k-muted">MTD {K0(b.mtd_takings ? b.mtd_takings.total : b.mtd.revenue)}</span>
       </div>
 
@@ -266,7 +286,7 @@ export function BranchTile({ b }) {
             <div><dt>Awaiting dispatch</dt><dd className={b.awaiting_dispatch > 0 ? 'k-warn-text' : ''}>{b.awaiting_dispatch}</dd></div>
           </>
         )}
-        <div><dt>Shop stock</dt><dd>{K0(b.stock_value)}</dd></div>
+        <div><dt>{kind === 'fuel' ? 'Lubricants & other stock' : 'Shop stock'}</dt><dd>{K0(b.stock_value)}</dd></div>
         <div><dt>Low stock</dt><dd className={b.stock_low_count > 0 ? 'k-warn-text' : ''}>{b.stock_low_count}</dd></div>
         <div><dt>Owed (AR)</dt><dd className={b.ar_outstanding > 0.001 ? 'k-warn-text' : ''}>{K0(b.ar_outstanding)}</dd></div>
       </dl>

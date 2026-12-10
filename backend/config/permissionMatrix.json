@@ -39,7 +39,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 467,
+ "endpoint_count": 474,
  "endpoints": [
   {
    "method": "GET",
@@ -1089,7 +1089,7 @@
   },
   {
    "method": "GET",
-   "path": "/cash-reports/missing",
+   "path": "/cash-reports/open-days",
    "perms": [
     "CashReport:Add",
     "CashReport:Delete",
@@ -2390,6 +2390,7 @@
     "Fuel:View"
    ],
    "screens": [
+    "fuel/deliveries",
     "fuel/grades",
     "fuel/tank-dips",
     "fuel/tank-ledger",
@@ -2723,6 +2724,8 @@
    "path": "/hq/branches",
    "any": true,
    "screens": [
+    "(menu bar / layout)",
+    "/",
     "hq/grn-archive",
     "hq/inventory-report",
     "hq/purchases",
@@ -2754,6 +2757,20 @@
    ],
    "screens": [
     "hq/consolidated-profit"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hq/customers",
+   "perms": [
+    "Customers",
+    "Customers:Add",
+    "Customers:Delete",
+    "Customers:Edit",
+    "Customers:View"
+   ],
+   "screens": [
+    "suppliers-customers/customers"
    ]
   },
   {
@@ -3434,6 +3451,48 @@
    "any": true,
    "screens": [
     "hq/sales-report"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hq/station-payables/:p/:p/pay",
+   "perms": [
+    "AccountPayables:Add",
+    "AccountPayables:Delete",
+    "AccountPayables:Edit",
+    "AccountPayables:View",
+    "Accounting"
+   ],
+   "screens": [
+    "accounting/account-payables"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hq/station-payables/:p/:p/statement",
+   "perms": [
+    "AccountPayables:Add",
+    "AccountPayables:Delete",
+    "AccountPayables:Edit",
+    "AccountPayables:View",
+    "Accounting"
+   ],
+   "screens": [
+    "accounting/account-payables"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hq/station-payables",
+   "perms": [
+    "AccountPayables:Add",
+    "AccountPayables:Delete",
+    "AccountPayables:Edit",
+    "AccountPayables:View",
+    "Accounting"
+   ],
+   "screens": [
+    "accounting/account-payables"
    ]
   },
   {
@@ -5478,6 +5537,33 @@
    "allAccess": true,
    "screens": [
     "settings/profile"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/settings/settings-passcode/verify",
+   "any": true,
+   "screens": [
+    "(menu bar / layout)",
+    "/"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/settings/settings-passcode",
+   "any": true,
+   "screens": [
+    "(menu bar / layout)",
+    "/",
+    "settings/system"
+   ]
+  },
+  {
+   "method": "PUT",
+   "path": "/settings/settings-passcode",
+   "allAccess": true,
+   "screens": [
+    "settings/system"
    ]
   },
   {

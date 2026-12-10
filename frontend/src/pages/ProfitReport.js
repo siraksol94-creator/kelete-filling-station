@@ -3,6 +3,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { getSalesRangeSummary, getSalesMonthlySummary, getSettings, getFuelProfit } from '../services/api';
 import { FiTrendingUp, FiPrinter, FiDroplet, FiShoppingBag, FiInfo, FiRefreshCw } from 'react-icons/fi';
 import { useCurrency } from '../context/CurrencyContext';
+import { isHqHost } from '../services/api';
+import { branchKind } from '../ux/branchType';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { businessToday } from '../utils/businessDate';
@@ -22,7 +24,11 @@ const today = () => businessToday();
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 const ProfitReport = () => {
-  const { symbol: curSym } = useCurrency();
+  const { symbol: curSym, businessType } = useCurrency();
+  // 2026-12-09 — a shop has no fuel: one column ("Shop"), no litres, no
+  // station wording. Its figures are the station column, as fuel is zero.
+  const shopOnly = branchKind({ hq: isHqHost(), businessType }) === 'shop';
+  const whole = shopOnly ? 'Shop' : 'Station';
   const { t } = useLanguage();
   const { user: authUser } = useAuth();
   const [from, setFrom] = useState(today());
@@ -104,7 +110,7 @@ const ProfitReport = () => {
     const pc = (v, row) => (v == null ? '—' : esc(money(v, row.op === '±' || row.total)));
     const plRows = view.rows.map(r => `<tr style="border-bottom:1px solid #e2e8f0${r.total ? ';background:#f1f5f9' : ''}">
       <td style="padding:6px 10px;font-weight:${r.total ? 700 : 500}">${r.op ? r.op + ' ' : ''}${esc(r.label)}</td>
-      ${view.columns.map(k => `<td style="padding:6px 10px;text-align:right;font-family:monospace;font-weight:${r.total || k === 'station' ? 700 : 500}">${pc(r.values[k], r)}</td>`).join('')}
+      ${(shopOnly ? ['station'] : ['shop', 'fuel', 'station']).map(k => `<td style="padding:6px 10px;text-align:right;font-family:monospace;font-weight:${r.total || k === 'station' ? 700 : 500}">${pc(r[k], r)}</td>`).join('')}
     </tr>`).join('');
     const gradeRows = grades.map(g => `<tr style="border-bottom:1px solid #e2e8f0">
       <td style="padding:6px 10px;font-weight:600">${esc(g.name)}${g.estimated_litres > 0 ? ' *' : ''}</td>
@@ -116,9 +122,9 @@ const ProfitReport = () => {
     </tr>`).join('');
     const th = (s, right = true) => `<th style="padding:7px 10px;text-align:${right ? 'right' : 'left'};font-size:9px;letter-spacing:.6px;text-transform:uppercase;border-bottom:1.5px solid #000">${s}</th>`;
     const notes = [
-      pl.credit > 0 && showsFuel ? `${esc(money(pl.credit))} of credit-ticket fuel is shown under Fuel, not Shop (the shop's stored sales held it with no cost).` : '',
-      ft.estimated_litres > 0 && view.showGrades ? `* ${esc(fmtL(ft.estimated_litres, 2))} closed before fuel costs were frozen at shift close; costed at today's average cost.` : '',
-      fuelError && showsFuel ? 'Fuel figures could not be loaded; Fuel column shows zero.' : '',
+      pl.credit > 0 ? `${esc(money(pl.credit))} of credit-ticket fuel is shown under Fuel, not Lubricants & other (the stored sales held it with no cost).` : '',
+      ft.estimated_litres > 0 ? `* ${esc(fmtL(ft.estimated_litres, 2))} closed before fuel costs were frozen at shift close; costed at today's average cost.` : '',
+      fuelError ? 'Fuel figures could not be loaded; Fuel column shows zero.' : '',
     ].filter(Boolean).map(x => `<div style="font-size:9.5px;margin-top:4px">${x}</div>`).join('');
 
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Profit Report — ${esc(rangeLabel)}</title><style>
@@ -140,23 +146,23 @@ const ProfitReport = () => {
         </div>
       </div>
       <table style="margin:10px 0 4px"><tr>
-        ${(view.kpis ? view.kpis.map(k => [k.label, tileText(k)]) : [['Station sales', money(pl.sales)], ['Station gross profit', money(pl.gross, true)], ['Station net profit', money(pl.net, true)], ['Fuel margin per litre', ft.litres > 0 ? `${money(ft.margin_per_litre, true)} / L` : '—']])
+        ${[[`${whole} sales`, money(pl.sales)], [`${whole} gross profit`, money(pl.gross, true)], [`${whole} net profit`, money(pl.net, true)], ...(shopOnly ? [] : [['Fuel margin per litre', ft.litres > 0 ? `${money(ft.margin_per_litre, true)} / L` : '—']])]
           .map(([l, v]) => `<td style="border:1px solid #000;padding:8px 10px"><div style="font-size:9px;letter-spacing:.6px;text-transform:uppercase;font-weight:700;color:#334155;margin-bottom:3px">${l}</div><div style="font-size:14px;font-weight:800;font-family:monospace">${esc(v)}</div></td>`).join('')}
       </tr></table>
       <div class="h">${t('breakdown')} — ${esc(rangeLabel)}</div>
       <div style="border:1.5px solid #000"><table>
-        <thead><tr>${th('', false)}${view.columns.map(c => th(COL_LABEL[c])).join('')}</tr></thead>
+        <thead><tr>${th('', false)}${shopOnly ? th('Shop') : `${th('Lubricants & other')}${th('Fuel')}${th('Station')}`}</tr></thead>
         <tbody>${plRows}</tbody>
       </table></div>
-      ${view.showGrades ? `<div class="h">Fuel by grade</div>
+      ${shopOnly ? '' : `<div class="h">Fuel by grade</div>
       <div style="border:1.5px solid #000"><table>
         <thead><tr>${th('Grade', false)}${th('Litres')}${th('Sales')}${th('Cost')}${th('Margin')}${th('Per litre')}</tr></thead>
         <tbody>${gradeRows || '<tr><td colspan="6" style="padding:12px;text-align:center">No closed shifts in this period.</td></tr>'}</tbody>
-      </table></div>` : ''}
-      ${notes}
+      </table></div>
+      ${notes}`}
       <div class="h">${esc(monthLabel)} — ${t('monthToDate')}</div>
       <table><tr>
-        ${view.month.map(m => [m.label, tileText(m)])
+        ${[[`${whole} sales`, money(month.sales)], [`${whole} gross profit`, money(month.gross, true)], [`${whole} net profit`, money(month.net, true)], ...(shopOnly ? [] : [['Fuel litres', fmtL(month.litres, 0)]]), ['Stock difference', money(month.stockDifference, true)]]
           .map(([l, v]) => `<td style="border:1px solid #000;padding:8px 10px"><div style="font-size:9px;letter-spacing:.6px;text-transform:uppercase;font-weight:700;color:#334155;margin-bottom:3px">${l}</div><div style="font-size:12.5px;font-weight:800;font-family:monospace">${esc(v)}</div></td>`).join('')}
       </tr></table>
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;margin-top:24px;margin-bottom:12px">
@@ -183,7 +189,7 @@ const ProfitReport = () => {
   return (
     <div className="page-content k-pr">
       <PageHero icon={<FiTrendingUp />} title={t('profitReport')}
-        subtitle={`${view.title} · ${rangeLabel}`}
+        subtitle={shopOnly ? `The shop · ${rangeLabel}` : `Fuel, lubricants & other, and the whole station · ${rangeLabel}`}
         actions={<>
           <button type="button" onClick={() => load(from, to)} className="k-fc-btn-ghost" disabled={loading}><FiRefreshCw size={14} /> {t('refresh')}</button>
           <button type="button" onClick={handlePrintReport} className="k-fc-btn-hero" disabled={loading}><FiPrinter size={15} /> Print Report</button>
@@ -228,29 +234,31 @@ const ProfitReport = () => {
           ) : (
           <section className="k-pr-kpis" aria-label="Headline figures">
             <div className="k-pr-kpi is-main">
-              <span>Station net profit</span>
+              <span>{whole} net profit</span>
               <strong>{money(pl.net, true)}</strong>
               <em>after <b>{money(pl.rows.find(r => r.key === 'expenses').station)}</b> expenses &amp; loan interest</em>
             </div>
             <div className="k-pr-kpi">
-              <span>Station sales</span>
+              <span>{whole} sales</span>
               <strong>{money(pl.sales)}</strong>
-              <div className="k-pr-split" aria-hidden="true">
-                <div className="is-shop" style={{ width: `${shopPct}%` }} />
-                <div className="is-fuel" style={{ width: `${100 - shopPct}%` }} />
-              </div>
-              <em><i className="k-pr-key is-shop" /> Shop {money(pl.rows[0].shop)} · <i className="k-pr-key is-fuel" /> Fuel {money(pl.rows[0].fuel)}</em>
+              {!shopOnly && <>
+                <div className="k-pr-split" aria-hidden="true">
+                  <div className="is-shop" style={{ width: `${shopPct}%` }} />
+                  <div className="is-fuel" style={{ width: `${100 - shopPct}%` }} />
+                </div>
+                <em><i className="k-pr-key is-shop" /> Lubricants &amp; other {money(pl.rows[0].shop)} · <i className="k-pr-key is-fuel" /> Fuel {money(pl.rows[0].fuel)}</em>
+              </>}
             </div>
             <div className="k-pr-kpi">
-              <span>Station gross profit</span>
+              <span>{whole} gross profit</span>
               <strong className={pl.gross < 0 ? 'is-neg' : ''}>{money(pl.gross, true)}</strong>
               <em>{pl.grossMargin == null ? 'no sales in this period' : <><b>{(pl.grossMargin * 100).toFixed(1)}%</b> of sales</>}</em>
             </div>
-            <div className="k-pr-kpi">
+            {!shopOnly && <div className="k-pr-kpi">
               <span>Fuel margin per litre</span>
               <strong>{ft.litres > 0 ? <>{money(ft.margin_per_litre, true)}<small> / L</small></> : '—'}</strong>
               <em>{ft.litres > 0 ? <>on <b>{fmtL(ft.litres, 0)}</b> sold · {fuel.shifts} {fuel.shifts === 1 ? 'shift' : 'shifts'}</> : 'no closed shifts in this period'}</em>
-            </div>
+            </div>}
           </section>
           )}
 
@@ -262,31 +270,37 @@ const ProfitReport = () => {
                 <thead>
                   <tr>
                     <th scope="col"><span className="k-sr-only">Line</span></th>
-                    {view.columns.includes('shop') && <th scope="col"><FiShoppingBag aria-hidden="true" /> Shop</th>}
-                    {view.columns.includes('fuel') && <th scope="col"><FiDroplet aria-hidden="true" /> Fuel</th>}
-                    {view.columns.includes('station') && <th scope="col" className="is-station">Station</th>}
+                    {shopOnly ? (
+                      <th scope="col" className="is-station"><FiShoppingBag aria-hidden="true" /> Shop</th>
+                    ) : (<>
+                      <th scope="col"><FiShoppingBag aria-hidden="true" /> Lubricants &amp; other</th>
+                      <th scope="col"><FiDroplet aria-hidden="true" /> Fuel</th>
+                      <th scope="col" className="is-station">Station</th>
+                    </>)}
                   </tr>
                 </thead>
                 <tbody>
                   {view.rows.map(r => (
                     <tr key={r.key} className={r.total ? 'is-total' : ''}>
                       <th scope="row"><span className="k-pr-op" aria-hidden="true">{r.op}</span>{r.label}</th>
-                      {view.columns.map(c => <td key={c} className={c === 'station' ? 'is-station' : undefined}>{cell(r.values[c], r)}</td>)}
+                      {!shopOnly && <td>{cell(r.shop, r)}</td>}
+                      {!shopOnly && <td>{cell(r.fuel, r)}</td>}
+                      <td className="is-station">{cell(r.station, r)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            {showsFuel && (pl.credit > 0 || fuelError) && (
+            {!shopOnly && (pl.credit > 0 || fuelError) && (
               <div className="k-pr-notes">
-                {pl.credit > 0 && <p><FiInfo aria-hidden="true" /> <b>{money(pl.credit)}</b> of credit-ticket fuel is shown under Fuel, not Shop. The shop's stored sales held it with no cost behind it, so it is counted once, with its cost.</p>}
+                {pl.credit > 0 && <p><FiInfo aria-hidden="true" /> <b>{money(pl.credit)}</b> of credit-ticket fuel is shown under Fuel, not Lubricants &amp; other. The stored sales held it with no cost behind it, so it is counted once, with its cost.</p>}
                 {fuelError && <p className="is-warn"><FiInfo aria-hidden="true" /> Fuel figures could not be loaded, so the Fuel column shows zero. Try Refresh.</p>}
               </div>
             )}
           </section>
 
-          {/* Fuel by grade — only where fuel is in view */}
-          {view.showGrades && (
+          {/* Fuel by grade (not at a shop) */}
+          {!shopOnly && (<>
           <section className="k-pr-card">
             <header><h3>Fuel by grade</h3><span>litres from closed shifts · testing litres excluded</span></header>
             {grades.length === 0 ? (
@@ -340,15 +354,17 @@ const ProfitReport = () => {
               </div>
             )}
           </section>
-          )}
+          </>)}
 
           {/* Month to date */}
           <section className="k-pr-card">
-            <header><h3>{monthLabel} — {t('monthToDate')}</h3><span>{scope === 'station' ? 'shop + fuel' : SCOPE_LABEL[scope].toLowerCase()}</span></header>
+            <header><h3>{monthLabel} — {t('monthToDate')}</h3><span>{shopOnly ? 'the shop' : 'fuel + lubricants & other'}</span></header>
             <div className="k-pr-month">
-              {view.month.map(m => (
-                <div key={m.label}><span>{m.label}</span><strong className={m.signed && Number(m.value) < 0 ? 'is-neg' : ''}>{tileText(m)}</strong></div>
-              ))}
+              <div><span>{whole} sales</span><strong>{money(month.sales)}</strong></div>
+              <div><span>{whole} gross profit</span><strong className={month.gross < 0 ? 'is-neg' : ''}>{money(month.gross, true)}</strong></div>
+              <div><span>{whole} net profit</span><strong className={month.net < 0 ? 'is-neg' : ''}>{money(month.net, true)}</strong></div>
+              {!shopOnly && <div><span>Fuel sold</span><strong>{fmtL(month.litres, 0)}</strong></div>}
+              <div><span>Stock difference</span><strong className={month.stockDifference < 0 ? 'is-neg' : ''}>{money(month.stockDifference, true)}</strong></div>
             </div>
           </section>
         </>

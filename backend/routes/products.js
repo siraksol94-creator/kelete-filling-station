@@ -546,8 +546,11 @@ router.post('/', auth, async (req, res) => {
       }
     }
 
+    // 2026-12-09 — an item in category Fuel is a fuel grade (services/fuelItems.js).
+    let fuelGrade = null;
+    try { fuelGrade = require('../services/fuelItems').syncGradeFromItem(db, newProduct.id); } catch (_) { /* not fatal */ }
     const finalProduct = zra.skipped ? newProduct : db.prepare('SELECT * FROM products WHERE id = ?').get(newProduct.id);
-    res.status(201).json({ ...finalProduct, zra, zraOpening });
+    res.status(201).json({ ...finalProduct, zra, zraOpening, fuel_grade: fuelGrade });
   } catch (error) {
     res.status(error.status || 500).json({ error: error.message });
   }
@@ -814,7 +817,9 @@ router.put('/:id', auth, async (req, res) => {
     }
 
     const finalRow = zra.skipped ? row : db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id);
-    res.json({ ...finalRow, zra, zraOpening });
+    let fuelGrade = null;   // 2026-12-09 — keep its fuel grade in step (services/fuelItems.js)
+    try { fuelGrade = require('../services/fuelItems').syncGradeFromItem(db, req.params.id); } catch (_) { /* not fatal */ }
+    res.json({ ...finalRow, zra, zraOpening, fuel_grade: fuelGrade });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

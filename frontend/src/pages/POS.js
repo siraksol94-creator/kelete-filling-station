@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getInventory, createOrder, getSettings, openCashDrawer, printReceipt, getQuickItems, addQuickItem, removeQuickItem, getCustomers, createCustomer, createDiscountRequest, getDiscountRequest, cancelDiscountRequest, getCurrentFxRate, triggerSyncNow, getEmptyVoucher, listEmptyVouchers, lookupZraCustomer, isHqHost } from '../services/api';
-import { isFuelSystemItem, sellsHere } from '../ux/itemRules';
+import { isHqHost, getInventory, createOrder, getSettings, openCashDrawer, printReceipt, getQuickItems, addQuickItem, removeQuickItem, getCustomers, createCustomer, createDiscountRequest, getDiscountRequest, cancelDiscountRequest, getCurrentFxRate, triggerSyncNow, getEmptyVoucher, listEmptyVouchers, lookupZraCustomer } from '../services/api';
+import { isFuelSystemItem, isFuelItem, sellsHere } from '../ux/itemRules';
 import { branchKind } from '../ux/branchType';
-import { matchScan, barcodeText, unitForSearch } from '../ux/scanMatch';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { FiSearch, FiShoppingCart, FiX, FiDollarSign, FiUnlock, FiStar, FiFileText, FiTag } from 'react-icons/fi';
@@ -18,6 +17,7 @@ import { matchTokens } from '../utils/tokenSearch';
 import { businessToday } from '../utils/businessDate';
 import { quickCash } from '../ux/posModel';
 import { useDialog } from '../ux/ForecourtKit';
+import { SHOW_ZRA } from '../ux/zraSwitch';
 
 // 2026-08-30 — thousand separators on printed receipt figures. 306,000.00
 // reads at a glance; 306000.00 has to be counted. Fixed en-US grouping so a
@@ -63,6 +63,7 @@ const isNonDefaultUnit = (it) =>
 const POS = () => {
   const { user } = useAuth();
   const { symbol: curSym, money, isLiquorStyle, methodShown, businessType } = useCurrency();
+  const branchKindHere = branchKind({ hq: isHqHost(), businessType });
   const [dialog, ui] = useDialog();   // in-app boxes instead of browser pop-ups
   const isMobile = useIsMobile();
   // Whether the cart bottom-sheet is expanded on mobile. Desktop ignores this.
@@ -501,7 +502,8 @@ const POS = () => {
           // the item out of the catalogue until the branch sets a price.
           const sellable = res.data.filter(p =>
             p.product_type !== 'raw_material' &&
-            !isFuelSystemItem(p) &&   // FUEL-… credit-ticket products: sold on the forecourt, not here
+            !isFuelSystemItem(p) && !isFuelItem(p) &&   // fuel is sold at the pumps, not on this till
+            sellsHere(p, branchKindHere) &&   // only what this kind of branch sells (2026-12-09)
             (p.status || 'Active') === 'Active' &&
             parseFloat(p.selling_price || 0) > 0
           );
@@ -519,7 +521,7 @@ const POS = () => {
         if (res.data?.business?.zra_bhf_id)       setBranchDepotId(res.data.business.zra_bhf_id);
         if (res.data?.business?.zra_dvc_srl_no)   setDeviceSerialNo(res.data.business.zra_dvc_srl_no);
         setBlockOversell(!!res.data?.business?.block_oversell);
-        setZraEnabled(!!res.data?.business?.zra_enabled);
+        setZraEnabled(SHOW_ZRA && !!res.data?.business?.zra_enabled);
         const cm = String(res.data?.business?.currency_mode || 'K').toUpperCase();
         setCurrencyMode(['USD+FRA', 'USD+FRA+K'].includes(cm) ? cm : 'K');
         const wm = String(res.data?.business?.workflow_mode || 'single_pos').toLowerCase();
@@ -550,7 +552,9 @@ const POS = () => {
       } catch (err) { /* keep fallback */ }
     };
     fetchData();
-  }, []);
+  // Re-run when the branch type arrives: the item filter depends on it.
+  // (Runs again when the branch type changes; fetchItems/fetchData are stable here.)
+  }, [branchKindHere]);
 
   const refreshCustomers = async () => {
     try { const res = await getCustomers(); setCustomers(res.data || []); } catch { /* ignore */ }
@@ -1517,7 +1521,8 @@ const POS = () => {
           // or Inactive status.
           const sellable = updated.data.filter(p =>
             p.product_type !== 'raw_material' &&
-            !isFuelSystemItem(p) &&   // FUEL-… credit-ticket products: sold on the forecourt, not here
+            !isFuelSystemItem(p) && !isFuelItem(p) &&   // fuel is sold at the pumps, not on this till
+            sellsHere(p, branchKindHere) &&   // only what this kind of branch sells (2026-12-09)
             (p.status || 'Active') === 'Active' &&
             parseFloat(p.selling_price || 0) > 0
           );
@@ -2449,7 +2454,7 @@ const POS = () => {
     // v1.13.95 — unreachable now: SIGNED returns above, non-signed uses
     // the new Invoice layout above. Left in place for reference.
     let zraBlock = '';
-    if (data.zra_qr_code_url && data.zra_status === 'SIGNED') {
+    if (SHOW_ZRA && data.zra_qr_code_url && data.zra_status === 'SIGNED') {
       let qrDataUrl = '';
       try {
         qrDataUrl = await QRCode.toDataURL(data.zra_qr_code_url, {
@@ -2473,7 +2478,7 @@ const POS = () => {
     <tr><td colspan="2" style="font-size:9px;padding-top:3px;">Receipt Signature:</td></tr>
     <tr><td colspan="2" style="font-size:9px;font-family:monospace;word-break:break-all;">${fmtCode(data.zra_rcpt_sign)}</td></tr>
   </table>`;
-    } else if (data.zra_status === 'FAILED') {
+    } else if (SHOW_ZRA && data.zra_status === 'FAILED') {
       // v1.13.94 — sharpened wording so cashier + customer know this is
       // a temporary state, not a compliance violation. The retry queue
       // (services/zraRetryQueue.js) auto-fires every 60s once VSDC is
@@ -3834,6 +3839,8 @@ const POS = () => {
                     v1.13.102 — Also capture Buyer Name + Buyer Address for
                     B2B walk-ins without a customer profile. Satisfies ZRA
                     Part B Q4(vi) 'customer's name and address'. */}
+                {/* 2026-12-09 — buyer TPIN is for ZRA receipts: hidden with ZRA (ux/zraSwitch). */}
+                {SHOW_ZRA && (
                 <div style={{ marginBottom: 16, padding: 12, background: '#f8fafc', borderRadius: 10, border: '1px solid #e2e8f0' }}>
                   {/* 2026-09-04 — when a customer is already chosen at the top
                       of POS, show them here rather than asking for a TPIN
@@ -3982,6 +3989,7 @@ const POS = () => {
                   </>
                   )}
                 </div>
+                )}
 
                 {/* T08A #6 — LPO invoice toggle. When enabled, every line
                     on this sale flips to Cat C2 (zero-rated LPO) and the
@@ -4355,6 +4363,8 @@ const POS = () => {
                     saved customer record. Empty string → fiscal receipt uses
                     ZRA's walk-in default '1000000000'. Overrides the customer's
                     saved TPIN for THIS sale only (customer record untouched). */}
+                {/* 2026-12-09 — buyer TPIN is for ZRA receipts: hidden with ZRA (ux/zraSwitch). */}
+                {SHOW_ZRA && (
                 <div style={{ marginBottom: 16, padding: 12, background: '#f8fafc', borderRadius: 10, border: '1px solid #e2e8f0' }}>
                   <label style={{ fontSize: 11, fontWeight: 700, color: '#334155', textTransform: 'uppercase', display: 'block', marginBottom: 6 }}>
                     Buyer TPIN
@@ -4391,6 +4401,7 @@ const POS = () => {
                     style={{ width: '100%', padding: '8px 10px', border: `1.5px solid ${creditModal.buyerAddress ? '#16a34a' : '#cbd5e1'}`, borderRadius: 6, fontSize: 13, color: '#0f172a', boxSizing: 'border-box' }}
                   />
                 </div>
+                )}
 
                 {/* This sale */}
                 <div style={{ background: '#eff6ff', borderRadius: 10, padding: 14, marginBottom: 16, fontSize: 13 }}>
@@ -4795,7 +4806,7 @@ const POS = () => {
 
               {/* ZRA fiscal block on-screen (mirrors what prints on thermal).
                   Only shows when saveSales signed the invoice. */}
-              {receiptData.zra_status === 'SIGNED' && receiptData.zra_qr_code_url && (
+              {SHOW_ZRA && receiptData.zra_status === 'SIGNED' && receiptData.zra_qr_code_url && (
                 <div style={{ background: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: 8, padding: 12, marginBottom: 12 }}>
                   <div style={{ textAlign: 'center', fontSize: 12, fontWeight: 800, letterSpacing: 1, color: '#166534', marginBottom: 4 }}>TAX INVOICE</div>
                   <div style={{ textAlign: 'center', fontSize: 10, color: '#166534', marginBottom: 8 }}>Signed by ZRA Smart Invoice (VSDC)</div>
@@ -4808,7 +4819,7 @@ const POS = () => {
                   </div>
                 </div>
               )}
-              {receiptData.zra_status === 'FAILED' && receiptData.zra_error_kind === 'SETTINGS' && (
+              {SHOW_ZRA && receiptData.zra_status === 'FAILED' && receiptData.zra_error_kind === 'SETTINGS' && (
                 <div style={{ background: '#fef2f2', border: '1.5px solid #ef4444', borderRadius: 8, padding: 10, marginBottom: 12, textAlign: 'center', fontSize: 12, color: '#b91c1c', fontWeight: 700 }}>
                   *** NOT FISCALISED *** — the ZRA details on this computer are not correct, so ZRA refused this sale.
                   Retrying will NOT fix it. Check Settings &gt; ZRA Configuration.
@@ -4819,7 +4830,7 @@ const POS = () => {
                   )}
                 </div>
               )}
-              {receiptData.zra_status === 'FAILED' && receiptData.zra_error_kind !== 'SETTINGS' && (
+              {SHOW_ZRA && receiptData.zra_status === 'FAILED' && receiptData.zra_error_kind !== 'SETTINGS' && (
                 <div style={{ background: '#fef2f2', border: '1.5px solid #fecaca', borderRadius: 8, padding: 10, marginBottom: 12, textAlign: 'center', fontSize: 12, color: '#b91c1c', fontWeight: 700 }}>
                   *** PENDING FISCALISATION *** — this receipt is provisional. The retry queue will re-send to ZRA automatically; a fiscal copy is available on reprint once accepted.
                 </div>

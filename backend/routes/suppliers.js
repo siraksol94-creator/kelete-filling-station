@@ -4,6 +4,7 @@ const { auth, readOnlyGuard } = require('../middleware/auth');
 const syncConfig = require('../config/syncConfig');
 const { randomUUID } = require('crypto');
 
+const { normalisePhone, isPhone, isAccountNumber, isEmail } = require('../services/contactRules');
 const { ledgerRows, ledgerTotals, supplierStatement, hasTable } = require('../services/supplierLedger');
 const { termsDays, dueBuckets } = require('../services/supplierDue');
 const { businessDate } = require('../config/businessTime');
@@ -23,10 +24,29 @@ function cleanSupplier(body, existing, tenantId) {
   if (!out.name) return { error: 'Give the supplier a name.' };
   if (out.supplies) {
     out.supplies = out.supplies.toLowerCase();
-    if (!SUPPLIES.has(out.supplies)) return { error: 'Supplies must be fuel, shop or both.' };
+    if (!SUPPLIES.has(out.supplies)) return { error: 'Supplies must be fuel or shop goods.' };
+    // 2026-12-09 — a supplier is a fuel supplier or a shop-goods supplier. A
+    // supplier already saved as "both" keeps it until someone picks one; no
+    // new "both" is made.
+    if (out.supplies === 'both' && String(existing?.supplies || '').toLowerCase() !== 'both') {
+      return { error: 'Pick Fuel or Shop goods.' };
+    }
   }
   out.status = out.status === 'Inactive' ? 'Inactive' : 'Active';
   if (out.tpin && !/^\d{10}$/.test(out.tpin)) return { error: 'A TPIN is 10 digits.' };
+  // 2026-12-09 — phone: 10 digits (+260… is turned into 0…); account number:
+  // digits only; email: a real address. Checked when typed or changed, so an
+  // older record can still be saved for something else.
+  const changed = (f) => !existing || String(existing[f] ?? '') !== String(out[f] ?? '');
+  if (out.phone && changed('phone')) {
+    if (!isPhone(out.phone)) return { error: 'The phone number must be 10 digits, e.g. 0977123456.' };
+    out.phone = normalisePhone(out.phone);
+  }
+  if (out.bank_account && changed('bank_account')) {
+    if (!isAccountNumber(out.bank_account)) return { error: 'The account number can only have digits.' };
+    out.bank_account = out.bank_account.replace(/\s/g, '');
+  }
+  if (out.email && changed('email') && !isEmail(out.email)) return { error: 'That email address does not look right.' };
   const clash = db.prepare(`SELECT id, name FROM suppliers WHERE deleted_at IS NULL AND tenant_id = ?
                                AND LOWER(TRIM(name)) = LOWER(?) AND id != ?`).get(tenantId, out.name, existing ? existing.id : -1);
   if (clash) return { error: `There is already a supplier called "${clash.name}".`, code: 'DUPLICATE_NAME' };

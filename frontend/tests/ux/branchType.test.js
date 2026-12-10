@@ -38,3 +38,16 @@ test('HQ groups: fuel stations first, then shops, A to Z, totals in full', () =>
   assert.equal(kindOfBranch({}), 'fuel');
   assert.deepEqual(groupBranches([]), []);
 });
+
+test('the non-fuel side is "Lubricants & other" at a fuel station and "Shop" at a shop', async () => {
+  const { sideLabel } = await import('../../src/ux/branchType');
+  assert.equal(sideLabel('fuel'), 'Lubricants & other');
+  assert.equal(sideLabel('shop'), 'Shop');
+});
+
+test('HQ viewing a branch takes that branch\'s type; without one it is head office', () => {
+  assert.equal(branchKind({ hq: true, businessType: 'fuel', viewing: '' }), 'hq');
+  assert.equal(branchKind({ hq: true, businessType: 'grocery', viewing: 'mansa' }), 'shop');
+  assert.equal(branchKind({ hq: true, businessType: 'fuel', viewing: 'lumumba' }), 'fuel');
+  assert.equal(branchKind({ hq: false, businessType: 'grocery', viewing: 'x' }), 'shop');
+});

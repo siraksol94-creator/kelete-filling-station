@@ -27,9 +27,10 @@ export default function DashTray({ onNavigate = () => {}, scope = 'station' }) {
   const { hasPageAccess } = useAuth();
   const { businessType } = useCurrency();
   const hq = isHqHost();
+  const kind = branchKind({ hq, businessType });
   const tiles = trayTiles({
     hq,
-    kind: branchKind({ hq, businessType }),
+    kind,
     canPos: hasPageAccess('POS'),
     canVouchers: hasPageAccess('EmptyVouchers'),
     scope,
@@ -66,7 +67,7 @@ export default function DashTray({ onNavigate = () => {}, scope = 'station' }) {
             tone="pos"
             icon={<FiShoppingCart />}
             title="Point of Sale"
-            sub="Open the shop till and ring up a sale"
+            sub={kind === 'fuel' ? 'Ring up lubricants and other items' : 'Open the shop till and ring up a sale'}
             onClick={() => onNavigate('/pos')}
           />
         )}

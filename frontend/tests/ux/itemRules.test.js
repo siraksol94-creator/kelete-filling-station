@@ -65,16 +65,39 @@ test('picker badge says where an item is sold', () => {
   assert.equal(soldAtBadge({}).label, 'No category');
 });
 
-// The till (decision 2026-12-07): a branch sells only what its kind sells.
-test('till: a shop hides fuel-station-only items, a fuel station hides shop-only items', () => {
-  const lube = { category_id: 1, category_sold_at: 'fuel' };
+test('sellsHere: a shop drops fuel-only items, a fuel station drops shop-only items, HQ sees all', async () => {
+  const { sellsHere } = await import('../../src/ux/itemRules');
+  const oil = { category_id: 1, category_sold_at: 'fuel' };
   const bread = { category_id: 2, category_sold_at: 'shop' };
-  const cola = { category_id: 3, category_sold_at: 'both' };
-  const oldCat = { category_id: 4, category_sold_at: null };   // category from before "Sold at"
-  const noCat = { category_id: null };                          // not filed yet
-  assert.deepEqual([lube, bread, cola, oldCat, noCat].map((i) => sellsHere(i, 'shop')), [false, true, true, true, true]);
-  assert.deepEqual([lube, bread, cola, oldCat, noCat].map((i) => sellsHere(i, 'fuel')), [true, false, true, true, true]);
-  // Head office (or an unknown kind) hides nothing.
-  assert.deepEqual([lube, bread].map((i) => sellsHere(i, 'hq')), [true, true]);
-  assert.equal(sellsHere(lube, undefined), true);
+  const coke = { category_id: 3, category_sold_at: null };
+  const loose = {};
+  assert.deepEqual([oil, bread, coke, loose].map((i) => sellsHere(i, 'shop')), [false, true, true, true]);
+  assert.deepEqual([oil, bread, coke, loose].map((i) => sellsHere(i, 'fuel')), [true, false, true, true]);
+  assert.deepEqual([oil, bread, coke, loose].map((i) => sellsHere(i, 'hq')), [true, true, true, true]);
+});
+
+test('fuel items (category Fuel) stay off the till but in Item Details', async () => {
+  const { isFuelItem, tillItems, shopItems } = await import('../../src/ux/itemRules');
+  const dsl = { code: 'DSL95', category_id: 9, category_name: 'Fuel' };
+  const oil = { code: 'LUB1', category_id: 1, category_name: 'Lubricants' };
+  assert.equal(isFuelItem(dsl), true);
+  assert.deepEqual(tillItems([dsl, oil]).map((i) => i.code), ['LUB1']);
+  assert.deepEqual(shopItems([dsl, oil]).map((i) => i.code), ['DSL95', 'LUB1']);
+});
+
+test('HQ Purchase: only items for the chosen type; fuel grades and uncategorised never', async () => {
+  const { purchasableFor, initialBuyFor } = await import('../../src/ux/itemRules');
+  const items = [
+    { code: 'BK1', category_id: 1, category_sold_at: 'shop' },
+    { code: 'LUB1', category_id: 2, category_sold_at: 'fuel' },
+    { code: 'COKE', category_id: 3, category_sold_at: null },
+    { code: 'DSL95', category_id: 4, category_sold_at: 'fuel', category_name: 'Fuel' },
+    { code: 'CHIPS' },
+  ];
+  assert.deepEqual(purchasableFor(items, 'shop').map((i) => i.code), ['BK1', 'COKE']);
+  assert.deepEqual(purchasableFor(items, 'fuel').map((i) => i.code), ['LUB1', 'COKE']);
+  assert.deepEqual(purchasableFor(items, ''), []);
+  assert.equal(initialBuyFor('shop', 'fuel'), 'shop');
+  assert.equal(initialBuyFor(null, 'fuel'), 'fuel');
+  assert.equal(initialBuyFor(null, 'both'), '');
 });

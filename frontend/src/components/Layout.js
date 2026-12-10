@@ -2,10 +2,11 @@ import React, { useState, useEffect, useRef } from 'react';
 import pkg from '../../package.json';
 const { version } = pkg;
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
+import { SHOW_ZRA } from '../ux/zraSwitch';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useCurrency } from '../context/CurrencyContext';
-import { isHqHost, getHqBranch, getNotificationBadges, getIncomingNotice, getChatUnread, getExpenseRequests, cancelExpenseRequest, getHqExpensePendingCount, searchNotes } from '../services/api';
+import { isHqHost, getHqBranch, setHqBranch, getHqBranches, getSettingsPasscode, verifySettingsPasscode, getNotificationBadges, getIncomingNotice, getChatUnread, getExpenseRequests, cancelExpenseRequest, getHqExpensePendingCount, searchNotes } from '../services/api';
 import SyncStatus from './SyncStatus';
 import { getDiscountRequestsPendingCount } from '../services/api';
 import { matchTokens } from '../utils/tokenSearch';
@@ -23,6 +24,9 @@ import { useSides } from '../ux/ScopeSwitch';
 import { badgeKindFor } from '../ux/viewScope';
 import { branchKind, hasForecourt, KIND_LABEL } from '../ux/branchType';
 import { groupForPath, pushRecent, loadRecent, saveRecent } from '../ux/navModel';
+
+// 2026-12-10 — HQ Route Selling hidden from Sales (no route sellers at Kelete).
+const SHOW_ROUTE_SELLING = false;
 
 const LANGUAGES = [
   { code: 'en', label: 'English', flag: '🇬🇧' },
@@ -89,6 +93,22 @@ const Layout = () => {
   // the badge poller below still respects it. To operate against a
   // different branch, visit its subdomain directly.
   const currentHqBranch = getHqBranch();
+  // 2026-12-09 — "View a branch": HQ picks a branch and every screen shows
+  // that branch's books (services/api.js sends X-Branch); a coloured bar says
+  // so, with Back to HQ. The list comes from /api/hq/branches.
+  const [hqBranchList, setHqBranchList] = useState([]);
+  useEffect(() => {
+    if (!hq) return undefined;
+    let live = true;
+    getHqBranches().then(r => { if (live) setHqBranchList(Array.isArray(r.data) ? r.data : (r.data?.branches || [])); }).catch(() => {});
+    return () => { live = false; };
+  }, [hq]);
+  const viewedBranch = hq && currentHqBranch ? (hqBranchList.find(b => b.slug === currentHqBranch) || { slug: currentHqBranch, name: currentHqBranch }) : null;
+  const viewBranch = (slug) => {
+    setHqBranch(slug || '');
+    // A full reload so every screen, menu and figure is fetched for the new books.
+    window.location.assign(slug ? '/dashboard' : '/hq/overview');
+  };
   // Sidebar badge counts for the current branch (Cashier / Dispatch
   // pending + Incoming Stock from HQ + Incoming Inter-Branch Transfers).
   // Derives slug the same way StockTransfers / IncomingStock do: HQ
@@ -302,6 +322,7 @@ const Layout = () => {
   // computer notification if the user allowed them. Refreshes at once when the
   // Messages page marks a conversation read.
   const [chatUnread, setChatUnread] = useState(0);
+  const [chatAvailable, setChatAvailable] = useState(true);
   const [chatToast, setChatToast] = useState(null);
   const chatSeenRef = useRef(null); // newest message already announced; null until the first check
   useEffect(() => {
@@ -337,7 +358,11 @@ const Layout = () => {
             n.onclick = () => { window.focus(); openConversation(latest.conversation_id); n.close(); };
           } catch (_) { /* notifications unavailable here */ }
         }
-      } catch (_) { /* keep the last count */ }
+      } catch (e) {
+        // 2026-12-09 — a till running on its own has no chat on its server: hide
+        // Messages and stop asking every 12 seconds.
+        if (e?.response?.status === 404 && !cancelled) { setChatAvailable(false); cancelled = true; clearInterval(id); }
+      }
     };
     tick();
     const id = setInterval(tick, 12_000);
@@ -374,12 +399,22 @@ const Layout = () => {
   // shown, click did nothing). State carries the navigation target +
   // entered value + last error.
   const [passcodeGate, setPasscodeGate] = useState(null); // { path, label, value, error }
-  const PASSCODE = '108120';
-  const openPasscodeGate = (path, label) => setPasscodeGate({ path, label, value: '', error: '' });
-  const submitPasscode = () => {
+  // 2026-12-09 — the passcode is set by an Administrator in System Settings
+  // and checked by the server (services/settingsPasscode.js); the fixed
+  // 108120 is gone. With none set, the screen opens straight away.
+  const openPasscodeGate = async (path, label) => {
+    try {
+      const r = await getSettingsPasscode();
+      if (!r.data?.isSet) { navigate(path); return; }
+    } catch (_) { /* ask anyway */ }
+    setPasscodeGate({ path, label, value: '', error: '' });
+  };
+  const submitPasscode = async () => {
     if (!passcodeGate) return;
-    if (passcodeGate.value !== PASSCODE) {
-      setPasscodeGate(prev => ({ ...prev, error: 'Incorrect passcode.', value: '' }));
+    try {
+      await verifySettingsPasscode(passcodeGate.value);
+    } catch (e) {
+      setPasscodeGate(prev => ({ ...prev, error: e.response?.data?.error || 'Could not check the passcode.', value: '' }));
       return;
     }
     const path = passcodeGate.path;
@@ -674,7 +709,7 @@ const Layout = () => {
       '/pos/sales-stock-card': 'Sales Stock Card',
       '/pos/cashier': 'Cashier',
       '/pos/dispatch': 'Dispatch',
-      '/hq/overview': 'HQ Overview',
+      '/hq/overview': 'Dashboard',
       '/hq/sales-report': 'HQ Sales Report',
       '/hq/route-sales': 'HQ Route Selling',
       '/hq/vat-report': 'HQ VAT Transaction Report',
@@ -762,10 +797,14 @@ const Layout = () => {
           {/* HQ Overview — only when serving from bare keletezm.com.
               Sits above Dashboard because it's the natural landing page
               for an HQ operator (cross-branch snapshot, jump-to-branch). */}
-          {hq && hasPageAccess('HQOverview') && (
-            <div className={`nav-item ${isActive('/hq/overview') ? 'active' : ''}`} onClick={() => navigate('/hq/overview')} title={collapsed ? 'HQ Overview' : undefined} data-k-label="HQ Overview">
-              <FiGlobe className="nav-icon" />
-              {!collapsed && <span>HQ Overview</span>}
+          {/* 2026-12-10 — at Head Office the group view IS the dashboard: one
+              "Dashboard" item opens it (it was "HQ Overview", next to a second
+              "Dashboard" showing HQ's own empty book). While HQ views a
+              branch, Dashboard is that branch's dashboard. */}
+          {hq && !currentHqBranch && hasPageAccess('HQOverview') && (
+            <div className={`nav-item ${isActive('/hq/overview') ? 'active' : ''}`} onClick={() => navigate('/hq/overview')} title={collapsed ? t('dashboard') : undefined} data-k-label={t('dashboard')}>
+              <FiGrid className="nav-icon" />
+              {!collapsed && <span>{t('dashboard')}</span>}
             </div>
           )}
           {/* v1.9.25 — flat HQ items relocated into the existing groups
@@ -775,8 +814,8 @@ const Layout = () => {
               child. HQ Products kept hidden (replaced by Store → Item
               Details that pushes to branches automatically). */}
 
-          {/* Dashboard — only for All access users */}
-          {isAllAccess() && (
+          {/* Dashboard — only for All access users (at HQ: only while viewing a branch) */}
+          {isAllAccess() && !(hq && !currentHqBranch) && (
             <div className={`nav-item ${isActive('/dashboard') ? 'active' : ''}`} onClick={() => navigate('/dashboard')} title={collapsed ? t('dashboard') : undefined} data-k-label={t('dashboard')}>
               <FiGrid className="nav-icon" />
               {!collapsed && <span>{t('dashboard')}</span>}
@@ -784,11 +823,13 @@ const Layout = () => {
           )}
 
           {/* 2026-09-14 — Messages: in-app chat for every signed-in user. */}
+          {chatAvailable && (
           <div className={`nav-item ${isActive('/messages') ? 'active' : ''}`} onClick={() => navigate('/messages')} title={collapsed ? 'Messages' : undefined} data-k-label="Messages">
             <FiMessageSquare className="nav-icon" />
             {!collapsed && <span>Messages</span>}
             {!collapsed && chatUnread > 0 && <SidebarBadge n={chatUnread} />}
           </div>
+          )}
 
           {/* Kelete Fuel Station. Access (business decision 2026-11-18): deliveries for
               Managers / Supervisors / Administrators; pumps and fuel grades (prices) for
@@ -872,8 +913,10 @@ const Layout = () => {
                       <FiFileText className="nav-icon" /> <span>HQ Sales Report</span>
                     </div>
                   )}
-                  {/* 2026-09-15 — route sellers' sales per depot; same permission as HQ Sales Report. */}
-                  {hq && hasPageAccess('HQSalesReport') && (
+                  {/* 2026-09-15 — route sellers' sales per depot; same permission as HQ Sales Report.
+                      2026-12-10 — hidden: Kelete has no route sellers (Red Sea's
+                      distribution trade). The page still works at /hq/route-sales. */}
+                  {SHOW_ROUTE_SELLING && hq && hasPageAccess('HQSalesReport') && (
                     <div className={`nav-item ${isActive('/hq/route-sales') ? 'active' : ''}`} onClick={() => navigate('/hq/route-sales')}>
                       <FiTruck className="nav-icon" /> <span>HQ Route Selling</span>
                     </div>
@@ -973,12 +1016,12 @@ const Layout = () => {
                       <FiClipboard className="nav-icon" /> <span>HQ Purchases</span>
                     </div>
                   )}
-                  {hq && zraShown && user?.role === 'Administrator' && (
+                  {SHOW_ZRA && hq && user?.role === 'Administrator' && (
                     <div className={`nav-item ${isActive('/hq/zra-purchases') ? 'active' : ''}`} onClick={() => navigate('/hq/zra-purchases')}>
                       <FiDownloadCloud className="nav-icon" /> <span>HQ ZRA Purchase Queue</span>
                     </div>
                   )}
-                  {hq && zraShown && user?.role === 'Administrator' && (
+                  {SHOW_ZRA && hq && user?.role === 'Administrator' && (
                     <div className={`nav-item ${isActive('/hq/zra-imports') ? 'active' : ''}`} onClick={() => navigate('/hq/zra-imports')}>
                       <FiDownloadCloud className="nav-icon" /> <span>HQ ZRA Import Queue</span>
                     </div>
@@ -1265,12 +1308,12 @@ const Layout = () => {
               inside it instead of as a flat top-level entry. Branch shows
               Customers (and legacy Suppliers when enabled); HQ shows HQ
               Suppliers. */}
-          {collapsed && ((hq && hasPageAccess('HQSuppliers')) || (!hq && hasPageAccess('Suppliers', 'Customers'))) && (
+          {collapsed && ((hq && hasPageAccess('HQSuppliers', 'Customers')) || (!hq && hasPageAccess('Suppliers', 'Customers'))) && (
             <div className={`nav-item ${isGroupActive(['/suppliers-customers', '/hq/suppliers']) ? 'active' : ''}`} onClick={() => openFromRail('suppliersCustomers')} title={t('suppliersCustomers')} data-k-label={t('suppliersCustomers')}>
               <FiUsers className="nav-icon" />
             </div>
           )}
-          {!collapsed && ((hq && hasPageAccess('HQSuppliers')) || (!hq && hasPageAccess('Suppliers', 'Customers'))) && (
+          {!collapsed && ((hq && hasPageAccess('HQSuppliers', 'Customers')) || (!hq && hasPageAccess('Suppliers', 'Customers'))) && (
             <>
               <div className={`nav-group-header ${isGroupActive(['/suppliers-customers', '/hq/suppliers']) ? 'active' : ''}`} onClick={() => toggleGroup('suppliersCustomers')}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -1288,12 +1331,17 @@ const Layout = () => {
                   )}
                   {/* v1.8.29 — branch Suppliers hidden per user request
                       (HQ owns the supplier master + AP). */}
-                  {false && !hq && showLegacyProcurement && hasPageAccess('Suppliers') && (
+                  {/* 2026-12-09 — back at fuel stations: deliveries and 1Card tickets are
+                      recorded against the station's own suppliers, so the station keeps
+                      that list and each supplier's statement. HQ pays (HQ → Account Payables). */}
+                  {!hq && isFuelMode && hasPageAccess('Suppliers') && (
                     <div className={`nav-item ${isActive('/suppliers-customers/suppliers') ? 'active' : ''}`} onClick={() => navigate('/suppliers-customers/suppliers')}>
                       <FiUserPlus className="nav-icon" /> <span>{t('suppliers')}</span>
                     </div>
                   )}
-                  {!hq && hasPageAccess('Customers') && (
+                  {/* 2026-12-09 — Customers at HQ too: every branch's customers at Head
+                      Office, a branch's own while viewing it (was branch-only). */}
+                  {hasPageAccess('Customers') && (
                     <div className={`nav-item ${isActive('/suppliers-customers/customers') ? 'active' : ''}`} onClick={() => navigate('/suppliers-customers/customers')}>
                       <FiUser className="nav-icon" /> <span>{t('customers')}</span>
                     </div>
@@ -1367,7 +1415,7 @@ const Layout = () => {
                       <FiUsers className="nav-icon" /> <span>{t('users')}</span>
                     </div>
                   )}
-                  {zraShown && user?.role === 'Administrator' && (
+                  {SHOW_ZRA && user?.role === 'Administrator' && (
                     <div className={`nav-item ${isActive('/settings/zra') ? 'active' : ''}`} onClick={() => navigate('/settings/zra')}>
                       <FiFileText className="nav-icon" /> <span>ZRA Smart Invoice</span>
                     </div>
@@ -1433,6 +1481,17 @@ const Layout = () => {
               {mobileOpen ? <FiX /> : <FiMenu />}
             </button>
             <h2>{pageTitle()}</h2>
+            {hq && hqBranchList.length > 0 && (
+              <label className="k-viewbranch">
+                <span>View</span>
+                <select value={currentHqBranch || ''} onChange={e => viewBranch(e.target.value)} aria-label="View a branch's books">
+                  <option value="">Head office</option>
+                  {hqBranchList.map(b => (
+                    <option key={b.slug} value={b.slug}>{b.name || b.slug}{b.business_type ? ` · ${String(b.business_type).toLowerCase() === 'grocery' ? 'shop' : 'fuel station'}` : ''}</option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
           <div className="top-header-right">
             <div ref={searchRef} style={{ position: 'relative' }}>
@@ -1541,7 +1600,25 @@ const Layout = () => {
         </div>
 
         {/* Page Content - rendered by child routes */}
-        <Outlet key={refreshKey} />
+        {viewedBranch && (
+          <div className={`k-viewing is-${kind}`} role="status">
+            <span><b>Viewing {viewedBranch.name || viewedBranch.slug}</b> ({kind === 'shop' ? 'shop' : 'fuel station'}) · every screen shows this branch's books</span>
+            <button type="button" onClick={() => viewBranch('')}>Back to HQ</button>
+          </div>
+        )}
+        {/* 2026-12-09 — a saved link to a fuel screen, opened at a shop or at HQ,
+            says so instead of showing an empty forecourt. */}
+        {location.pathname.startsWith('/fuel/') && kind !== 'fuel' ? (
+          <div className="page-content" role="status">
+            <div className="k-sup-empty" style={{ textAlign: 'left', maxWidth: 560 }}>
+              <h2 style={{ margin: '0 0 6px' }}>No fuel screens here</h2>
+              <p style={{ margin: 0 }}>This is {kind === 'hq' ? 'head office' : 'a shop'}. Fuel screens open at a fuel station.</p>
+              <button type="button" className="btn btn-primary" style={{ marginTop: 12 }} onClick={() => navigate('/dashboard')}>Go to the Dashboard</button>
+            </div>
+          </div>
+        ) : (
+          <Outlet key={refreshKey} />
+        )}
       </div>
 
       {/* 2026-09-14 — new message pop-up (see the Messages notifications effect). */}

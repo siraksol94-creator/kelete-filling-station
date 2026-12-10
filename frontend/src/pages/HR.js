@@ -18,7 +18,7 @@ import { PageHero, useDialog } from '../ux/ForecourtKit';
 import Portal from '../utils/Portal';
 import printHtml from '../utils/printHtml';
 import { businessToday } from '../utils/businessDate';
-import { periodLabel, shiftPeriod, kwacha, payslipsHtml } from '../ux/hrModel';
+import { periodLabel, shiftPeriod, kwacha, payslipsHtml, batchTotals, bankListHtml } from '../ux/hrModel';
 
 const errText = (e, fallback) => e?.response?.data?.error || fallback;
 
@@ -72,6 +72,15 @@ export default function HR() {
   const final = pay?.status === 'final';
   const unpaid = (pay?.lines || []).filter((l) => !l.paid);
   const unpaidNet = unpaid.reduce((t, l) => t + Math.max(0, Number(l.net) || 0), 0);
+  // 2026-12-09 — batch salary payment: tick the people to pay, then pay them
+  // together (one Cash Book payment each, from the same place on the same day).
+  const [picked, setPicked] = useState([]);
+  useEffect(() => { setPicked([]); }, [period]);
+  const batch = batchTotals(pay?.lines, picked);
+  const togglePick = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const allPicked = unpaid.length > 0 && unpaid.every((l) => picked.includes(l.staff_sync_id));
+  const pickAll = () => setPicked(allPicked ? [] : unpaid.map((l) => l.staff_sync_id));
+  const printBankList = (lines, paidFrom) => printHtml(bankListHtml(lines, staff, { business, period, paidFrom }));
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const openModal = (kind, initial = {}) => { setForm(initial); setError(''); setModal({ kind }); };
   const save = async (fn, okText) => {
@@ -82,11 +91,20 @@ export default function HR() {
   };
 
   // Approve pay: one person (line) or everyone not yet paid (no line).
-  const openApprove = (line) => openModal('approve', { line, paid_from: 'Cash', date: businessToday() });
-  const approve = () => save(
-    () => hrApprove(period, { ...(form.line ? { staff_sync_ids: [form.line.staff_sync_id] } : { all: true }), paid_from: form.paid_from, date: form.date }),
-    form.line ? `${form.line.name}'s pay is approved and ${kwacha(form.line.net)} is recorded in the Cash Book.` : `Pay for ${unpaid.length} ${unpaid.length === 1 ? 'person' : 'people'} is approved and recorded in the Cash Book.`,
-  );
+  // form.batch: the picked people (batch payment); form.line: one person;
+  // neither: everyone not yet paid.
+  const openApprove = (line, batchLines = null) => openModal('approve', { line, batch: batchLines, paid_from: 'Bank', date: businessToday() });
+  const approve = async () => {
+    const group = form.batch || (form.line ? null : unpaid);
+    const ids = form.line ? [form.line.staff_sync_id] : form.batch ? form.batch.map((l) => l.staff_sync_id) : null;
+    const total = (group || []).reduce((t, l) => t + Math.max(0, Number(l.net) || 0), 0);
+    await save(
+      () => hrApprove(period, { ...(ids ? { staff_sync_ids: ids } : { all: true }), paid_from: form.paid_from, date: form.date }),
+      form.line ? `${form.line.name}'s pay is approved and ${kwacha(form.line.net)} is recorded in the Cash Book.`
+        : `${group.length} ${group.length === 1 ? 'person is' : 'people are'} paid: ${kwacha(total)} from ${form.paid_from}, one payment each in the Cash Book. Use "Bank list" to print the payment list.`,
+    );
+    setPicked([]);
+  };
   const undo = async (l) => {
     const ok = await ui.confirm({ title: `Undo ${l.name}'s pay?`, text: `The payment ${l.paid?.pv_number || ''} is cancelled in the Cash Book and ${l.name}'s pay for ${periodLabel(period)} becomes a draft again.`, okLabel: 'Undo approval' });
     if (!ok) return;
@@ -132,7 +150,9 @@ export default function HR() {
             <div className="k-hr-actions">
               <button type="button" className="btn" onClick={() => printSlips(pay.lines)} disabled={!pay.lines.length}><FiPrinter /> Print payslips</button>
               <button type="button" className="btn" onClick={() => navigate('/accounting/cash-book')} title="Approved pay and advances are payment vouchers in the Cash Book"><FiBookOpen /> Cash Book</button>
-              {!final && unpaid.length > 0 && <button type="button" className="btn btn-primary" onClick={() => openApprove(null)}><FiCheckCircle /> Approve &amp; pay all ({unpaid.length})</button>}
+              {pay.lines.some((l) => l.paid) && <button type="button" className="btn" onClick={() => printBankList(pay.lines.filter((l) => l.paid), '')} title="Who was paid, their bank and account, and the amount: for the bank or for paying out"><FiPrinter /> Bank list</button>}
+              {!final && batch.count > 0 && <button type="button" className="btn btn-primary" onClick={() => openApprove(null, batch.chosen)}><FiCheckCircle /> Pay selected ({batch.count}) · {kwacha(batch.total)}</button>}
+              {!final && unpaid.length > 0 && batch.count === 0 && <button type="button" className="btn btn-primary" onClick={() => openApprove(null)}><FiCheckCircle /> Approve &amp; pay all ({unpaid.length})</button>}
               {final && isAdmin && <button type="button" className="btn" onClick={reopen}><FiRotateCcw /> Reopen</button>}
             </div>
           </div>
@@ -151,7 +171,7 @@ export default function HR() {
           {pay.lines.length === 0 ? <div className="k-sup-empty">Nobody to pay. Add staff on the Staff tab and give them a salary.</div> : (
             <div className="table-container">
               <table className="data-table k-hr-table">
-                <thead><tr><th>Person</th><th>Job</th><th className="r">Basic<br />salary</th><th className="r" title="Allowances, overtime and bonuses added this month">Extra<br />pay +</th><th className="r" title="Money missing from this person's cash reports or pump shifts">Shortages −</th><th className="r" title="This month's part of an advance or loan being paid back">Advance<br />repaid −</th><th className="r" title="Other deductions added with Add → Deduction">Other<br />deductions −</th><th className="r">Net<br />pay</th><th className="r">Actions</th></tr></thead>
+                <thead><tr><th className="k-hr-pick">{!final && unpaid.length > 0 && <input type="checkbox" checked={allPicked} onChange={pickAll} aria-label="Pick everyone not yet paid" />}</th><th>Person</th><th>Job</th><th className="r">Basic<br />salary</th><th className="r" title="Allowances, overtime and bonuses added this month">Extra<br />pay +</th><th className="r" title="Money missing from this person's cash reports or pump shifts">Shortages −</th><th className="r" title="This month's part of an advance or loan being paid back">Advance<br />repaid −</th><th className="r" title="Other deductions added with Add → Deduction">Other<br />deductions −</th><th className="r">Net<br />pay</th><th className="r">Actions</th></tr></thead>
                 <tbody>
                   {pay.lines.map((l) => {
                     // Everything about the person's month on this one row; hover a
@@ -164,7 +184,8 @@ export default function HR() {
                     const adjustments = [...(d.additions || []), ...(d.other_deductions || [])];
                     const locked = final || !!l.paid;
                     return (
-                      <tr key={l.staff_sync_id}>
+                      <tr key={l.staff_sync_id} className={picked.includes(l.staff_sync_id) ? 'is-picked' : undefined}>
+                        <td className="k-hr-pick">{!final && !l.paid && <input type="checkbox" checked={picked.includes(l.staff_sync_id)} onChange={() => togglePick(l.staff_sync_id)} aria-label={`Pick ${l.name} for this payment`} />}</td>
                         <td><b>{l.name}</b></td>
                         <td>{l.job_title || '—'}</td>
                         <td className="r k-num">{kwacha(l.basic)}</td>
@@ -358,7 +379,8 @@ export default function HR() {
         </Modal>
       )}
       {modal?.kind === 'approve' && (
-        <Modal title={form.line ? `Approve pay · ${form.line.name}` : `Approve & pay all · ${periodLabel(period)}`} onClose={() => setModal(null)} saving={saving} saveLabel={form.line ? 'Approve & pay' : `Approve & pay ${unpaid.length}`} onSave={approve}>
+        <Modal title={form.line ? `Approve pay · ${form.line.name}` : form.batch ? `Pay selected · ${periodLabel(period)}` : `Approve & pay all · ${periodLabel(period)}`} onClose={() => setModal(null)} saving={saving}
+          saveLabel={form.line ? 'Approve & pay' : `Pay ${(form.batch || unpaid).length} ${(form.batch || unpaid).length === 1 ? 'person' : 'people'}`} onSave={approve}>
           {form.line ? (
             <div className="k-hr-sum">
               <div><span>Basic salary</span><b>{kwacha(form.line.basic)}</b></div>
@@ -370,8 +392,8 @@ export default function HR() {
             </div>
           ) : (
             <div className="k-hr-sum">
-              {unpaid.map((l) => <div key={l.staff_sync_id}><span>{l.name}</span><b>{kwacha(l.net)}</b></div>)}
-              <div className="is-net"><span>Total to pay</span><b>{kwacha(unpaidNet)}</b></div>
+              {(form.batch || unpaid).map((l) => <div key={l.staff_sync_id}><span>{l.name}{l.shortages > 0 && <em className="k-hr-inline"> · shortages −{kwacha(l.shortages)}</em>}</span><b>{kwacha(l.net)}</b></div>)}
+              <div className="is-net"><span>Total to pay</span><b>{kwacha(form.batch ? batchTotals(form.batch, form.batch.map((l) => l.staff_sync_id)).total : unpaidNet)}</b></div>
             </div>
           )}
           <label>Paid from<select value={form.paid_from} onChange={set('paid_from')}>{['Cash', 'Bank', 'Mobile money'].map((m) => <option key={m}>{m}</option>)}</select></label>

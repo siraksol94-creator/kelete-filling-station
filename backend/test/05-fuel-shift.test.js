@@ -79,7 +79,8 @@ test('F2: the credit order line carries the links reports and sync need', () => 
   assert.equal(unlinkedOrderLines(db), 0);
   const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(creditOrderId);
   const line = db.prepare('SELECT * FROM order_items WHERE order_id = ?').get(creditOrderId);
-  const product = db.prepare("SELECT sync_id FROM products WHERE code = 'FUEL-ULP'").get();
+  // 2026-12-09 — the grade's own item (category Fuel, code ULP) stands for it now.
+  const product = db.prepare("SELECT sync_id FROM products WHERE code IN ('ULP', 'FUEL-ULP') ORDER BY code = 'ULP' DESC LIMIT 1").get();
   assert.equal(line.order_sync_id, order.sync_id);
   assert.equal(line.product_sync_id, product.sync_id);
   assert.ok(line.sync_id && line.tenant_id, 'line has its own sync identity');

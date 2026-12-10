@@ -514,104 +514,177 @@
   },
   {
    "n": 69,
-   "subject": "Barcodes per unit; separate test database; test isolation fixes",
-   "covers": "Items, POS, tests",
-   "what": "Each unit of an item (bottle, case) can carry its own barcode inside units_json (no migration). Item Details and HQ Products: a Barcode box per unit; save refuses a barcode on two units or another item (utils/unitBarcodes.js). POS: a scan or Enter in the search box checks weighed-item barcodes, then unit barcodes, then the item code (ux/scanMatch.js); the case barcode sells 1 case. ops/test-db/make-test-db.js + START-KELETE-TEST.bat: throw-away test database. Test harness: backend/.env and the local master.db no longer leak into tests. No migration.",
+   "subject": "Cash is counted once: a POS sale made during a pump shift belongs to the Fuel Cash Report, fuel credit tickets stay out of the shop Cash Report, and a shop sells without a pump shift (for review)",
+   "covers": "Cash Report",
+   "what": "routes/cashReport.js SHOP_DRAWER: /daily, /sales-cashiers and /overpaid leave out orders with a pump shift (orders.shift_id) and fuel credit tickets (FUEL-...); /daily returns pump_shift_sales, pump_shift_count and fuel_tickets so the Cash Report says where that money is counted. routes/orders.js: a shop (business_type grocery) sells without an attendant shift; fuel stations unchanged. Test 37-cash-counted-once. No migration.",
    "migrations": []
   },
   {
    "n": 70,
-   "subject": "Shops can sell; till shows only what the branch sells; dev fixes",
-   "covers": "Shop POS, Cash Report",
-   "what": "Shops (business_type grocery) sell without an attendant shift; a cashier cannot sell on a new day until the cash report for their last sales day is saved (CASH_REPORT_DUE; services/shopTill.js); GET /api/cash-reports/missing and a box on Cash Report. The till hides items whose category is not sold at this kind of branch (ux/itemRules.js sellsHere). CurrencyContext re-reads settings on every login (a shop showed fuel menus until a reload). Launchers set REACT_APP_API_URL=/api. No migration.",
+   "subject": "HQ pays the fuel suppliers: HQ Account Payables shows what each station owes (deliveries and 1Card tickets included), its statement, and records HQ's payment; fuel stations get their Suppliers list back (for review)",
+   "covers": "Account Payables",
+   "what": "New routes/hqStationPayables.js (/api/hq/station-payables): reads every branch's supplier ledger (services/supplierLedger.js) so HQ sees what each station owes each supplier, with 1Card offsets; a station supplier's statement; POST .../pay records HQ's payment as an ap_payments row in the station's book (paid_from 'HQ': lowers the balance, locked at the station like a 1Card offset, left out of the station's Cash Book) and a payment voucher in HQ's book (HQ's Cash Book shows the money out). HQ Account Payables: 'Owed by stations' section with Statement and Pay (ux/StationPayables.js). Fuel stations: Suppliers back in the menu (deliveries and 1Card tickets need the station's supplier list). Test 38-hq-station-payables. No migration.",
    "migrations": []
   },
   {
    "n": 71,
-   "subject": "ZRA Smart Invoice hidden unless switched on (migration 19)",
-   "covers": "ZRA, menus, settings",
-   "what": "Migration 19 (additive): business_settings.show_zra (default 0). Administrators switch it in System Settings. While off, and ZRA is not already switched on for the branch (zra_enabled), the ZRA Smart Invoice menu, the HQ ZRA Purchase/Import queues, the ZRA box on Item Details and the TPIN check on Customers are hidden (ux/zraVisibility.js). The till already followed zra_enabled.",
-   "migrations": [
-    19
-   ]
+   "subject": "A fuel station sells fuel and lubricants & other; a shop has no fuel anywhere: dashboard, Profit Report, till and item list follow the branch type (for review)",
+   "covers": "Branch types",
+   "what": "Fuel station wording: 'Lubricants & other' instead of 'Shop' on the Dashboard (takings split, weekly chart, section, card, POS shortcut) and the Profit Report columns. Shop: the weekly chart has no Fuel; the Profit Report has one 'Shop' column with no litres, fuel-by-grade, station wording or credit-ticket note (screen and print). POS and Item Details show only what the branch sells (ux/itemRules sellsHere: a shop drops fuel-only categories, a fuel station drops shop-only ones; both, uncategorised and HQ unchanged); /api/inventory sends category_sold_at. A /fuel/... link opened at a shop or HQ says there are no fuel screens there. No migration.",
+   "migrations": []
   },
   {
    "n": 72,
-   "subject": "Weather forecast card hidden unless switched on (migration 20)",
-   "covers": "Station Dashboard, settings",
-   "what": "Migration 20 (additive): business_settings.show_weather (default 0). Administrators switch it in System Settings. While off, the Station Dashboard does not draw the weather card (so the weather service is not asked) and Tanks takes the whole row (ux/weatherVisibility.js, StationCockpit showWeather). Nothing removed: the card, the weather service and the saved location stay.",
-   "migrations": [
-    20
-   ]
+   "subject": "Shops: a cashier's day stays open until its cash report is saved; new sales go into it, and the Cash Report lists the days still open (for review)",
+   "covers": "Cash Report",
+   "what": "services/shopDay.js: at a shop, the last earlier day a cashier sold on (outside any pump shift) stays open while there is no cash report for it (theirs or All cashiers); routes/orders.js puts a new sale and its stock movements on that day; an Administrator's back-dated sale keeps its date. GET /api/cash-reports/open-days and a 'Still open' box on the Cash Report with a button per cashier-day. Only the last earlier day counts; nothing is locked; fuel stations unchanged. Test 39-shop-day-open. No migration.",
+   "migrations": []
   },
   {
    "n": 73,
-   "subject": "Suppliers: what is overdue and due soon, and a Pay button",
-   "covers": "Suppliers, Account Payables",
-   "what": "GET /api/suppliers adds overdue / due_soon / later / no_terms, oldest_overdue_days and next_due_date per supplier (services/supplierDue.js): each GRN or fuel delivery is due on its date plus the supplier's payment terms (\"30 days\", \"2 weeks\", \"Cash on delivery\"…); payments, 1Card offsets and credit notes settle the oldest first; computed from the statement lines so it always adds up to the balance. Suppliers screen: an Overdue card (and what falls due in the next 7 days), an Overdue filter, a due line under each balance, Overdue / Due in 7 days in the exports, and a Pay button for suppliers we owe that opens Account Payables with that supplier's payment box (?pay=) and returns to Suppliers after saving. Pay shows only with AccountPayables:Add; no new API call from Suppliers, so no permission change. No migration. Same commit: Suppliers: totals card splits fuel only / shop only / both (the Fuel and Shop filters each include both, and now say so); the TPIN cell reads \"TPIN 1000000001 · 30 days\" or just the terms; no lone dash under names without contact details (ux/supplierRules.js supplierKinds, contactLine, tpinTerms). POS: Enter in the search box on a code that matches nothing says \"No item found\", or \"<item> is not sold at this branch\" when the item is hidden here; a name search that still shows items is unchanged. No migration.",
+   "subject": "Fuel grades come from Item Details: an item in category Fuel is a fuel grade (Diesel 50, Diesel 95 ...), a grade added on Fuel Grades gets its item, and fuel items stay off the shop till (for review)",
+   "covers": "Fuel grades",
+   "what": "services/fuelItems.js: saving an item whose category is Fuel creates or updates the fuel grade with the item's code (name, selling price, active); adding or repricing a grade on Fuel Grades creates or updates its item (a Fuel category is created if missing). Credit and 1Card tickets use the grade's item instead of a hidden FUEL-<code> product (older ones still work). Fuel items stay off the POS, Sales Inventory and Bin Card (ux/itemRules isFuelItem) and out of the Dashboard's shelf stock; Item Details explains them. Tests 40-fuel-items-grades, 05 updated. No migration.",
    "migrations": []
   },
   {
    "n": 74,
-   "subject": "Fuel and shop kept apart: a shop never sees fuel; a fuel station switches Fuel | Shop | Whole station",
-   "covers": "Dashboard, Profit Report, Cash Book",
-   "what": "ux/viewScope.js + ux/ScopeSwitch.js: a shop has one view (Shop); a fuel station picks Fuel (default), Shop or Whole station, remembered per screen on the device; head office keeps the whole picture. Profit Report (ux/profitModel.js scopeView): a shop shows only shop columns and goes down to net profit; at a fuel station Fuel and Shop each show their own side to gross profit (expenses are station-wide), Whole station as before; the print follows the view. Dashboard: Fuel view = forecourt with fuel takings only and the Fuel shortcut; Shop view = till shortcuts, shop takings this week and Shop & stock; Whole station as before. Cash Book: no Fuel takings filter at a shop. No migration, no API change.",
+   "subject": "HQ Purchase: choose Fuel stations or Shops first; only that type's items and branches are offered, and fuel itself is ordered as a Fuel Delivery (for review)",
+   "covers": "HQ Purchase",
+   "what": "pages/HqPurchases.js: a required 'Buying for' choice (Fuel stations / Shops) comes first; until it is made the rest of the form is inactive. The item picker lists only items whose category is sold at that type or at both (ux/itemRules purchasableFor); the Destination list only that type's branches. The type can't change while items are on the purchase. A saved draft opens on its branch's type. Server (routes/hqPurchases.js): category looked up by id or sync id (an item with only a category_id was called uncategorised), and fuel items (category Fuel) are refused: fuel reaches a station's tanks as a Fuel Delivery. No migration.",
    "migrations": []
   },
   {
    "n": 75,
-   "subject": "HR & Payroll: staff, payroll with shortages deducted, advances, leave (migration 21)",
-   "covers": "HR",
-   "what": "Migration 21 (additive, new tables only): hr_staff, hr_adjustments, hr_shortage_waivers, hr_advances, hr_advance_repayments, hr_leave, hr_payroll_runs, hr_payroll_lines; rows refer to each other by sync_id and all sync (routes/sync.js and services/syncService.js). routes/hr.js (/api/hr, HR permission; Administrators have it, others only if granted in Users): staff (every login listed automatically, others added by hand), payroll per month (services/hrPayroll.js: gross = basic + allowance/overtime/bonus; net = gross - shortages - advance instalments - other deductions; shortages = negative cash-report differences per cashier and negative closed attendant-shift variances; All-cashiers reports listed, not deducted; overs never paid; a manager waives with a reason), finalise (frozen lines + advance repayments) and reopen (Administrators), advances/loans in instalments, leave with annual days left. pages/HR.js with payslip print (ux/hrModel.js). Permission matrix: 15 HR endpoints, HR permission only.",
-   "migrations": [
-    21
-   ]
+   "subject": "ZRA & Smart Invoicing hidden everywhere behind one switch: menus, invoice badges, receipts, item, customer and till ZRA fields (for review)",
+   "covers": "ZRA",
+   "what": "frontend/src/ux/zraSwitch.js SHOW_ZRA = false. Hidden: ZRA Smart Invoice (Settings) and the HQ ZRA purchase and import queues in the menu (and so in the screen finder); the 'awaiting ZRA' line and ZRA receipt numbers (InvoiceNo); ZRA lines on POS receipts, printed and on screen; the POS buyer TPIN / LPO blocks and the pay terminal's Buyer / LPO button; Retry ZRA and the ZRA credit-note reference in the Sales Report; the ZRA section of the item form; Verify-with-ZRA on Customers; ZRA wording on the VAT reports and HQ Suppliers. Nothing deleted: screens, routes and server code are unchanged and turning the switch on brings it all back. No migration.",
+   "migrations": []
   },
   {
    "n": 76,
-   "subject": "Uniform tables: one design for every data table; numbers right aligned; money always K12,345.00",
-   "covers": "All screens with .data-table",
-   "what": "One shared design for .data-table (ux/kelete-ux.css), desktop only: framed card (.table-container and .data-table-container defined; a bare table gets the frame itself), grey header in small bold capitals, lightly alternating rows with a hover highlight, even-width digits, bold totals row. Number and money columns are right aligned on every screen: Layout.js marks them data-k-num using ux/tableModel.js (a column is numeric when every filled cell is an amount; codes, dates, phones and TPINs are not). Phones keep their card layout; action buttons wrap on phones. Account Payables shows Kwacha with two decimals (was K127,500 / K0); Cash Report history signs read +K700.00 / −K150.00 (was K-150.00). Test DB: the K150-short cash report saved as Cash Report saves a counted drawer. No API change.",
+   "subject": "HQ can open a branch's books again: a View picker in HQ's top bar and a coloured Viewing ... Back to HQ bar; screens take the branch's type while it is open (for review)",
+   "covers": "HQ",
+   "what": "components/Layout.js: at HQ a 'View' picker in the top bar lists every branch (from /api/hq/branches, with its type); picking one sets the HQ branch (services/api.js sends X-Branch) and reloads on its Dashboard; a coloured bar (teal fuel station, violet shop) says 'Viewing <branch> ... every screen shows this branch's books' with Back to HQ. ux/branchType branchKind: while HQ views a branch it takes that branch's business type, so menus, dashboards, the till and the Profit Report behave as that branch. HQ station payables use the same is_active filter as the branch list. No migration.",
    "migrations": []
   },
   {
    "n": 77,
-   "subject": "HR: menu item just above Settings; every HR table row on one line",
-   "covers": "HR, menu",
-   "what": "Layout.js: HR & Payroll moves from above Messages to just above Settings (still only for the HR permission). pages/HR.js: Payroll gets a Job column instead of a second line under the name; Staff shows Job, Phone, NRC and Login in their own columns; HR table cells do not wrap on desktop (the opened detail row still wraps). No API change.",
+   "subject": "Small fixes: the System Settings passcode is set by an Administrator (108120 is gone), Messages hides on a till with no chat, and the Inventory list keys are unique (for review)",
+   "covers": "Settings and small fixes",
+   "what": "services/settingsPasscode.js + /api/settings/settings-passcode (GET is set, POST verify, PUT set or clear, Administrators only): the passcode in front of System Settings and Cloud Sync is stored as a salted scrypt hash in this book's sync_config; with none set the screens open without asking. System Settings: 'Settings passcode' section. Layout: the fixed 108120 is removed; the gate asks the server. Messages: hidden, and the 12-second check stopped, when the till's server has no chat (404). Inventory: unique row keys. Test 41-settings-passcode. No migration.",
    "migrations": []
   },
   {
    "n": 78,
-   "subject": "HR payroll: each person's month on one line; no detail panel",
-   "covers": "HR",
-   "what": "pages/HR.js: the expandable panel under a payroll row (Shortages this month / Additions and deductions / Advance repayments, with None lines) is gone. The row itself carries the details on one line: additions +K…, shortages −K… · K… waived, advance −K… · K… left; hover a figure for where it came from. A Waive button appears on the row when the person has a shortage (pick which, amount, reason); the Add box lists the month's existing additions and deductions with a remove button. No API change.",
+   "subject": "Deep test on two weeks of demo data: till sales on a pump shift counted everywhere, fuel credit tickets keep to the credit limit, shift times on the station clock, Sales Report by trading day (for review)",
+   "covers": "Deep-test fixes",
+   "what": "services/shiftPos.js: till (POS) sales made on a pump shift are counted the same way by shift close, cash entry (finalize), the shift report, the Attendant Shifts list (gross_total) and the day's fuel receipt in the Cash Book (till mobile money / card). Fuel credit tickets: On Hold and credit limit as on the till. Fuel deliveries bigger than the whole tank are refused. Orders list / By Item by trading day (day_from/day_to). Fuel items left out of the Stock Card and low-stock counts. Shift open/close times shown on the station clock (were UTC). Test 42-deep-test-fixes. No migration.",
    "migrations": []
   },
   {
    "n": 79,
-   "subject": "Fuel station right: a shop cashier sees no fuel, a fuel attendant no shop (migration 22)",
-   "covers": "Rights, menu, Dashboard, fuel screens",
-   "what": "New right in Users: \"Fuel station\" (page key Fuel). Fuel screens (Attendant Shifts, Credit Sales, 1Card, Fuel Cash Report, Tanks, dips, ledger, Deliveries, Pumps, Fleet) need it (Administrators have every right; Fuel Grades stays Administrator-only); the Fuel Station menu needs it; the permission matrix makes 48 fuel endpoints Fuel-gated (were open to any logged-in user). Dashboard and Profit Report views follow each person's rights (ux/viewScope.js sidesFor / scopesForUser): shop rights only -> Shop view only; Fuel only -> Fuel view only; both or Administrator -> Fuel | Shop | Whole station. Migration 22 (only adds rights): at a fuel station every existing non-Administrator account without All is given Fuel:View/Add/Edit/Delete once, so nobody is locked out on upgrade; at a shop nothing changes. Test fixtures give the fuel test staff the right.",
-   "migrations": [
-    22
-   ]
+   "subject": "Demo data: two weeks of trading for a filling station and a shop, made through the app's own API, to try every screen on a PC (for review)",
+   "covers": "Demo data",
+   "what": "ops/demo-data/make-demo-data.js makes demo-data/fuel.db and demo-data/shop.db (new files only; refuses an existing one unless --replace, which renames it): staff, items, suppliers, customers, grades, tanks, pumps, 14 days of shifts, deliveries, goods received, sales, credit and 1Card tickets, expenses, payments, cash reports, day approvals. Only this PC (network guard). RUN-DEMO.bat fuel|shop starts the app on one. demo-data/ is git-ignored. No migration.",
+   "migrations": []
   },
   {
    "n": 80,
-   "subject": "Menu label shows where the person works: a shop cashier at a fuel station reads Shop",
-   "covers": "Menu",
-   "what": "Layout.js: the label under the business name used the branch type for everyone; it now uses ux/viewScope.js badgeKindFor(kind, sides): a person with shop rights and no Fuel station right at a fuel station reads Shop; everyone else reads the branch (Fuel station / Shop / Head office). No API change.",
+   "subject": "Kelete's own logo replaces Red Sea Distribution's everywhere: app, tills, phone app, favicon, splash, customer display, licence admin (for review)",
+   "covers": "Kelete logo",
+   "what": "New Kelete mark (fuel drop with a white K and a green road, navy badge; source frontend/src/assets/kelete-mark.svg) in every image the app ships: src/assets/kelete-logo.png, public icon/favicon, electron icon.png/icon.ico, capacitor assets icon/splash, mobile-shell logo, root logo.png and logoPicture1.png (wordmark). The wine-glass emoji from Red Sea replaced on Customer Display, Register and backend/public/admin.html. Images and markup only. No migration.",
    "migrations": []
   },
   {
    "n": 81,
-   "subject": "HR: approve pay per person or all at once, paid through the Cash Book (migration 23)",
-   "covers": "HR & Payroll, Cash Book, Payment Vouchers, profit",
-   "what": "HR Payroll: an Approve button per person and Approve & pay all replace Finalise month. Approving freezes that person's month (hr_payroll_lines, as finalising did), records advance repayments, and writes a payment voucher (category Salaries, amount = net pay, paid from Cash / Bank / Mobile money) whose description shows basic + extra pay - shortages - advance repaid - other deductions = net; it shows in the Cash Book, expenses and profit. An approved person can no longer be changed (adjustments, waivers, advances starting that month: 409). Administrators can undo one approval: the voucher is cancelled (soft delete with reason), repayments removed. Giving an advance writes a voucher too (Staff advances); removing an unrepaid advance cancels it. Daily expense limit does not apply (the HR approval is the approval). New routes POST /api/hr/payroll/:period/approve and /undo/:staff (HR permission; undo Administrator only). Old finalise/reopen routes kept for months finalised before. Migration 23 only adds columns (voucher links on hr_payroll_lines and hr_advances).",
+   "subject": "Forms: suppliers are fuel or shop goods with a 10-digit phone and digits-only account; users get username/email and phone checks; fuel numbers grouped as typed; a tank cannot open above capacity; deliveries need a supplier and suggest the cost per litre (for review)",
+   "covers": "Form rules and fuel number entry",
+   "what": "services/contactRules.js + ux/contactRules.js: phone 10 digits (+260 stored as 0...), account digits only, real email, username 3-40 of letters/digits/._- or an email, one per person, password 6+. Suppliers: Fuel or Shop goods only (existing 'both' kept until edited). Users: checks + in-app confirm. ux/NumberField (numberEntry): fuel numbers grouped as typed (1,000,000) with K / L marks on Tanks, Fuel Deliveries, Pumps, Fuel Grades, tickets, dips, Fuel Cash Report. Tanks: opening and low-stock alert not above capacity (screen and server). Fuel Deliveries: supplier required (screen and server); cost per litre suggested from the tank's grade only (ux/deliveryCost). Tests 43-form-rules, ux numberEntry / contactRules / deliveryCost. No migration.",
+   "migrations": []
+  },
+  {
+   "n": 82,
+   "subject": "Head Office demo on a PC (RUN-DEMO.bat hq) with the fuel station and the shop as its branches; HQ's Owed-by-stations list and Pay keep to fuel suppliers (for review)",
+   "covers": "HQ demo; HQ pays fuel suppliers only",
+   "what": "make-demo-data.js also makes demo-data/hq (HQ book + master.db + COPIES of fuel.db/shop.db as tenants lumumba/minimart). RUN-DEMO.bat hq starts server-tenant.js on 5304 and ops/demo-data/hq-proxy.js on 5303 (marks requests keletezm.com, as Nginx does). services/api.js: REACT_APP_KELETE_DEMO=hq|branch (set only by RUN-DEMO) decides HQ or branch on localhost; unset in real builds. hqStationPayables: only fuel suppliers (marked Fuel, or older records with fuel deliveries / 1Card) are listed and payable by HQ; shop-goods suppliers refused (NOT_FUEL_SUPPLIER). Test 38 extended. No migration.",
+   "migrations": []
+  },
+  {
+   "n": 83,
+   "subject": "HR & Payroll from main (Jeddidah Mutore's, migrations 19-23 as on main), plus batch salary payment: tick people, pay them together, print the bank list (for review)",
+   "covers": "HR & Payroll + batch salary payment",
+   "what": "Ported unchanged from main (Jeddidah Mutore: 312d487, 807bfe8, e32243b, 7d7c2c9, 4a18666): routes/hr.js, services/hrPayroll.js, services/hrCashBook.js, pages/HR.js, ux/hrModel.js, sync tables, menu item, Users permission, tests (44-hr). Migrations 19-23 copied verbatim with main's numbers (19 show_zra, 20 show_weather, 22 fuel_right_for_existing_staff come along so the list has no gaps). Shortages (short pump shifts, short cash reports) come off pay automatically; a manager can waive with a reason. Added: batch payment (tick boxes, Pay selected, one Cash Book voucher each) and a Bank list print (ux/hrModel batchTotals, bankListHtml). Tests 45-hr-batch-pay, ux hrBatch.",
    "migrations": [
+    19,
+    20,
+    21,
+    22,
     23
    ]
+  },
+  {
+   "n": 84,
+   "subject": "A new HQ can generate GRNs: master.db's GRN-line and credit-note columns are added after their tables exist (for review)",
+   "covers": "Fresh HQ install fix",
+   "what": "config/masterDb.js: the invoice columns of hq_grn_items (base_price, vat_amount, discount_amount) and the credit-note columns were added before those tables were created, so on a brand-new master.db they were never added and Generate GRN failed ('no column named base_price'). A second, idempotent pass after all tables exist. Existing installs unchanged. Test 46-master-fresh-install.",
+   "migrations": []
+  },
+  {
+   "n": 85,
+   "subject": "Item Details: Default unit and Returnable Container (crates) hidden (for review)",
+   "covers": "Item Details tidy",
+   "what": "pages/ItemDetails.js: the Default unit (GRN/SIV/POS) and Returnable Container (crate, units per container) sections are hidden behind SHOW_UNIT_AND_CRATE = false. Hidden, not removed: saved values are kept and still used.",
+   "migrations": []
+  },
+  {
+   "n": 86,
+   "subject": "Demo data: HQ buys for the branches through HQ Purchase at every stage, and HR has salaries, shortages, an advance, overtime, a waiver and leave (for review)",
+   "covers": "Demo: HQ Purchase and HR",
+   "what": "make-demo-data.js: HQ's catalogue is taken from the two branches (same item ids; fuel left out); 4 HQ suppliers; 5 HQ purchases through the screens' own steps (branch confirms receipt, HQ generates GRN): two complete (one 3 bags short), one waiting at the Mini Mart (Incoming Stock), one waiting for HQ to generate the GRN, one draft; an HQ supplier payment. HR: salaries for every login, an advance, overtime, a waived shortage, leave. Station items renamed Water 500ml / Crisps 50g so no two items share a name.",
+   "migrations": []
+  },
+  {
+   "n": 87,
+   "subject": "New HQ Purchase offers only the suppliers for the chosen kind of branch: HQ suppliers are marked Fuel stations or Shops; the only fitting branch is filled in (for review)",
+   "covers": "HQ suppliers by branch type",
+   "what": "routes/hqSuppliers.js: supplies (fuel | shop) saved on create / edit; the list returns kind, from the supplier or worked out from where its purchases went (kind_from history); unmarked = null. routes/hqPurchases.js: a supplier marked for shops is refused for a fuel station's purchase and the other way round (WRONG_SUPPLIER_TYPE). HqPurchases: supplier dropdown filtered by Buying for, unmarked suppliers under their own heading, quick-add marks the new supplier, the only fitting branch is selected, balances in K (were $). HqSuppliers: Supplies on the form (required), shown under each name; phone 10 digits, email checked. Test 47-hq-supplier-kind.",
+   "migrations": []
+  },
+  {
+   "n": 88,
+   "subject": "Demo data: the fuel station sells fuel, lubricants and car care only; drinks and snacks are shop goods (for review)",
+   "covers": "Demo: station without drinks",
+   "what": "make-demo-data.js: the station's Drinks & snacks category and its items (Water 500ml, Coca-Cola 500ml, Crisps 50g) and its drinks supplier are gone; Car care gains spark plugs and headlight bulbs from Lusaka Auto Spares. The till at the station sells lubricants and car care; restocked every 3 days.",
+   "migrations": []
+  },
+  {
+   "n": 89,
+   "subject": "Customers at HQ: every branch's customers and what each owes at Head Office, and a branch's own Customers screen while viewing it (for review)",
+   "covers": "Customers at HQ",
+   "what": "routes/hqCustomers.js (GET /api/hq/customers, mounted in both servers): every active branch's customers with credit limit, what each owes (opening + sales - cash at till - payments, as the branch screen), oldest unpaid, overdue, over limit, and totals. ux/HqCustomers.js: the list at Head Office (search, branch, Owing / Overdue / Over limit, Open = view that branch). pages/Customers.js: HQ without a branch shows that list; otherwise the branch screen. Layout: Customers in Suppliers & Customers at HQ too (was branch-only since the first version). Test 48-hq-customers.",
+   "migrations": []
+  },
+  {
+   "n": 90,
+   "subject": "HQ Overview speaks each branch's language: fuel stations show Fuel and Lubricants & other, shops show Shop only; categories are sold at fuel stations or shops (no Both); low stock counts only what a branch sells (for review)",
+   "covers": "HQ Overview labels; no Both on categories",
+   "what": "ux/HqGroup.js, ux/hqMetrics.js, pages/HqOverview.js: a fuel station's tile shows Fuel and Lubricants & other (bar, legend, stock), a shop's tile shows Shop only (no fuel bar); the group figures say Lubricants & shops. Categories: Sold at offers Fuel stations or Shops; the server refuses a new 'both' (SOLD_AT_BOTH); an old 'both' category keeps it until edited. routes/hq.js and dashboard.js: low stock leaves out the other kind of branch's items (HQ's push holds them at 0). Tests 33, 37, 42.",
+   "migrations": []
+  },
+  {
+   "n": 91,
+   "subject": "HQ Overview: group takings split by kind of branch: fuel stations (fuel and lubricants & other together) and shops (for review)",
+   "covers": "Group takings by branch kind",
+   "what": "routes/hq.js: rollup takings_stations / takings_shops, mtd_stations / mtd_shops and per-day stations / shops in the week (takings_fuel etc. unchanged). ux/HqGroup.js: Group takings today, month to date and the week chart split Fuel stations / Shops, with the stations' fuel and lubricants & other underneath; older servers keep the old split. ux/TrendBars.js: firstLabel. Test 49-hq-group-by-kind.",
+   "migrations": []
+  },
+  {
+   "n": 92,
+   "subject": "HQ catalogue reaches the branches again, each kind only its own; HQ Dashboard; Route Selling hidden",
+   "covers": "HQ push recognises keletezm.com / www.keletezm.com; categories, main categories and items go only to their kind of branch; Overview renamed Dashboard; Route Selling hidden",
+   "what": "middleware/hqHost.js shared by tenant.js and hqPush.js; kind-aware push; wrong-kind unused items hidden; Layout menu changes",
+   "migrations": []
   }
  ],
  "migrations": [

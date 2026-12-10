@@ -51,9 +51,17 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
        GROUP BY oi.product_name ORDER BY revenue DESC LIMIT 5`
     ).all(tenantId);
     const lowStock = db.prepare(
+      // 2026-12-09 — fuel items are stocked in the tanks (Tanks screen), not on a shelf
+      // and not the other kind of branch's items (HQ's catalogue holds them here at 0)
       `SELECT p.name, p.current_stock, p.unit, p.min_stock FROM products p
-       WHERE p.current_stock <= p.min_stock AND p.tenant_id = ? ORDER BY p.current_stock ASC LIMIT 5`
-    ).all(tenantId);
+       WHERE p.current_stock <= p.min_stock AND p.tenant_id = ?
+         AND COALESCE(p.category_id, 0) NOT IN (SELECT id FROM categories WHERE LOWER(TRIM(name)) = 'fuel'
+                                                 OR LOWER(COALESCE(sold_at, '')) = ?)
+       ORDER BY p.current_stock ASC LIMIT 5`
+    ).all(tenantId, (() => {
+      try { return String(db.prepare('SELECT business_type FROM business_settings ORDER BY id ASC LIMIT 1').get()?.business_type || '').toLowerCase() === 'grocery' ? 'fuel' : 'shop'; }
+      catch (_) { return 'shop'; }
+    })());
     const salesByCategory = db.prepare(
       `SELECT c.name AS category, COALESCE(SUM(oi.total_price),0) AS total
        FROM order_items oi
@@ -111,7 +119,9 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
       WHERE COALESCE(o.business_date, DATE(o.created_at)) > ? AND (o.status IS NULL OR o.status != 'Reversed') AND o.deleted_at IS NULL
         AND COALESCE(o.order_number, '') NOT LIKE 'FUEL-%' AND o.tenant_id = ?
       GROUP BY c.name ORDER BY total DESC LIMIT 8`).all(day(30), tenantId);
-    const SHELF = "p.deleted_at IS NULL AND p.tenant_id = ? AND COALESCE(p.code, '') NOT LIKE 'FUEL-%'";
+    // 2026-12-09 — fuel items (category Fuel, = fuel grades) are not shelf stock either.
+    const SHELF = "p.deleted_at IS NULL AND p.tenant_id = ? AND COALESCE(p.code, '') NOT LIKE 'FUEL-%'"
+      + " AND COALESCE(p.category_id, 0) NOT IN (SELECT id FROM categories WHERE LOWER(TRIM(name)) = 'fuel')";
     const stockHealth = db.prepare(`SELECT
         SUM(CASE WHEN COALESCE(p.current_stock,0) <= 0 THEN 1 ELSE 0 END) AS out,
         SUM(CASE WHEN COALESCE(p.current_stock,0) > 0 AND COALESCE(p.min_stock,0) > 0 AND p.current_stock <= p.min_stock THEN 1 ELSE 0 END) AS low,

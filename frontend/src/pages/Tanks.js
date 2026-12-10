@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import NumberField from '../ux/NumberField';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FiPlus, FiEdit2, FiTrash2, FiX, FiDatabase, FiAlertTriangle, FiActivity, FiBook } from 'react-icons/fi';
 import { getTanks, createTank, updateTank, deleteTank, getFuelGrades, getTankInsights } from '../services/fuelApi';
@@ -83,8 +84,18 @@ export default function Tanks() {
   const openNew = () => { setEditingId(null); setForm(emptyForm); setErr(''); setShowForm(true); };
   const openEdit = (r) => { setEditingId(r.id); setForm({ ...r }); setErr(''); setShowForm(true); };
 
+  // 2026-12-09 — a tank cannot start with more than it holds.
+  const openingNow = editingId ? form.opening_litres : form.current_volume;
+  const openingTooBig = openingNow !== '' && openingNow != null && Number(form.capacity_litres) > 0
+    && Number(openingNow) > Number(form.capacity_litres);
+  const fmtLitres = (v) => `${Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })} L`;
+
   const save = async (e) => {
-    e.preventDefault(); setErr(''); setSaving(true);
+    e.preventDefault(); setErr('');
+    if (!(Number(form.capacity_litres) > 0)) { setErr('Enter the tank\'s capacity in litres.'); return; }
+    if (openingTooBig) { setErr(`The opening balance (${fmtLitres(openingNow)}) is more than the tank holds (${fmtLitres(form.capacity_litres)}).`); return; }
+    if (Number(form.low_stock_litres) > Number(form.capacity_litres)) { setErr('The low-stock alert cannot be more than the tank holds.'); return; }
+    setSaving(true);
     try {
       if (editingId) await updateTank(editingId, form);
       else await createTank(form);
@@ -160,19 +171,21 @@ export default function Tanks() {
                     {grades.map(g => <option key={g.id} value={g.id}>{g.code} - {g.name}</option>)}
                   </select>
                 </label>
-                <label style={S.lbl}>Capacity (L) *<input type="number" value={form.capacity_litres} onChange={e => setForm({ ...form, capacity_litres: e.target.value })} required style={S.input} /></label>
-                <label style={S.lbl}>Opening Balance (L)
-                  <input type="number" step="0.01"
+                <label style={S.lbl}>Capacity *<NumberField value={form.capacity_litres} onChange={v => setForm({ ...form, capacity_litres: v })} required style={S.input} suffix="L" /></label>
+                <label style={S.lbl}>Opening Balance
+                  <NumberField
                     value={editingId ? (form.opening_litres ?? '') : (form.current_volume ?? '')}
-                    onChange={e => setForm(editingId ? { ...form, opening_litres: e.target.value } : { ...form, current_volume: e.target.value })}
-                    style={S.input} />
+                    onChange={v => setForm(editingId ? { ...form, opening_litres: v } : { ...form, current_volume: v })}
+                    aria-invalid={openingTooBig ? 'true' : undefined}
+                    style={{ ...S.input, ...(openingTooBig ? { borderColor: '#dc2626' } : null) }} suffix="L" />
+                  {openingTooBig && <small role="alert" style={{ color: '#b91c1c', fontSize: 11.5, fontWeight: 700 }}>More than the tank holds ({fmtLitres(form.capacity_litres)}).</small>}
                   <small style={{ color: '#64748b', fontSize: 11 }}>
                     {editingId
                       ? 'Edits the tank\'s opening ledger row and re-syncs current volume. Deliveries/sales/dips on top stay intact.'
                       : 'Posted as the first \'opening\' ledger row.'}
                   </small>
                 </label>
-                <label style={S.lbl}>Low Stock Alert (L)<input type="number" value={form.low_stock_litres} onChange={e => setForm({ ...form, low_stock_litres: e.target.value })} style={S.input} /></label>
+                <label style={S.lbl}>Low Stock Alert<NumberField value={form.low_stock_litres} onChange={v => setForm({ ...form, low_stock_litres: v })} style={S.input} suffix="L" /></label>
                 <label style={S.lbl}>Group Code
                   <input value={form.group_code || ''} onChange={e => setForm({ ...form, group_code: e.target.value.toUpperCase() })} style={S.input} placeholder="e.g. A — leave blank if standalone" />
                   <small style={{ color: '#64748b', fontSize: 11 }}>Tanks sharing the same code are shown as one plumbed card. T1+T4=A, T2+T3=B, etc.</small>

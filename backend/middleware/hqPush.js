@@ -11,17 +11,74 @@
  * uses. Default DB (backend/kelete.db) is HQ's source of truth, so any
  * insert on it triggers a push.
  */
-const HQ_SLUGS  = new Set(['keletedistributionzm']);
-const SKIP_SLUGS = new Set(['www', 'kelete', 'keletedistributionzm', 'localhost', 'api', '127', 'sidanitsolutions']);
+// 2026-12-09 — HQ's address comes from middleware/hqHost.js (shared with the
+// request router). This list held only 'keletedistributionzm', so a category,
+// main category or item saved at keletezm.com was never pushed to the
+// branches (only the start-up sweep reached them).
+const { HQ_SLUGS, hostSlug } = require('./hqHost');
+const SKIP_SLUGS = new Set(['www', 'kelete', 'keletezm', 'keletedistributionzm', 'localhost', 'api', '127', 'sidanitsolutions']);
 
-function getHostSlug(req) {
-  const host = (req.headers['x-tenant'] || req.hostname || '').toLowerCase();
-  return host.split('.')[0];
+const getHostSlug = (req) => hostSlug(req);
+
+// HQ's own books: an HQ address, and not while HQ is viewing a branch (a
+// change made there is that branch's own, not HQ's catalogue).
+function isHqRequest(req) {
+  if (req.hqBranchSlug || String(req.headers?.['x-branch'] || '').trim()) return false;
+  return HQ_SLUGS.has(getHostSlug(req));
 }
 
-function isHqRequest(req) {
-  const slug = getHostSlug(req);
-  return HQ_SLUGS.has(slug);
+// ── 2026-12-09 — each kind of branch gets only its own catalogue ────────────
+// A category "Sold at: Fuel stations" goes to fuel stations only, "Shops" to
+// shops only; an older category with none (or the old "both") still goes to
+// every branch. An item follows its category; a main category follows its
+// categories (it reaches a branch with the first of them). A copy already in
+// the other kind of branch is still kept up to date, and an item there is
+// hidden (status Inactive) unless that branch has stock or sales of it.
+const kindOfSoldAt = (v) => { const x = String(v || '').trim().toLowerCase(); return x === 'fuel' || x === 'shop' ? x : null; };
+function branchKind(db) {
+  try {
+    const b = db.prepare('SELECT business_type FROM business_settings ORDER BY id ASC LIMIT 1').get();
+    return String(b?.business_type || '').toLowerCase() === 'grocery' ? 'shop' : 'fuel';
+  } catch (_) { return 'fuel'; }
+}
+const hqDb = () => require('../config/database').defaultDb;
+function hqCategoryKind(categorySyncId) {
+  if (!categorySyncId) return null;
+  try { return kindOfSoldAt(hqDb().prepare('SELECT sold_at FROM categories WHERE sync_id = ?').get(categorySyncId)?.sold_at); }
+  catch (_) { return null; }
+}
+// Kinds of branch a main category's categories go to ('all' = an older one with none).
+function hqMainCategoryKinds(mainSyncId) {
+  const out = new Set();
+  try {
+    for (const r of hqDb().prepare('SELECT sold_at FROM categories WHERE main_category_sync_id = ? AND deleted_at IS NULL').all(mainSyncId)) {
+      out.add(kindOfSoldAt(r.sold_at) || 'all');
+    }
+  } catch (_) { out.add('all'); }
+  return out;
+}
+// An item this branch never stocked or sold is hidden there; one it has is left alone.
+function hideIfUnused(db, productId) {
+  try {
+    const p = db.prepare('SELECT id, current_stock, status FROM products WHERE id = ?').get(productId);
+    if (!p || String(p.status || 'Active') === 'Inactive' || Math.abs(Number(p.current_stock) || 0) > 0.0001) return false;
+    const sold = db.prepare('SELECT 1 FROM order_items WHERE product_id = ? AND deleted_at IS NULL LIMIT 1').get(productId);
+    let moved = null;
+    try { moved = db.prepare('SELECT 1 FROM stock_movements WHERE product_id = ? LIMIT 1').get(productId); } catch (_) { /* older book */ }
+    if (sold || moved) return false;
+    db.prepare("UPDATE products SET status = 'Inactive', updated_at = datetime('now'), synced = 0 WHERE id = ?").run(productId);
+    return true;
+  } catch (_) { return false; }
+}
+// A category about to reach a branch brings its main category if the branch lacks it.
+function ensureMainCategory(db, mainSyncId, branchTenantId) {
+  if (!mainSyncId) return;
+  if (db.prepare('SELECT 1 FROM main_categories WHERE sync_id = ? AND deleted_at IS NULL').get(mainSyncId)) return;
+  let mc = null;
+  try { mc = hqDb().prepare('SELECT * FROM main_categories WHERE sync_id = ? AND deleted_at IS NULL').get(mainSyncId); } catch (_) { /* none */ }
+  if (!mc) return;
+  db.prepare(`INSERT INTO main_categories (name, color, is_hq_owned, sync_id, tenant_id, branch_id, device_id, synced, created_at, updated_at)
+              VALUES (?,?,1,?,?,?,?,0,datetime('now'),datetime('now'))`).run(mc.name, mc.color || null, mc.sync_id, branchTenantId, null, null);
 }
 
 // v1.7.8: merge HQ's units_json (structure: name, conv, is_base, barcode,
@@ -70,7 +127,8 @@ function isHqOrSkip(req) {
 // existing rows, inserts new ones. Soft-deleted on HQ → soft-deleted at
 // every branch.
 function pushCategoryToBranches(catRow, { listTenants, getTenantDb }) {
-  const out = { pushed: 0, updated: 0, errors: [] };
+  const out = { pushed: 0, updated: 0, skipped: 0, hidden: 0, errors: [] };
+  const need = kindOfSoldAt(catRow.sold_at);
   for (const t of listTenants()) {
     try {
       const db = getTenantDb(t.slug);
@@ -91,12 +149,15 @@ function pushCategoryToBranches(catRow, { listTenants, getTenantDb }) {
       // main_category_sync_id so UPDATE re-links Crates → Beverage when HQ
       // reassigns the parent. Previously UPDATE only refreshed the sync_id
       // pointer, leaving the FK stale and items grouped under Uncategorized.
+      const fits = !need || need === branchKind(db);
+      const existing = db.prepare('SELECT id FROM categories WHERE sync_id = ? AND deleted_at IS NULL').get(catRow.sync_id);
+      if (!existing && !fits) { out.skipped += 1; continue; }   // not this kind of branch
+      if (fits) ensureMainCategory(db, catRow.main_category_sync_id, branchTenantId);
       let mainCatId = null;
       if (catRow.main_category_sync_id) {
         const mc = db.prepare('SELECT id FROM main_categories WHERE sync_id = ? AND deleted_at IS NULL').get(catRow.main_category_sync_id);
         mainCatId = mc?.id || null;
       }
-      const existing = db.prepare('SELECT id FROM categories WHERE sync_id = ? AND deleted_at IS NULL').get(catRow.sync_id);
       if (existing) {
         db.prepare(`
           UPDATE categories
@@ -114,6 +175,12 @@ function pushCategoryToBranches(catRow, { listTenants, getTenantDb }) {
           existing.id
         );
         out.updated += 1;
+        // a copy at the other kind of branch: its unused items are hidden there
+        if (!fits) {
+          for (const p of db.prepare('SELECT id FROM products WHERE category_id = ? AND deleted_at IS NULL').all(existing.id)) {
+            if (hideIfUnused(db, p.id)) out.hidden += 1;
+          }
+        }
       } else {
         db.prepare(`
           INSERT INTO categories
@@ -134,7 +201,8 @@ function pushCategoryToBranches(catRow, { listTenants, getTenantDb }) {
 }
 
 function pushMainCategoryToBranches(mcRow, { listTenants, getTenantDb }) {
-  const out = { pushed: 0, updated: 0, errors: [] };
+  const out = { pushed: 0, updated: 0, skipped: 0, errors: [] };
+  const kinds = mcRow.deleted_at ? new Set(['all']) : hqMainCategoryKinds(mcRow.sync_id);
   for (const t of listTenants()) {
     try {
       const db = getTenantDb(t.slug);
@@ -152,6 +220,8 @@ function pushMainCategoryToBranches(mcRow, { listTenants, getTenantDb }) {
       }
 
       const existing = db.prepare('SELECT id FROM main_categories WHERE sync_id = ? AND deleted_at IS NULL').get(mcRow.sync_id);
+      // A new main category reaches a branch only with one of its categories.
+      if (!existing && !(kinds.has('all') || kinds.has(branchKind(db)))) { out.skipped += 1; continue; }
       if (existing) {
         db.prepare(`
           UPDATE main_categories
@@ -274,7 +344,8 @@ function readSyncTenantId(db, slug = null) {
 // zra_last_error itself (using the ALS-scoped db proxy), so we just
 // need to run it inside runWithDb(branchDb, …).
 function pushProductToBranches(prodRow, { listTenants, getTenantDb, pushPrices = false }) {
-  const out = { pushed: 0, updated: 0, errors: [] };
+  const out = { pushed: 0, updated: 0, skipped: 0, hidden: 0, errors: [] };
+  const need = prodRow.deleted_at ? null : hqCategoryKind(prodRow.category_sync_id);
   for (const t of listTenants()) {
     try {
       const db = getTenantDb(t.slug);
@@ -347,6 +418,9 @@ function pushProductToBranches(prodRow, { listTenants, getTenantDb, pushPrices =
       // alt_unit + conversion_factor but leave alt_price alone (only set
       // it on the initial INSERT when the row doesn't exist yet).
       const existing = db.prepare('SELECT id, units_json FROM products WHERE sync_id = ? AND deleted_at IS NULL').get(prodRow.sync_id);
+      // 2026-12-09 — an item goes to the kind of branch its category is sold at.
+      const fits = !need || need === branchKind(db);
+      if (!existing && !fits) { out.skipped += 1; continue; }
       // v1.13.144 — Snapshot the branch's ZRA-relevant fields BEFORE we
       // overwrite them, so the post-UPDATE cascade can decide whether
       // to fire vsdc.saveItem (isUpdate:true). If any of these changed
@@ -423,6 +497,8 @@ function pushProductToBranches(prodRow, { listTenants, getTenantDb, pushPrices =
           existing.id
         );
         out.updated += 1;
+        // kept up to date, but hidden at the other kind of branch if never stocked or sold there
+        if (!fits && hideIfUnused(db, existing.id)) out.hidden += 1;
       } else {
         // Fix A: inherit HQ's cost/selling/alt/current_stock on first insert
         // so branches don't start at 0 and force the operator to type prices

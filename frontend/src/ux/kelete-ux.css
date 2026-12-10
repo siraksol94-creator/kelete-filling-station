@@ -1682,29 +1682,50 @@
 .k-sup-table tfoot td { border-top: 2px solid #0f172a; }
 @media (max-width: 640px) { .k-sup-grid { grid-template-columns: 1fr; } }
 
-/* Shop cash reports still to save (Cash Report, decision 2026-12-07). A
-   cashier with one cannot sell on a new day until it is saved. */
-.k-due { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--k-warn-line); background: var(--k-warn-bg); border-radius: var(--k-radius); color: #78350f; }
-.k-due h2 { margin: 0 0 4px; font-size: var(--k-text-md); font-weight: 800; }
-.k-due p { margin: 0 0 8px; font-size: var(--k-text-sm); }
-.k-due ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.k-due li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; background: var(--k-surface); border: 1px solid var(--k-warn-line); border-radius: var(--k-radius-sm); padding: 6px 10px; font-size: var(--k-text-sm); color: var(--k-ink); }
-.k-due li strong { min-width: 9em; }
-.k-due .k-due-money { font-family: var(--k-font-mono, monospace); font-variant-numeric: tabular-nums; }
-.k-due button { margin-left: auto; min-height: 32px; padding: 4px 12px; border-radius: var(--k-radius-sm); border: 1px solid var(--k-brand-dark); background: var(--k-surface); color: var(--k-brand-deep); font-weight: 700; cursor: pointer; }
-.k-due button:focus-visible { outline: 2px solid var(--k-accent); outline-offset: 2px; }
+/* ─── 2026-12-09 · HQ Purchase "Buying for" (pages/HqPurchases.js) ──────── */
+.k-buyfor { display: flex; align-items: flex-start; gap: 10px; min-width: 240px; flex: 1 1 240px; padding: 10px 14px; border: 1.5px solid #cbd5e1; border-radius: 10px; background: #fff; cursor: pointer; }
+.k-buyfor input { margin-top: 3px; }
+.k-buyfor span { display: flex; flex-direction: column; gap: 2px; }
+.k-buyfor b { font-size: 14px; color: #0f172a; }
+.k-buyfor small { font-size: 12px; color: #475569; }
+.k-buyfor.is-fuel.on { border-color: var(--k-fuel); background: var(--k-fuel-bg); }
+.k-buyfor.is-shop.on { border-color: var(--k-shop); background: var(--k-shop-bg); }
 
-/* Suppliers: when money is due, and Pay (2026-12-07). */
-.k-sup-kpi.is-late { border-color: #fecaca; background: #fef2f2; }
-.k-sup-kpi.is-late strong { color: #b91c1c; }
-.k-due-line { font-size: 12px; font-weight: 600; margin-top: 2px; }
-.k-due-line.is-late { color: #b91c1c; }
-.k-due-line.is-soon { color: #b45309; }
-.k-due-line.is-ok { color: #475569; }
-.k-due-line.is-none { color: #64748b; font-style: italic; }
-.k-sup-actions button.pay { background: #15803d; border-color: #15803d; color: #fff; font-weight: 700; }
-.k-sup-actions button.pay:hover { background: #166534; }
+/* ─── 2026-12-09 · HQ "View a branch" (components/Layout.js) ──────────── */
+.k-viewbranch { display: inline-flex; align-items: center; gap: 6px; margin-left: 14px; font-size: 12.5px; font-weight: 700; color: #475569; }
+.k-viewbranch select { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; font-weight: 600; color: #0f172a; background: #fff; max-width: 260px; }
+.k-viewing { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 12px; padding: 10px 16px; border-radius: 10px; color: #fff; font-size: 13.5px; }
+.k-viewing.is-fuel { background: var(--k-fuel); }
+.k-viewing.is-shop { background: var(--k-shop); }
+.k-viewing.is-hq { background: #334155; }
+.k-viewing button { background: #fff; color: #0f172a; border: none; border-radius: 8px; padding: 6px 12px; font-weight: 700; font-size: 13px; cursor: pointer; }
+@media (max-width: 640px) { .k-viewbranch { margin-left: 0; } .k-viewbranch span { display: none; } }
 
+/* 2026-12-09 — NumberField: K / L in front of or behind a number box */
+.k-numf { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.k-numf > input { width: 100%; }
+.k-numf-pre, .k-numf-suf {
+  position: absolute; top: 50%; transform: translateY(calc(-50% + 1px));
+  font-size: 13px; font-weight: 800; color: #475569; pointer-events: none; letter-spacing: .02em;
+}
+.k-numf-pre { left: 12px; }
+.k-numf-suf { right: 12px; }
+
+/* 2026-12-09 — New Fuel Delivery: suggested cost per litre */
+.k-dl-sugg { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.k-dl-sugg button {
+  border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; border-radius: 999px;
+  padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; min-height: 30px;
+}
+.k-dl-sugg button b { color: #0f172a; }
+.k-dl-sugg button:hover { border-color: #0e7490; background: #ecfeff; }
+.k-dl-sugg button.on { border-color: #0e7490; background: #0e7490; color: #fff; }
+.k-dl-sugg button.on b { color: #fff; }
+.k-dl-sugg button:focus-visible { outline: 3px solid #0e7490; outline-offset: 2px; }
+
+/* 2026-12-09 — a short note under a field that is not right yet */
+.k-field-hint { color: #b45309; font-size: 11.5px; font-weight: 700; margin-top: 2px; }
+.k-sup-grid input[aria-invalid="true"] { border-color: #d97706; box-shadow: 0 0 0 3px rgba(217, 119, 6, .15); }
 /* Fuel | Shop | Whole station switch (ux/ScopeSwitch.js, 2026-12-07). */
 .k-scope { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--k-line); border-radius: var(--k-radius-pill); background: var(--k-surface); }
 .k-scope-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 14px; border: 0; border-radius: var(--k-radius-pill); background: transparent; color: var(--k-ink-muted); font-weight: 700; font-size: 13px; cursor: pointer; }
@@ -1761,41 +1782,15 @@
 .k-hr-modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--k-line); }
 @media (max-width: 720px) { .k-hr-cols, .k-hr-grid { grid-template-columns: 1fr; } }
 
-/* ── Uniform tables (2026-12-07) ────────────────────────────────────────
-   One design for every .data-table: a framed card, a grey header in small
-   bold capitals, lightly alternating rows with a hover highlight, figures
-   in even-width digits, number and money columns right aligned (Layout.js
-   marks them data-k-num via ux/tableModel.js), and a bold totals row.
-   Phones keep their card layout (index.css, max-width 768px). */
-.table-container, .data-table-container {
-  background: var(--k-surface); border: 1px solid var(--k-line); border-radius: 12px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, .04); overflow-x: auto;
-}
-@media (min-width: 769px) {
-  .data-table { border-collapse: separate; border-spacing: 0; width: 100%; background: var(--k-surface); font-variant-numeric: tabular-nums; }
-  :not(.table-container):not(.data-table-container) > .data-table { border: 1px solid var(--k-line); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
-  .data-table thead th {
-    background: var(--k-surface-3); color: #475569; font-size: 11.5px; font-weight: 800; letter-spacing: .06em;
-    text-transform: uppercase; padding: 10px 12px; border-bottom: 1px solid var(--k-line-strong); white-space: nowrap; text-align: left; vertical-align: bottom;
-  }
-  .data-table tbody td { padding: 11px 12px; font-size: 13.5px; color: var(--k-ink); border-bottom: 1px solid var(--k-line); vertical-align: middle; }
-  .data-table tbody tr:nth-child(even) { background: #fafbfd; }
-  .data-table tbody tr:hover { background: #eef4ff; }
-  .data-table tbody tr:last-child td { border-bottom: 0; }
-  .data-table [data-k-num], .data-table th.r, .data-table td.r, .data-table .num { text-align: right; }
-  .data-table tfoot td, .data-table .totals-row td { font-weight: 800; background: var(--k-surface-3); border-top: 2px solid var(--k-ink); padding: 11px 12px; }
-}
-/* Phones: a row's action buttons wrap instead of running off the card. */
-@media (max-width: 768px) { .k-sup-actions { flex-wrap: wrap; white-space: normal; justify-content: flex-start; } }
-/* HR tables: every row on one line (desktop); the opened detail row wraps. */
-@media (min-width: 769px) {
-  .k-hr-table th, .k-hr-table td { white-space: nowrap; }
-  .k-hr-table tr.k-hr-detail td { white-space: normal; }
-}
-/* HR payroll row: small extra detail on the same line (waived, left to repay). */
+/* HR (from main, 2026-12-07/08): extra payroll row details and the net-pay note */
 .k-hr-inline { font-size: 12px; font-weight: 600; color: var(--k-ink-muted); }
 .k-hr-existing { display: grid; gap: 6px; border-top: 1px solid var(--k-line); padding-top: 10px; }
 .k-hr-existing > span { font-size: 12px; font-weight: 700; color: var(--k-ink-muted); text-transform: uppercase; letter-spacing: .04em; }
 .k-hr-existing > div { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .k-hr-existing > div b { margin-left: auto; }
 .k-hr-existing button { min-height: 30px; min-width: 32px; border: 1px solid #fecaca; border-radius: var(--k-radius-sm); background: #fff; color: var(--k-danger); cursor: pointer; }
+.k-hr-formula { background: var(--k-surface-2, #f8fafc); border-color: var(--k-line, #e2e8f0); color: var(--k-ink-2, #334155); margin: 12px 0 0; line-height: 1.6; }
+/* 2026-12-09 — HR batch payment: the tick column and a picked row */
+.k-hr-table .k-hr-pick { width: 34px; text-align: center; padding-left: 8px; padding-right: 4px; }
+.k-hr-table .k-hr-pick input { width: 18px; height: 18px; cursor: pointer; accent-color: #0e7490; }
+.k-hr-table tr.is-picked td { background: #ecfeff; }

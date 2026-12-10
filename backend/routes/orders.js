@@ -63,6 +63,20 @@ const isYmd = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
 // count. ?shop=1 leaves them out. Without it the routes answer as before.
 const NOT_FUEL_ORDER = "COALESCE(o.order_number, '') NOT LIKE 'FUEL-%'";
 const shopOnly = (req) => String(req.query.shop || '') === '1';
+// 2026-12-09 — an order's trading day (the day its cash is counted on): the
+// day the app gave it, else its Zambian date. See services/shopDay.
+const TRADING_DAY = "COALESCE(o.business_date, DATE(o.created_at, '+120 minutes'))";
+// day_from / day_to (YYYY-MM-DD trading days) take the place of the older
+// from / to UTC times, so By Item agrees with the Profit and Cash Reports.
+function dayWindow(req, params) {
+  const df = isYmd(req.query.day_from) ? req.query.day_from : null;
+  const dt = isYmd(req.query.day_to) ? req.query.day_to : null;
+  if (!df && !dt) return null;
+  let w = '';
+  if (df) { w += ` AND ${TRADING_DAY} >= ?`; params.push(df); }
+  if (dt) { w += ` AND ${TRADING_DAY} <= ?`; params.push(dt); }
+  return w;
+}
 
 router.get('/', auth, readOnlyGuard, (req, res) => {
   try {
@@ -78,8 +92,10 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
       params.push(`%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
       limit = 'LIMIT 500';
     } else {
-      if (from) { where += " AND o.created_at >= date(?, '-1 day')"; params.push(from); }
-      if (to) { where += " AND o.created_at < date(?, '+2 day')"; params.push(to); }
+      // 2026-12-09 — or whose trading day is in range: a shop sale made this
+      // morning into a cashier's still-open day belongs to that earlier day.
+      if (from) { where += ` AND (o.created_at >= date(?, '-1 day') OR ${TRADING_DAY} >= ?)`; params.push(from, from); }
+      if (to) { where += ` AND (o.created_at < date(?, '+2 day') OR ${TRADING_DAY} <= ?)`; params.push(to, to); }
     }
     // v1.13.50 — attach per-order COGS derived from stock_movements.cost_at_sale
     // (stamped by trg_stamp_cost_at_sale on every sale/sale_reverse). NET math
@@ -542,20 +558,25 @@ router.post('/', auth, async (req, res) => {
     // attendant_shift so Fuel Cash Report can reconcile it. Admin
     // webhook sync and the fuel credit-sale route stamp the shift
     // themselves and bypass this via x-skip-shift-gate.
-    //
-    // Shops (business_type 'grocery') have no pumps, so they could never open
-    // a shift and every sale failed. They use the cash report instead:
-    // services/shopTill.js (decision 2026-12-07).
-    if (req.headers['x-skip-shift-gate'] !== '1' && shopTill.isShop(db)) {
-      const due = shopTill.cashReportDue(db, req.user.id, req.user.tenantId);
-      if (due) {
-        return res.status(400).json({
-          error: `Save your cash report for ${due.date} first (${due.count} sale${due.count === 1 ? '' : 's'}, ${shopTill.formatK(due.total)}). Open Cash Report, pick ${due.date}, count the drawer and save it. Then sell again.`,
-          code: 'CASH_REPORT_DUE',
-          date: due.date,
-        });
-      }
-    } else if (req.headers['x-skip-shift-gate'] !== '1') {
+    // 2026-12-09 — a shop (business_type 'grocery') has no pumps, so it can
+    // never open an attendant shift, and every shop sale failed with
+    // NO_OPEN_SHIFT. A shop's sales are counted in its Cash Report instead.
+    // Fuel stations are unchanged. (Same rule as main's 3a16837, without the
+    // cash-report lock that came with it.)
+    let isShop = false;
+    try {
+      const bt = db.prepare('SELECT business_type FROM business_settings ORDER BY id ASC LIMIT 1').get();
+      isShop = String(bt?.business_type || '').toLowerCase() === 'grocery';
+    } catch (_) { /* older book: treated as a fuel station, as before */ }
+    // 2026-12-09 — at a shop, a sale belongs to the cashier's open day until
+    // their cash report for it is saved (services/shopDay.js). An
+    // Administrator's back-dated sale keeps the date it was given.
+    if (isShop && !(req.body && req.body.sale_date)) {
+      try {
+        req._shopOpenDay = require('../services/shopDay').openDayFor(db, req.user.id, require('../config/businessTime').businessDate());
+      } catch (_) { req._shopOpenDay = null; }
+    }
+    if (req.headers['x-skip-shift-gate'] !== '1' && !isShop) {
       const openShift = db.prepare(
         "SELECT id FROM attendant_shifts WHERE attendant_user_id = ? AND status = 'Open' ORDER BY id DESC LIMIT 1"
       ).get(req.user.id);
@@ -913,6 +934,9 @@ router.post('/', auth, async (req, res) => {
       if (req._keleteShiftId) {
         try { db.prepare('UPDATE orders SET shift_id = ? WHERE id = ?').run(req._keleteShiftId, orderId); } catch (_) {}
       }
+      if (req._shopOpenDay) {
+        db.prepare('UPDATE orders SET business_date = ? WHERE id = ?').run(req._shopOpenDay, orderId);
+      }
 
       // v1.13.157 — persist a walk-in-typed TPIN/name/address so the
       // NEXT sale to this same buyer can auto-fill from OUR own record
@@ -1155,6 +1179,10 @@ router.post('/', auth, async (req, res) => {
         }
       }
 
+      // Its stock movements belong to the same open day.
+      if (req._shopOpenDay) {
+        try { db.prepare('UPDATE stock_movements SET business_date = ? WHERE reference_sync_id = ?').run(req._shopOpenDay, orderSyncId); } catch (_) {}
+      }
       return db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
     })();
 
@@ -1162,7 +1190,7 @@ router.post('/', auth, async (req, res) => {
     // Both PENDING_PAYMENT (Cashier not collected) and pos_dispatch (goods
     // not released) defer the profit recalc.
     if (!deferStockAndProfit) {
-      const orderDate = overrideDate || require('../config/businessTime').businessDate();
+      const orderDate = overrideDate || req._shopOpenDay || require('../config/businessTime').businessDate();
       recalculateDailyProfit(db, orderDate, req.user.tenantId);
     }
 
@@ -1292,8 +1320,12 @@ router.get('/product-breakdown', auth, readOnlyGuard, (req, res) => {
     // from / to are ISO datetimes (UTC) sent by the frontend so the comparison
     // works regardless of the user's timezone. Comparing strings is safe here
     // because SQLite stores datetimes as ISO 8601.
-    if (from) { sql += ' AND o.created_at >= ?'; params.push(from); }
-    if (to)   { sql += ' AND o.created_at <= ?'; params.push(to); }
+    const byDay = dayWindow(req, params);
+    if (byDay != null) sql += byDay;
+    else {
+      if (from) { sql += ' AND o.created_at >= ?'; params.push(from); }
+      if (to)   { sql += ' AND o.created_at <= ?'; params.push(to); }
+    }
     if (userId && userId !== 'all') { sql += ' AND o.created_by = ?'; params.push(userId); }
     sql += ' ORDER BY o.created_at ASC';
     const rows = db.prepare(sql).all(...params);
@@ -1339,8 +1371,12 @@ router.get('/product-summary', auth, readOnlyGuard, (req, res) => {
     // from / to are ISO datetimes (UTC) sent by the frontend so the comparison
     // works regardless of the user's timezone. Comparing strings is safe here
     // because SQLite stores datetimes as ISO 8601.
-    if (from) { sql += ' AND o.created_at >= ?'; params.push(from); }
-    if (to)   { sql += ' AND o.created_at <= ?'; params.push(to); }
+    const byDay = dayWindow(req, params);
+    if (byDay != null) sql += byDay;
+    else {
+      if (from) { sql += ' AND o.created_at >= ?'; params.push(from); }
+      if (to)   { sql += ' AND o.created_at <= ?'; params.push(to); }
+    }
     if (userId && userId !== 'all') { sql += ' AND o.created_by = ?'; params.push(userId); }
     sql += ' GROUP BY oi.product_name, p.category_id, c.name, c.main_category_id, p.unit, p.alt_unit, p.conversion_factor, p.units_json, p.default_unit ORDER BY total_revenue DESC';
     const rows = db.prepare(sql).all(...params);

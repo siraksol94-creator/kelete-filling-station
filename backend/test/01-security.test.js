@@ -81,7 +81,7 @@ describe('S2 — user management is administrator-only', () => {
   test('an administrator can edit a user', async () => {
     const u = staff.users.supervisor;
     const r = await app.request('PUT', `/api/users/${u.id}`, { token: staff.tokens.owner,
-      body: { firstName: 'Super', lastName: 'Visor', email: u.email, phone: '0977', role: 'Manager', status: 'Active' } });
+      body: { firstName: 'Super', lastName: 'Visor', email: u.email, phone: '0977123456', role: 'Manager', status: 'Active' } });
     assert.equal(r.status, 200);
     assert.equal(r.body.first_name, 'Super');
   });

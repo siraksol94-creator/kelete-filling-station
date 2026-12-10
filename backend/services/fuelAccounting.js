@@ -25,6 +25,7 @@
  */
 const crypto = require('crypto');
 const bt = require('../config/businessTime');
+const { posOnShifts } = require('./shiftPos');
 
 const SHIFT_DAY = bt.shiftDateSql('s');
 
@@ -34,8 +35,11 @@ function receiptSyncId(tenantId, date) {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
+// 2026-12-09 — the till's own mobile money and card sales made on these
+// shifts are money in too (the typed mobile money / swipes are the fuel part);
+// till cash is already in the cash counted. See services/shiftPos.
 function dayTakings(db, date) {
-  return db.prepare(`
+  const t = db.prepare(`
     SELECT COUNT(*) AS shifts,
            COALESCE(SUM(s.payment_cash), 0)   AS cash,
            COALESCE(SUM(s.payment_mobile), 0) AS momo,
@@ -43,6 +47,9 @@ function dayTakings(db, date) {
       FROM attendant_shifts s
      WHERE s.status = 'Closed' AND ${SHIFT_DAY} = ?
   `).get(date);
+  const ids = db.prepare(`SELECT s.id FROM attendant_shifts s WHERE s.status = 'Closed' AND ${SHIFT_DAY} = ?`).all(date).map((r) => r.id);
+  const pos = posOnShifts(db, ids);
+  return { ...t, momo: Number(t.momo) + pos.momo, bank: Number(t.bank) + pos.bank };
 }
 
 // Create, update or void the fuel receipt for one trading day.

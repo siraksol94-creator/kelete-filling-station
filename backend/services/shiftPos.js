@@ -1,0 +1,45 @@
+// 2026-12-09 — till (POS) sales made during a pump shift: lubricants, drinks…
+// The attendant hands in that money with the fuel money, so the Fuel Cash
+// Report has always added it to what the shift should hold (gross) and taken
+// its non-cash part off. The server's own figures — the expected cash and
+// variance saved when a shift is closed or its cash is entered, the shift
+// report, and the day's fuel receipt in the Cash Book — left it out, so a
+// shift that sold oil showed "over" in Attendant Shifts while the Fuel Cash
+// Report showed it right, and till mobile money / card sales on a shift never
+// reached the Cash Book. Everything now counts it the same way, here.
+//
+// Fuel credit tickets also create orders on the shift; those are already in
+// shift_credit_sales, so they are left out (as the Fuel Cash Report does).
+const MOMO = "('MoMo', 'Mobile Money', 'Airtel', 'MTN')";
+const BANK = "('Bank', 'Card', 'Swipe', 'POS Card')";
+
+function posOnShifts(db, shiftIds) {
+  const ids = (shiftIds || []).map(Number).filter((n) => Number.isFinite(n));
+  const zero = { gross: 0, credit: 0, momo: 0, bank: 0, cash: 0 };
+  if (!ids.length) return zero;
+  const ph = ids.map(() => '?').join(',');
+  const r = db.prepare(`
+    SELECT COALESCE(SUM(total_amount), 0) AS gross,
+           COALESCE(SUM(CASE WHEN payment_method = 'Credit' THEN total_amount ELSE 0 END), 0) AS credit,
+           COALESCE(SUM(CASE WHEN payment_method IN ${MOMO} THEN total_amount ELSE 0 END), 0) AS momo,
+           COALESCE(SUM(CASE WHEN payment_method IN ${BANK} THEN total_amount ELSE 0 END), 0) AS bank,
+           COALESCE(SUM(CASE WHEN payment_method = 'Cash' THEN total_amount ELSE 0 END), 0) AS cash
+      FROM orders
+     WHERE shift_id IN (${ph})
+       AND COALESCE(deleted_at, '') = ''
+       AND id NOT IN (SELECT linked_order_id FROM shift_credit_sales WHERE shift_id IN (${ph}) AND linked_order_id IS NOT NULL)
+  `).get(...ids, ...ids);
+  const n = (v) => Number(Number(v || 0).toFixed(2));
+  return { gross: n(r.gross), credit: n(r.credit), momo: n(r.momo), bank: n(r.bank), cash: n(r.cash) };
+}
+
+// Expected cash for a shift: fuel at the meters + till sales, less every
+// non-cash tender (typed mobile money / swipes / other are the fuel part; the
+// till's own mobile money, card and credit sales are added from the orders).
+function shiftExpectedCash({ fuelGross, credit = 0, onecard = 0, mobile = 0, swipes = 0, other = 0, pos }) {
+  const p = pos || { gross: 0, credit: 0, momo: 0, bank: 0 };
+  const nonCash = Number(mobile) + Number(swipes) + Number(other) + Number(credit) + Number(onecard) + p.credit + p.momo + p.bank;
+  return Number((Number(fuelGross) + p.gross - nonCash).toFixed(2));
+}
+
+module.exports = { posOnShifts, shiftExpectedCash };

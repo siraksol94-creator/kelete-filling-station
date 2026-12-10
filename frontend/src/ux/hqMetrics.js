@@ -16,6 +16,8 @@ export function branchBars(branches) {
   const rows = (branches || []).filter((b) => b && !b.error && b.takings).map((b) => ({
     slug: b.slug,
     name: shortBranch(b.name, b.slug),
+    // 2026-12-09 — 'fuel' or 'shop', so a shop's bar is labelled as shop takings only
+    kind: String(b.business_type || '').toLowerCase() === 'grocery' ? 'shop' : 'fuel',
     fuel: Math.max(0, num(b.takings.fuel)),
     shop: Math.max(0, num(b.takings.shop)),
   })).sort((a, b) => a.name.localeCompare(b.name));
