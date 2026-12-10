@@ -36,10 +36,11 @@ function Card({ icon, title, className = '', children, aside }) {
 function Split({ fuel, shop }) {
   const total = Math.max(0, fuel) + Math.max(0, shop);
   const f = total > 0 ? Math.max(0, fuel) / total : 0;
+  // 2026-12-10 — nothing sold yet: an empty bar (it showed all "shop").
   return (
     <div className="k-split" role="img" aria-label={`Fuel ${K(fuel)}, shop ${K(shop)}`}>
       <div className="k-split-fuel" style={{ width: `${f * 100}%` }} />
-      <div className="k-split-shop" style={{ width: `${(1 - f) * 100}%` }} />
+      <div className="k-split-shop" style={{ width: `${total > 0 ? (1 - f) * 100 : 0}%` }} />
     </div>
   );
 }
@@ -92,7 +93,10 @@ export function GroupHero({ rollup, branches = [], today }) {
   const byKind = rollup.takings_stations != null;
   const first = byKind ? rollup.takings_stations : rollup.takings_fuel;
   const second = byKind ? rollup.takings_shops : rollup.takings_shop;
-  const share = (first + second) > 0 ? first / (first + second) : (byKind ? 0 : fuelShare(rollup));
+  const sold = (first + second) > 0;
+  const share = sold ? first / (first + second) : (byKind ? 0 : fuelShare(rollup));
+  // 2026-12-10 — nothing sold yet today: no percentages (it read "Shops · 100%").
+  const pct = (x) => (sold || !byKind ? ` · ${Math.round(x * 100)}%` : '');
   const firstLabel = byKind ? 'Fuel stations' : 'Fuel';
   const secondLabel = byKind ? 'Shops' : GROUP_OTHER;
   const branchCount = branches.length;
@@ -114,8 +118,8 @@ export function GroupHero({ rollup, branches = [], today }) {
           <div className="k-big">{K(rollup.takings_total)}</div>
           <Split fuel={first} shop={second} />
           <dl className="k-split-legend">
-            <div><dt><i className="k-dot-fuel" aria-hidden="true" />{firstLabel} · {Math.round(share * 100)}%</dt><dd>{K(first)}</dd></div>
-            <div><dt><i className="k-dot-shop" aria-hidden="true" />{secondLabel} · {Math.round((1 - share) * 100)}%</dt><dd>{K(second)}</dd></div>
+            <div><dt><i className="k-dot-fuel" aria-hidden="true" />{firstLabel}{pct(share)}</dt><dd>{K(first)}</dd></div>
+            <div><dt><i className="k-dot-shop" aria-hidden="true" />{secondLabel}{pct(1 - share)}</dt><dd>{K(second)}</dd></div>
           </dl>
           {byKind && <div className="k-muted" style={{ fontSize: 12, marginTop: 6 }}>Fuel stations: fuel {K0(rollup.takings_fuel)} and lubricants &amp; other {K0(Math.max(0, rollup.takings_stations - rollup.takings_fuel))}</div>}
           <div className="k-hq-mtd">

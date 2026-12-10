@@ -37,12 +37,13 @@ function resolveBranchTenantId(slug, branchDb) {
 // child subdomain (lusaka1.keletezm.com) can never spoof its way into
 // another branch's data.
 const SKIP_SLUGS = new Set(['www', 'kelete', 'keletezm', 'keletedistributionzm', 'localhost', 'api', '127', 'sidanitsolutions']);
-const HQ_SLUGS   = new Set(['keletezm', 'keletedistributionzm']);
+const { HQ_SLUGS, hostSlug } = require('./hqHost');
 
 module.exports = function tenantMiddleware(req, res, next) {
   // Nginx sets X-Tenant to the full hostname e.g. "wiskings.sidanitsolutions.com"
-  const host = (req.headers['x-tenant'] || req.hostname || '').toLowerCase();
-  const slug = host.split('.')[0];
+  // 2026-12-09 — "www.keletezm.com" is HQ too (it read as "www", so View a
+  // branch did not switch books there); see middleware/hqHost.js.
+  const slug = hostSlug(req);
 
   // HQ branch-switch path: bare keletezm.com + X-Branch header → use that
   // branch's DB and stash the branch's tenant_id on req so the auth

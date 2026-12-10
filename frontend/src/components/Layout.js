@@ -22,6 +22,9 @@ import MenuFinder, { useMenuKeyboard } from '../ux/MenuFinder';
 import { branchKind, hasForecourt, KIND_LABEL } from '../ux/branchType';
 import { groupForPath, pushRecent, loadRecent, saveRecent } from '../ux/navModel';
 
+// 2026-12-10 — HQ Route Selling hidden from Sales (no route sellers at Kelete).
+const SHOW_ROUTE_SELLING = false;
+
 const LANGUAGES = [
   { code: 'en', label: 'English', flag: '🇬🇧' },
   { code: 'am', label: 'Amharic', flag: '🇪🇹' },
@@ -686,7 +689,7 @@ const Layout = () => {
       '/pos/sales-stock-card': 'Sales Stock Card',
       '/pos/cashier': 'Cashier',
       '/pos/dispatch': 'Dispatch',
-      '/hq/overview': 'HQ Overview',
+      '/hq/overview': 'Dashboard',
       '/hq/sales-report': 'HQ Sales Report',
       '/hq/route-sales': 'HQ Route Selling',
       '/hq/vat-report': 'HQ VAT Transaction Report',
@@ -774,10 +777,14 @@ const Layout = () => {
           {/* HQ Overview — only when serving from bare keletezm.com.
               Sits above Dashboard because it's the natural landing page
               for an HQ operator (cross-branch snapshot, jump-to-branch). */}
-          {hq && hasPageAccess('HQOverview') && (
-            <div className={`nav-item ${isActive('/hq/overview') ? 'active' : ''}`} onClick={() => navigate('/hq/overview')} title={collapsed ? 'HQ Overview' : undefined} data-k-label="HQ Overview">
-              <FiGlobe className="nav-icon" />
-              {!collapsed && <span>HQ Overview</span>}
+          {/* 2026-12-10 — at Head Office the group view IS the dashboard: one
+              "Dashboard" item opens it (it was "HQ Overview", next to a second
+              "Dashboard" showing HQ's own empty book). While HQ views a
+              branch, Dashboard is that branch's dashboard. */}
+          {hq && !currentHqBranch && hasPageAccess('HQOverview') && (
+            <div className={`nav-item ${isActive('/hq/overview') ? 'active' : ''}`} onClick={() => navigate('/hq/overview')} title={collapsed ? t('dashboard') : undefined} data-k-label={t('dashboard')}>
+              <FiGrid className="nav-icon" />
+              {!collapsed && <span>{t('dashboard')}</span>}
             </div>
           )}
           {/* v1.9.25 — flat HQ items relocated into the existing groups
@@ -787,8 +794,8 @@ const Layout = () => {
               child. HQ Products kept hidden (replaced by Store → Item
               Details that pushes to branches automatically). */}
 
-          {/* Dashboard — only for All access users */}
-          {isAllAccess() && (
+          {/* Dashboard — only for All access users (at HQ: only while viewing a branch) */}
+          {isAllAccess() && !(hq && !currentHqBranch) && (
             <div className={`nav-item ${isActive('/dashboard') ? 'active' : ''}`} onClick={() => navigate('/dashboard')} title={collapsed ? t('dashboard') : undefined} data-k-label={t('dashboard')}>
               <FiGrid className="nav-icon" />
               {!collapsed && <span>{t('dashboard')}</span>}
@@ -886,8 +893,10 @@ const Layout = () => {
                       <FiFileText className="nav-icon" /> <span>HQ Sales Report</span>
                     </div>
                   )}
-                  {/* 2026-09-15 — route sellers' sales per depot; same permission as HQ Sales Report. */}
-                  {hq && hasPageAccess('HQSalesReport') && (
+                  {/* 2026-09-15 — route sellers' sales per depot; same permission as HQ Sales Report.
+                      2026-12-10 — hidden: Kelete has no route sellers (Red Sea's
+                      distribution trade). The page still works at /hq/route-sales. */}
+                  {SHOW_ROUTE_SELLING && hq && hasPageAccess('HQSalesReport') && (
                     <div className={`nav-item ${isActive('/hq/route-sales') ? 'active' : ''}`} onClick={() => navigate('/hq/route-sales')}>
                       <FiTruck className="nav-icon" /> <span>HQ Route Selling</span>
                     </div>

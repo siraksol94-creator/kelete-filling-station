@@ -678,6 +678,13 @@
    "covers": "Group takings by branch kind",
    "what": "routes/hq.js: rollup takings_stations / takings_shops, mtd_stations / mtd_shops and per-day stations / shops in the week (takings_fuel etc. unchanged). ux/HqGroup.js: Group takings today, month to date and the week chart split Fuel stations / Shops, with the stations' fuel and lubricants & other underneath; older servers keep the old split. ux/TrendBars.js: firstLabel. Test 49-hq-group-by-kind.",
    "migrations": []
+  },
+  {
+   "n": 92,
+   "subject": "HQ catalogue reaches the branches again, each kind only its own; HQ Dashboard; Route Selling hidden",
+   "covers": "HQ push recognises keletezm.com / www.keletezm.com; categories, main categories and items go only to their kind of branch; Overview renamed Dashboard; Route Selling hidden",
+   "what": "middleware/hqHost.js shared by tenant.js and hqPush.js; kind-aware push; wrong-kind unused items hidden; Layout menu changes",
+   "migrations": []
   }
  ],
  "migrations": [
