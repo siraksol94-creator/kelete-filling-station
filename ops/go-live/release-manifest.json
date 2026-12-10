@@ -685,6 +685,13 @@
    "covers": "HQ push recognises keletezm.com / www.keletezm.com; categories, main categories and items go only to their kind of branch; Overview renamed Dashboard; Route Selling hidden",
    "what": "middleware/hqHost.js shared by tenant.js and hqPush.js; kind-aware push; wrong-kind unused items hidden; Layout menu changes",
    "migrations": []
+  },
+  {
+   "n": 93,
+   "subject": "HQ menu: the group view is called Overview",
+   "covers": "HQ's group view menu item and page title read Overview (patch 92 had named it Dashboard)",
+   "what": "Layout.js label and title; HqOverview heading",
+   "migrations": []
   }
  ],
  "migrations": [

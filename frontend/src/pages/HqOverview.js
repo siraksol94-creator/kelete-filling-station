@@ -57,7 +57,7 @@ export default function HqOverview() {
     <div className="page-content">
       <div className="page-header desk-only">
         <div>
-          <h1>Dashboard</h1>
+          <h1>Overview</h1>
           <p>Live snapshot across all branches</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
