@@ -27,7 +27,7 @@ function useNarrow() {
 // otherLabel: what the non-fuel part is called ('Lubricants & other' at a fuel station).
 // noFuel: a shop — one colour, no Fuel in the legend (2026-12-09).
 // firstLabel: what the blue part is ('Fuel'; 'Fuel stations' for HQ's group chart).
-export default function TrendBars({ rows, height = 190, today, otherLabel = 'Shop', noFuel = false, firstLabel = 'Fuel' }) {
+export default function TrendBars({ rows, height = 190, today, otherLabel = 'Shop', noFuel = false, firstLabel = 'Fuel', part }) {
   const narrow = useNarrow();
   const all = trendBars(rows);
   const bars = part ? all.map((b) => ({ ...b, total: b[part], fuel: part === 'fuel' ? b.fuel : 0, shop: part === 'shop' ? b.shop : 0 })) : all;
