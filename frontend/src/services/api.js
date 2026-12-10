@@ -1,4 +1,4 @@
-import axios from 'axios';
+﻿import axios from 'axios';
 
 const API_BASE_URL = '/api';
 
@@ -13,7 +13,7 @@ const api = axios.create({
 // stored in localStorage as 'hq.branch'. Every API call adds an
 // X-Branch header so the backend routes to the right tenant DB
 // (see backend/middleware/tenant.js — HQ branch-switch).
-export const HQ_HOSTS = new Set(['keletezm.com', 'www.keletezm.com', 'localhost', '127.0.0.1']);
+export const HQ_HOSTS = new Set(['keletezm.com', 'www.keletezm.com']);
 // Electron always runs on localhost but its identity is fixed at
 // install-time (Setup screen) — it IS a branch, not HQ. Without this
 // guard the localhost entry above made the login screen ask "pick a
