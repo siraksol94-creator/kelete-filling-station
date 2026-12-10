@@ -709,7 +709,7 @@ const Layout = () => {
       '/pos/sales-stock-card': 'Sales Stock Card',
       '/pos/cashier': 'Cashier',
       '/pos/dispatch': 'Dispatch',
-      '/hq/overview': 'Dashboard',
+      '/hq/overview': 'Overview',
       '/hq/sales-report': 'HQ Sales Report',
       '/hq/route-sales': 'HQ Route Selling',
       '/hq/vat-report': 'HQ VAT Transaction Report',
@@ -797,14 +797,14 @@ const Layout = () => {
           {/* HQ Overview — only when serving from bare keletezm.com.
               Sits above Dashboard because it's the natural landing page
               for an HQ operator (cross-branch snapshot, jump-to-branch). */}
-          {/* 2026-12-10 — at Head Office the group view IS the dashboard: one
-              "Dashboard" item opens it (it was "HQ Overview", next to a second
-              "Dashboard" showing HQ's own empty book). While HQ views a
-              branch, Dashboard is that branch's dashboard. */}
+          {/* 2026-12-10 — at Head Office one "Overview" item opens the group
+              view (it was "HQ Overview", next to a second "Dashboard" showing
+              HQ's own empty book, which is now hidden at HQ). While HQ views a
+              branch, the branch's Dashboard shows instead. */}
           {hq && !currentHqBranch && hasPageAccess('HQOverview') && (
-            <div className={`nav-item ${isActive('/hq/overview') ? 'active' : ''}`} onClick={() => navigate('/hq/overview')} title={collapsed ? t('dashboard') : undefined} data-k-label={t('dashboard')}>
+            <div className={`nav-item ${isActive('/hq/overview') ? 'active' : ''}`} onClick={() => navigate('/hq/overview')} title={collapsed ? 'Overview' : undefined} data-k-label="Overview">
               <FiGrid className="nav-icon" />
-              {!collapsed && <span>{t('dashboard')}</span>}
+              {!collapsed && <span>Overview</span>}
             </div>
           )}
           {/* v1.9.25 — flat HQ items relocated into the existing groups

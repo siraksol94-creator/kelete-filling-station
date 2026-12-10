@@ -20,7 +20,11 @@ before(async () => {
   app = await startApp();
   staff = await seedStaff(app);
   const own = staff.tokens.owner;
-  const cat = (await app.request('POST', '/api/categories', { token: own, body: { name: 'Drinks', color: '#0e7490', sold_at: 'both' } })).body;
+  // An older category sold everywhere ("both"). Since Dec 9 a new category must
+  // pick fuel stations or shops (routes/categories.js refuses a new "both"), but
+  // categories made before then keep "both", and the till must still handle them.
+  const cat = (await app.request('POST', '/api/categories', { token: own, body: { name: 'Drinks', color: '#0e7490' } })).body;
+  app.db.prepare("UPDATE categories SET sold_at = 'both' WHERE id = ?").run(cat.id);
   const p = await app.request('POST', '/api/products', { token: own, body: {
     code: 'RS0301', name: 'COLA 500ML', category_id: cat.id, cost_price: 8, current_stock: 500,
     units: [{ name: 'Bottle', conv: 1, price: 10, is_base: true }],
@@ -39,6 +43,7 @@ const sell = (who = 'cashier') => app.request('POST', '/api/orders', { token: st
 const setType = (t) => app.request('PUT', '/api/settings/business', { token: staff.tokens.owner, body: { business_name: 'Test', business_type: t } });
 const cashierId = () => staff.users.cashier.id;
 const moveSalesTo = (date) => app.db.prepare('UPDATE orders SET business_date = ? WHERE created_by = ? AND business_date = ?').run(date, cashierId(), TODAY);
+const lastDate = () => app.db.prepare('SELECT business_date FROM orders WHERE created_by = ? ORDER BY id DESC LIMIT 1').get(cashierId()).business_date;
 const missing = async () => (await app.request('GET', '/api/cash-reports/missing', { token: staff.tokens.owner })).body;
 const saveReport = (date, cashier_id) => app.request('POST', '/api/cash-reports', { token: staff.tokens.owner, body: {
   date, cashier_id, initial_change: 0, expenses: 0, pending: 0, total: 10, after_change: 10, expected: 10, difference: 0, status: 'Balanced', k_received: 10,
@@ -62,14 +67,15 @@ test('a shop sells without any shift', async () => {
   assert.equal((await sell()).status, 201);
 });
 
-test('next day: no sale until the cash report for the last sales day is saved', async () => {
+// Rule since 2026-12-09 (confirmed by the owner 2026-12-10): a shop till never
+// locks. Until the cashier's cash report for their last sales day is saved,
+// that day stays open and new sales belong to it (services/shopDay.js).
+test('next day: the till keeps selling, on the cashier\'s still-open day', async () => {
   moveSalesTo(YESTERDAY);
   const r = await sell();
-  assert.equal(r.status, 400, r.text);
-  assert.equal(r.body.code, 'CASH_REPORT_DUE');
-  assert.equal(r.body.date, YESTERDAY);
-  assert.match(r.body.error, new RegExp(`${YESTERDAY} first \\(2 sales, K20\\.00\\)`));
-  // Another cashier is not blocked by this one's report.
+  assert.equal(r.status, 201, r.text);
+  assert.equal(lastDate(), YESTERDAY, 'the sale joins the day whose drawer is still uncounted');
+  // Another cashier's sales are not moved by this one's open day.
   assert.equal((await sell('owner')).status, 201);
 });
 
@@ -79,16 +85,17 @@ test('managers see who still owes a cash report, and for which day', async () =>
   const row = m.missing.find((x) => x.cashier_id === cashierId());
   assert.ok(row, JSON.stringify(m));
   assert.equal(row.date, YESTERDAY);
-  assert.equal(row.count, 2);
-  assert.equal(row.total, 20);
+  assert.equal(row.count, 3);
+  assert.equal(row.total, 30);
   // Today's sales are never "missing" — the day is not over.
   assert.equal(m.missing.some((x) => x.date === TODAY), false);
 });
 
-test('saving the cashier\'s own report for that day unblocks the till', async () => {
+test('saving the cashier\'s own report for that day starts the new day', async () => {
   const s = await saveReport(YESTERDAY, cashierId());
   assert.ok(s.status === 200 || s.status === 201, s.text);
   assert.equal((await sell()).status, 201);
+  assert.equal(lastDate(), TODAY);
   assert.equal((await missing()).missing.some((x) => x.cashier_id === cashierId()), false);
 });
 
@@ -97,19 +104,20 @@ test('an "All cashiers" report for the day also counts', async () => {
   app.db.prepare('UPDATE orders SET business_date = ? WHERE created_by = ? AND business_date = ?').run(dayBefore(2), cashierId(), YESTERDAY);
   // …so now the last sales day is dayBefore(2), with no report of its own.
   // (Yesterday's saved report is for an emptier day now; it does not matter.)
-  const blocked = await sell();
-  assert.equal(blocked.body.code, 'CASH_REPORT_DUE');
-  assert.equal(blocked.body.date, dayBefore(2));
+  assert.equal((await sell()).status, 201);
+  assert.equal(lastDate(), dayBefore(2), 'still open: the sale joins it');
   const s = await saveReport(dayBefore(2), 0);
   assert.ok(s.status === 200 || s.status === 201, s.text);
   assert.equal((await sell()).status, 201);
+  assert.equal(lastDate(), TODAY, 'the All cashiers report closed that day');
 });
 
-test('only the last earlier sales day counts: old unreported history never locks a till', async () => {
+test('only the last earlier sales day counts: old unreported history never moves today\'s sales', async () => {
   // A month-old day with sales and no report, but the last day is reported.
   const old = dayBefore(30);
   app.db.prepare("UPDATE orders SET business_date = ? WHERE id = (SELECT MIN(id) FROM orders WHERE created_by = ?)").run(old, cashierId());
   assert.equal((await sell()).status, 201);
+  assert.equal(lastDate(), TODAY);
 });
 
 test('reversed and deleted sales do not count as sales', async () => {

@@ -48,3 +48,8 @@ frontend/build.rolledback/
 
 # Demo data made by ops/demo-data/make-demo-data.js (never commit)
 /demo-data/
+
+# Local developer settings and Android build caches: never commit (2026-12-10)
+.env.*.local
+.env.local
+.gradle/

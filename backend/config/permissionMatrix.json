@@ -39,7 +39,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 474,
+ "endpoint_count": 475,
  "endpoints": [
   {
    "method": "GET",
@@ -1075,6 +1075,21 @@
   {
    "method": "GET",
    "path": "/cash-reports/daily",
+   "perms": [
+    "CashReport:Add",
+    "CashReport:Delete",
+    "CashReport:Edit",
+    "CashReport:View",
+    "Reports",
+    "Sales"
+   ],
+   "screens": [
+    "pos/cash-report"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/cash-reports/missing",
    "perms": [
     "CashReport:Add",
     "CashReport:Delete",

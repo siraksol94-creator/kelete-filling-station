@@ -306,6 +306,7 @@ automatically at start-up, once, each in its own transaction.
 | 90 | HQ Overview labels; no Both on categories | Overview labels, no Both, low stock | — |
 | 91 | Group takings by branch kind | Group takings: fuel stations and shops | — |
 | 92 | HQ push recognises keletezm.com / www.keletezm.com; categories, main categories and items go only to their kind of branch; Overview renamed Dashboard; Route Selling hidden | HQ sync by kind + Dashboard + Route Selling hidden | — |
+| 93 | HQ's group view menu item and page title read Overview (patch 92 had named it Dashboard) | HQ Overview name | — |
 
 Before tagging, on the test machine:
 
