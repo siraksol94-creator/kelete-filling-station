@@ -21,17 +21,6 @@ export function soldAtFits(soldAt, kind) {
 // They are managed under Fuel Grades and carry no category; showing them in
 // Item Details put litres of diesel among the shop stock with a margin.
 // An item someone deliberately filed under a category is never hidden.
-// The till (decision 2026-12-07): a branch sells only items whose category is
-// sold at its kind ('fuel' | 'shop'), the same rule HQ Purchase applies.
-// Head office (or an unknown kind) filters nothing, and an item with no
-// category yet keeps selling, so nothing that sells today disappears.
-// `item.category_sold_at` comes from /api/inventory.
-export function sellsHere(item, kind) {
-  if (kind !== 'fuel' && kind !== 'shop') return true;
-  if (!item || !item.category_id) return true;
-  return soldAtFits(item.category_sold_at, kind);
-}
-
 export function isFuelSystemItem(item) {
   return /^FUEL-/i.test(String(item?.code || '')) && !item?.category_id;
 }

@@ -1468,6 +1468,7 @@ const ItemDetails = () => {
                 </div>
               </div>
               )}
+              </>)}
               </>)}{/* end tab===details block A — code/name/unit/category */}
               {tab === 'pricing' && (<>
               <div className="form-row">
