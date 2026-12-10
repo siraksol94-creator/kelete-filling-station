@@ -121,7 +121,7 @@ const ItemDetails = () => {
   const [tab, setTab] = useState('items');
   const { t } = useLanguage();
   const { hasPermission, user: authUser } = useAuth();
-  const { symbol: curSym, businessType } = useCurrency();
+  const { symbol: curSym, businessType, zraShown } = useCurrency();
   const branchKindHere = branchKind({ hq: isHqHost(), businessType });
   // v1.6.1: HQ uses the same Item Details page that branches use. HQ
   // sees the New/Import/Sample buttons; branches don't (only HQ creates).

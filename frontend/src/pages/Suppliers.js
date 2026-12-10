@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { normalisePhone, isPhone, isAccountNumber, isEmail, phoneTyping, digitsOnly } from '../ux/contactRules';
 import { getSuppliers, getSupplierStats, createSupplier, updateSupplier, deleteSupplier, getSupplierStatement } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';

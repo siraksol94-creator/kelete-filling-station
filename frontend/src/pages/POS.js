@@ -14,6 +14,7 @@ import printHtml from '../utils/printHtml';
 import { isTerminal58, buildReceipt58 } from '../utils/receipt58';
 import TerminalPayWindow, { TerminalQtyWindow } from '../components/TerminalPay';
 import { matchTokens } from '../utils/tokenSearch';
+import { barcodeText, matchScan, unitForSearch } from '../ux/scanMatch';
 import { businessToday } from '../utils/businessDate';
 import { quickCash } from '../ux/posModel';
 import { useDialog } from '../ux/ForecourtKit';
