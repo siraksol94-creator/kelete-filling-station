@@ -19,6 +19,9 @@ import { FiGrid, FiShoppingCart, FiPackage, FiFileText, FiDollarSign, FiUsers, F
 import ChangePasswordModal from './ChangePasswordModal';
 // UX-6 — Find a screen, recently used screens, keyboard use of the menu.
 import MenuFinder, { useMenuKeyboard } from '../ux/MenuFinder';
+import { numericColumns } from '../ux/tableModel';
+import { useSides } from '../ux/ScopeSwitch';
+import { badgeKindFor } from '../ux/viewScope';
 import { branchKind, hasForecourt, KIND_LABEL } from '../ux/branchType';
 import { groupForPath, pushRecent, loadRecent, saveRecent } from '../ux/navModel';
 
@@ -46,7 +49,7 @@ const Layout = () => {
       'Suppliers', 'Customers', 'Sales', 'Reports');
   const { language, changeLanguage, t } = useLanguage();
   // 3-station gate — only kassumbalesa1 sees the Cashier sidebar entry.
-  const { workflowMode, legacyProcurementEnabled, currencyMode, businessType } = useCurrency();
+  const { workflowMode, legacyProcurementEnabled, currencyMode, businessType, zraShown } = useCurrency();
   // Business Type gates whole sidebar groups so one Kelete install can serve
   // a filling station AND a grocery depot. 'fuel' → Fuel Station group on,
   // Sales + Store hidden. 'grocery' → the opposite. Accounting, Suppliers &
@@ -62,7 +65,13 @@ const Layout = () => {
   // forecourt AND its shop; a shop has no fuel menu; head office never has fuel.
   // Sales and Store keep their own HQ / branch rules item by item, as before.
   const kind = branchKind({ hq, businessType });
-  const isFuelMode = hasForecourt(kind);
+  // The Fuel Station menu needs a fuel station AND the person's "Fuel station"
+  // right (Administrators have it). A shop cashier never sees it.
+  const isFuelMode = hasForecourt(kind) && (isAllAccess() || hasPageAccess('Fuel'));
+  // The label under the business name: where this person works (a shop
+  // cashier at a fuel station reads "Shop").
+  const sides = useSides();
+  const badgeKind = badgeKindFor(kind, sides);
   // v1.3.2 — branches are pure POS / receive points. Several sidebar
   // entries (procurement, supplier mgmt, supplier AP, equity / loans /
   // shareholders, etc.) are HQ-only. When `branchOnly` is true we hide
@@ -454,6 +463,17 @@ const Layout = () => {
             i++;
           }
         });
+        // 2026-12-07 — uniform tables: number and money columns are right
+        // aligned on every screen (ux/tableModel.js). Rows with one cell
+        // spanning the table (details, empty notes) are left out.
+        if (table.classList.contains('data-table')) {
+          const bodyRows = Array.from(table.querySelectorAll('tbody > tr')).filter(tr => tr.children.length === headers.length);
+          const nums = new Set(numericColumns(bodyRows.map(tr => Array.from(tr.children).map(td => td.innerText || td.textContent || ''))));
+          const mark = (el, i) => { if (!el) return; if (nums.has(i)) { if (!el.hasAttribute('data-k-num')) el.setAttribute('data-k-num', ''); } else if (el.hasAttribute('data-k-num')) el.removeAttribute('data-k-num'); };
+          Array.from(table.querySelectorAll('thead > tr > th')).forEach((th, i) => mark(th, i));
+          bodyRows.forEach(tr => Array.from(tr.children).forEach((td, i) => mark(td, i)));
+          Array.from(table.querySelectorAll('tfoot > tr')).forEach(tr => { if (tr.children.length === headers.length) Array.from(tr.children).forEach((td, i) => mark(td, i)); });
+        }
       });
     };
     labelTables();
@@ -752,7 +772,7 @@ const Layout = () => {
             <div className="sidebar-brand">
               <h2>Kelete{hq ? ' HQ' : ''}</h2>
               {/* 2026-11-28 — what kind of place this is, in its colour (ux/branchType.js) */}
-              <p><span className={`k-kind k-kind-${kind}`}>{KIND_LABEL[kind]}</span></p>
+              <p><span className={`k-kind k-kind-${badgeKind}`}>{KIND_LABEL[badgeKind]}</span></p>
             </div>
           )}
           {/* UX-6 — phones: a clear way out of the menu */}

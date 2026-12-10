@@ -27,12 +27,14 @@ async function seedStaff(app) {
   const db = app.db;
   const users = {
     owner:      await createUser(db, { email: 'owner',      role: 'Administrator', permissions: ['All'] }),
-    supervisor: await createUser(db, { email: 'supervisor', role: 'Manager' }),
+    // 2026-12-07 — fuel screens need the Fuel station right (migration 22 gives it
+    // to existing staff on upgrade; accounts created later get it from Users).
+    supervisor: await createUser(db, { email: 'supervisor', role: 'Manager', permissions: ['Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete'] }),
     // S7 (full matrix): the server now applies the screens' permissions, so the
     // cashier holds what a real cashier is given — the POS screen.
-    cashier:    await createUser(db, { email: 'cashier',    role: 'Cashier', permissions: ['POS'] }),
-    att1:       await createUser(db, { email: 'att1',       role: 'Cashier', first: 'Attendant', last: 'One' }),
-    att2:       await createUser(db, { email: 'att2',       role: 'Cashier', first: 'Attendant', last: 'Two' }),
+    cashier:    await createUser(db, { email: 'cashier',    role: 'Cashier', permissions: ['POS', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete'] }),
+    att1:       await createUser(db, { email: 'att1',       role: 'Cashier', first: 'Attendant', last: 'One', permissions: ['Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete'] }),
+    att2:       await createUser(db, { email: 'att2',       role: 'Cashier', first: 'Attendant', last: 'Two', permissions: ['Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete'] }),
   };
   const tokens = {};
   for (const k of Object.keys(users)) tokens[k] = await login(app, users[k].email);

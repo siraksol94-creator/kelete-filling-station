@@ -2,7 +2,7 @@
 // it is sold; fuel credit-ticket products stay out of Item Details.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { soldAtOf, soldAtFits, isFuelSystemItem, shopItems, uncategorised, purchaseKind, purchaseLineProblem, destinationsFor, soldAtBadge } from '../../src/ux/itemRules';
+import { soldAtOf, soldAtFits, isFuelSystemItem, shopItems, uncategorised, purchaseKind, purchaseLineProblem, destinationsFor, soldAtBadge, sellsHere } from '../../src/ux/itemRules';
 import { kindOfBranch } from '../../src/ux/branchType';
 
 test('sold at: blank and unknown read as both', () => {

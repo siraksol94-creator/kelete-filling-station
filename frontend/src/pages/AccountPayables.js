@@ -78,7 +78,22 @@ const AccountPayables = () => {
   // Opening the Record Payment modal — the modal component owns its own
   // form state. We just pass the supplier context in.
   const openPayModal = (supplier) => setPayModal(supplier);
+  // Suppliers → Pay opens this page as ?pay=<supplier id>&back=suppliers:
+  // open that supplier's payment box once the list has loaded, and go back
+  // to Suppliers after the payment is saved.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const backTo = useRef(null);
+  useEffect(() => {
+    const want = searchParams.get('pay');
+    if (!want || !payables.length) return;
+    const row = payables.find(p => String(p.id) === String(want));
+    if (row) { setPayModal(row); backTo.current = searchParams.get('back') === 'suppliers' ? '/suppliers-customers/suppliers' : null; }
+    const next = new URLSearchParams(searchParams); next.delete('pay'); next.delete('back');
+    setSearchParams(next, { replace: true });
+  }, [payables]); // eslint-disable-line
   const handlePaymentSaved = () => {
+    if (backTo.current) { const to = backTo.current; backTo.current = null; navigate(to); return; }
     fetchData();
     showToast('Payment recorded successfully.');
   };
@@ -440,7 +455,7 @@ const AccountPayables = () => {
             )}
             {parseFloat(stats.totalCredits || 0) > 0.01 && (
               <RollupCard icon={<FiTrendingDown />} label="Credit Notes" color="#0ea5e9"
-                value={hasPermission('AccountPayables:View') ? `${curSym}${parseFloat(stats.totalCredits).toLocaleString()}` : 'N/A'} />
+                value={hasPermission('AccountPayables:View') ? `${curSym}${parseFloat(stats.totalCredits || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'N/A'} />
             )}
             <RollupCard icon={<FiUsers />} label={t('suppliers')} color="#0f172a"
               value={hasPermission('AccountPayables:View') ? String(stats.suppliers) : 'N/A'} />
@@ -552,7 +567,8 @@ const AccountPayables = () => {
                   const ccy = String(p.currency || '').toUpperCase();
                   const sym = ccy === 'K' ? 'K' : ccy === 'FRA' ? '' : ccy === 'USD' ? '$' : curSym;
                   const suffix = ccy === 'FRA' ? ' FRA' : '';
-                  const digits = ccy === 'K' || ccy === 'FRA' ? 0 : 2;
+                  // Money reads K12,345.00 everywhere (uniform tables, 2026-12-07); FRA has no cents.
+                  const digits = ccy === 'FRA' ? 0 : 2;
                   const fmtCcy = (v) => `${sym}${Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })}${suffix}`;
                   const bal = -parseFloat(p.balance || 0);
                   return (
@@ -637,12 +653,12 @@ const AccountPayables = () => {
                         <td style={{ fontWeight: 600 }}>{p.supplier_name_resolved || p.supplier_name || '—'}</td>
                         <td style={{ color: '#64748b' }}>{p.paid_from || '—'}</td>
                         <td style={{ color: '#64748b' }}>{p.description || '—'}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 700, color: '#15803d' }}>K{parseFloat(p.amount).toLocaleString()}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 700, color: '#15803d' }}>K{parseFloat(p.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                       </tr>
                     ))}
                     <tr style={{ background: '#f8fafc', fontWeight: 700 }}>
                       <td colSpan="5">TOTAL — {rows.length} payment(s)</td>
-                      <td style={{ textAlign: 'right', color: '#15803d' }}>K{total.toLocaleString()}</td>
+                      <td style={{ textAlign: 'right', color: '#15803d' }}>K{total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     </tr>
                   </>;
                 })()}
@@ -777,7 +793,7 @@ const AccountPayables = () => {
                             <td style={{ padding: '7px 10px', color: '#64748b' }}>{p.payment_number}</td>
                             <td style={{ padding: '7px 10px' }}>{formatDate(p.date)}</td>
                             <td style={{ padding: '7px 10px', color: '#64748b' }}>{p.description || '—'}</td>
-                            <td style={{ padding: '7px 10px', textAlign: 'right', color: '#15803d', fontWeight: 600 }}>K{parseFloat(p.amount).toLocaleString()}</td>
+                            <td style={{ padding: '7px 10px', textAlign: 'right', color: '#15803d', fontWeight: 600 }}>K{parseFloat(p.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                             <td style={{ padding: '7px 10px', whiteSpace: 'nowrap' }}>
                               {/* 2026-11-28 — a 1Card offset is undone by deleting its ticket, not here */}
                               {p.paid_from === '1Card' ? <span style={{ fontSize: 11, fontWeight: 700, color: '#0e7490' }}>1Card</span> : <>
@@ -800,7 +816,7 @@ const AccountPayables = () => {
                         ))}
                         <tr style={{ background: '#f0fdf4', fontWeight: 700 }}>
                           <td colSpan="3" style={{ padding: '7px 10px', textAlign: 'right' }}>Total Paid:</td>
-                          <td style={{ padding: '7px 10px', textAlign: 'right', color: '#15803d' }}>K{breakdown.payments.reduce((s, p) => s + parseFloat(p.amount), 0).toLocaleString()}</td>
+                          <td style={{ padding: '7px 10px', textAlign: 'right', color: '#15803d' }}>K{breakdown.payments.reduce((s, p) => s + parseFloat(p.amount), 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                         </tr>
                       </tbody>
                     </table>
@@ -894,7 +910,7 @@ const AccountPayables = () => {
       <ApPaymentFormModal
         open={!!payModal}
         supplier={payModal}
-        onClose={() => setPayModal(null)}
+        onClose={() => { setPayModal(null); backTo.current = null; }}
         onSaved={handlePaymentSaved}
       />
       {/* ── AP List Print Overlay ───────────────────────────────────── */}

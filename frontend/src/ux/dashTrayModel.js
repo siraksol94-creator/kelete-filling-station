@@ -6,12 +6,15 @@
 // - Empty Vouchers: only where the side menu shows it — branch hosts.
 // - Fuel (2026-11-28): fuel stations only — "a fuel station shows both POS and
 //   Fuel, a shop only POS". Fuel comes first, as everywhere else.
-export function trayTiles({ hq = false, canPos = false, canVouchers = false, kind = null, canFuel = true } = {}) {
+// scope (ux/viewScope.js): 'fuel' shows the Fuel tile only, 'shop' the till
+// tiles only, 'station' (or none) everything this branch has.
+export function trayTiles({ hq = false, canPos = false, canVouchers = false, kind = null, canFuel = true, scope = 'station' } = {}) {
   const tiles = [];
-  if (kind === 'fuel' && !hq && canFuel) tiles.push('fuel');
+  const fuelOk = scope !== 'shop', shopOk = scope !== 'fuel';
+  if (kind === 'fuel' && !hq && canFuel && fuelOk) tiles.push('fuel');
   // HQ has no till (decision 2026-11-28): its Sales menu holds the HQ reports only.
-  if (canPos && !hq) tiles.push('pos');
-  if (!hq && canVouchers) tiles.push('vouchers');
+  if (canPos && !hq && shopOk) tiles.push('pos');
+  if (!hq && canVouchers && shopOk) tiles.push('vouchers');
   return tiles;
 }
 

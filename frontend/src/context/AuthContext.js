@@ -6,6 +6,7 @@ const AuthContext = createContext(null);
 // Maps new page keys → old flat permission keys (backward compat for existing users)
 const LEGACY_MAP = {
   POS:              'POS',
+  Fuel:             'Fuel',
   SalesReport:      'Sales',
   SalesInventory:   'Sales',
   CashReport:       'Sales',

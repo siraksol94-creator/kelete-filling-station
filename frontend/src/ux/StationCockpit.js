@@ -25,7 +25,11 @@ function Card({ icon, title, action, onAction, children, className = '' }) {
   );
 }
 
-export default function StationCockpit({ data, today, onNavigate = () => {} }) {
+// showWeather: System Settings → "Show weather forecast" (ux/weatherVisibility.js).
+// Off: no weather card, and Tanks takes the whole row.
+// scope: 'fuel' (Fuel view: fuel money only) or 'station' (fuel and shop).
+export default function StationCockpit({ data, today, onNavigate = () => {}, showWeather = false, scope = 'station' }) {
+  const fuelOnly = scope === 'fuel';
   const st = data.station;
   // UX-4: `takings` separates fuel credit tickets (FUEL- orders) from the shop.
   const split = data.takings ? takingsSplit(data.takings.total, data.takings.fuel) : takingsSplit(data.todaySales, data.todayFuelSales);
@@ -47,7 +51,11 @@ export default function StationCockpit({ data, today, onNavigate = () => {} }) {
       </div>
 
       <div className="k-cockpit-grid">
-        <Card icon={<FiDollarSign />} title="Takings today" className="k-span-4">
+        <Card icon={<FiDollarSign />} title={fuelOnly ? 'Fuel takings today' : 'Takings today'} className="k-span-4">
+          {fuelOnly ? (<>
+            <div className="k-big">{K(split.fuel)}</div>
+            <div className="k-muted" style={{ marginTop: 8 }}>fuel from closed shifts</div>
+          </>) : (<>
           <div className="k-big">{K(split.total)}</div>
           <div className="k-split" role="img" aria-label={`Fuel ${K(split.fuel)}, shop ${K(split.shop)}`}>
             <div className="k-split-fuel" style={{ width: `${split.fuelPct * 100}%` }} />
@@ -58,6 +66,7 @@ export default function StationCockpit({ data, today, onNavigate = () => {} }) {
             <div><dt><i className="k-dot-shop" aria-hidden="true" />Lubricants &amp; other</dt><dd>{K(split.shop)}</dd></div>
           </dl>
           <div className="k-muted" style={{ marginTop: 8 }}>This week {K(data.weeklyRevenue)} · fuel from closed shifts</div>
+          </>)}
         </Card>
 
         <Card icon={<FiDroplet />} title={`Litres today · ${L(st.litres)}`} className="k-span-8">
@@ -66,7 +75,7 @@ export default function StationCockpit({ data, today, onNavigate = () => {} }) {
             : <div className="k-gauges">{st.grades.map((g) => <GradeGauge key={g.grade_id} grade={g} max={gaugeMax} />)}</div>}
         </Card>
 
-        <Card icon={<FiDroplet />} title="Tanks" action="Tank dips" onAction={() => onNavigate('/fuel/tank-dips')} className="k-span-7">
+        <Card icon={<FiDroplet />} title="Tanks" action="Tank dips" onAction={() => onNavigate('/fuel/tank-dips')} className={showWeather ? 'k-span-7' : 'k-span-12'}>
           {(st.tanks || []).length === 0
             ? <div className="k-empty">No tanks set up yet.</div>
             : <>
@@ -80,9 +89,11 @@ export default function StationCockpit({ data, today, onNavigate = () => {} }) {
               </>}
         </Card>
 
-        <Card icon={<FiSun />} title="Weather at the station" className="k-span-5 k-card-weather">
-          <WeatherCard />
-        </Card>
+        {showWeather && (
+          <Card icon={<FiSun />} title="Weather at the station" className="k-span-5 k-card-weather">
+            <WeatherCard />
+          </Card>
+        )}
 
         <Card icon={<FiClock />} title="Today's shifts" action="Fuel Cash Report" onAction={() => onNavigate('/fuel/cash-report')} className="k-span-5 k-card-shifts">
           {st.shifts.total === 0 ? <div className="k-empty">No shifts opened today yet.</div> : (

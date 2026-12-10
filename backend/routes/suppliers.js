@@ -6,6 +6,8 @@ const { randomUUID } = require('crypto');
 
 const { normalisePhone, isPhone, isAccountNumber, isEmail } = require('../services/contactRules');
 const { ledgerRows, ledgerTotals, supplierStatement, hasTable } = require('../services/supplierLedger');
+const { termsDays, dueBuckets } = require('../services/supplierDue');
+const { businessDate } = require('../config/businessTime');
 
 // 2026-11-28 — Suppliers rebuild. One cleaner for create and edit: name is
 // required and unique (ignoring case and spaces) among living suppliers;
@@ -58,9 +60,19 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
   try {
     const ledger = new Map(ledgerRows(db, req.user.tenantId, { activeOnly: false }).map((r) => [r.id, r]));
     const rows = db.prepare('SELECT * FROM suppliers WHERE deleted_at IS NULL AND tenant_id = ? ORDER BY name').all(req.user.tenantId);
+    const today = businessDate();
     res.json(rows.map((s) => {
       const l = ledger.get(s.id) || {};
+      // When the money is due (services/supplierDue.js), from the statement's
+      // own lines so it always adds up to the statement. Only for suppliers
+      // we owe; the rest are settled or in credit.
+      let due = { terms_days: termsDays(s.payment_terms), overdue: 0, due_soon: 0, later: 0, no_terms: 0, oldest_overdue_days: 0, next_due_date: null };
+      if ((l.balance || 0) > 0.004) {
+        const st = supplierStatement(db, req.user.tenantId, s.id);
+        if (st) due = dueBuckets(st.lines, s.payment_terms, today);
+      }
       return {
+        ...due,
         ...s,
         total_purchases: l.total_purchases || 0,
         fuel_purchases: l.fuel_purchases || 0,

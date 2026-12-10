@@ -10,7 +10,9 @@ import { useAuth } from '../context/AuthContext';
 import { businessToday } from '../utils/businessDate';
 import { PageHero } from '../ux/ForecourtKit';
 import { fmtL } from '../ux/forecourt';
-import { stationPL, stationMonth, monthRange, quickRanges, marginBar } from '../ux/profitModel';
+import { stationPL, stationMonth, monthRange, quickRanges, marginBar, scopeView } from '../ux/profitModel';
+import ScopeSwitch, { useScope } from '../ux/ScopeSwitch';
+import { SCOPE_LABEL } from '../ux/viewScope';
 
 // Profit Report — Shop | Fuel | Station total (see ux/profitModel.js).
 // Shop figures are the stored daily profit, unchanged; fuel comes from closed
@@ -74,6 +76,17 @@ const ProfitReport = () => {
   const month = stationMonth(monthly, fuelMonth);
   const grades = fuel.grades || [];
   const ft = fuel.totals || {};
+  // Fuel | Shop | Whole station (ux/viewScope.js): a shop only ever sees the
+  // shop; a fuel station picks. Screen and print draw the same `view`.
+  const [scope, setScope, kind, scopes] = useScope('profit');
+  const view = scopeView({ pl, month, fuelTotals: ft, fuelShifts: fuel.shifts || 0, scope, kind });
+  const showsFuel = view.columns.includes('fuel');
+  const COL_LABEL = { shop: 'Shop', fuel: 'Fuel', station: 'Station' };
+  const tileText = (x) => x.value == null ? '—'
+    : x.kind === 'litres' ? fmtL(x.value, 0)
+    : x.kind === 'perLitre' ? `${money(x.value, true)} / L`
+    : x.kind === 'percent' ? `${(x.value * 100).toFixed(1)}%`
+    : money(x.value, !!x.signed);
   const bestPerLitre = Math.max(0, ...grades.map(g => g.margin_per_litre || 0));
   const rangeLabel = from === to ? from : `${from} → ${to}`;
   const monthLabel = (to || from).slice(0, 7);
@@ -95,7 +108,7 @@ const ProfitReport = () => {
     const bizAddr = esc(businessInfo?.business_address || '');
     const bizPhone = esc(businessInfo?.business_phone || '');
     const pc = (v, row) => (v == null ? '—' : esc(money(v, row.op === '±' || row.total)));
-    const plRows = pl.rows.map(r => `<tr style="border-bottom:1px solid #e2e8f0${r.total ? ';background:#f1f5f9' : ''}">
+    const plRows = view.rows.map(r => `<tr style="border-bottom:1px solid #e2e8f0${r.total ? ';background:#f1f5f9' : ''}">
       <td style="padding:6px 10px;font-weight:${r.total ? 700 : 500}">${r.op ? r.op + ' ' : ''}${esc(r.label)}</td>
       ${(shopOnly ? ['station'] : ['shop', 'fuel', 'station']).map(k => `<td style="padding:6px 10px;text-align:right;font-family:monospace;font-weight:${r.total || k === 'station' ? 700 : 500}">${pc(r[k], r)}</td>`).join('')}
     </tr>`).join('');
@@ -128,6 +141,7 @@ const ProfitReport = () => {
         <div style="text-align:right">
           <div style="font-size:9px;letter-spacing:2px;text-transform:uppercase;margin-bottom:3px">Profit Report</div>
           <div style="font-size:14px;font-weight:700">${esc(rangeLabel)}</div>
+          <div style="font-size:10px;font-weight:700;margin-top:2px">${esc(view.title)}</div>
           <div style="font-size:9px;margin-top:3px">Printed: ${esc(printedAt)}</div>
         </div>
       </div>
@@ -181,6 +195,8 @@ const ProfitReport = () => {
           <button type="button" onClick={handlePrintReport} className="k-fc-btn-hero" disabled={loading}><FiPrinter size={15} /> Print Report</button>
         </>} />
 
+      <div className="k-scope-bar"><ScopeSwitch scope={scope} setScope={setScope} scopes={scopes} label="Show the profit of" /></div>
+
       {/* Period */}
       <div className="k-pr-toolbar">
         <div className="k-pr-quick" role="group" aria-label="Quick periods">
@@ -204,7 +220,18 @@ const ProfitReport = () => {
         <div className="k-pr-loading" role="status">{t('loading')}</div>
       ) : (
         <>
-          {/* Headline */}
+          {/* Headline — per view; the Whole station keeps its split bar */}
+          {view.kpis ? (
+          <section className="k-pr-kpis" aria-label="Headline figures">
+            {view.kpis.map((k, i) => (
+              <div key={k.key} className={`k-pr-kpi${i === 0 ? ' is-main' : ''}`}>
+                <span>{k.label}</span>
+                <strong className={k.signed && Number(k.value) < 0 ? 'is-neg' : ''}>{tileText(k)}</strong>
+                {k.sub && <em>{k.sub.text}{k.sub.value != null ? <> · <b>{money(k.sub.value)}</b></> : null}</em>}
+              </div>
+            ))}
+          </section>
+          ) : (
           <section className="k-pr-kpis" aria-label="Headline figures">
             <div className="k-pr-kpi is-main">
               <span>{whole} net profit</span>
@@ -233,6 +260,7 @@ const ProfitReport = () => {
               <em>{ft.litres > 0 ? <>on <b>{fmtL(ft.litres, 0)}</b> sold · {fuel.shifts} {fuel.shifts === 1 ? 'shift' : 'shifts'}</> : 'no closed shifts in this period'}</em>
             </div>}
           </section>
+          )}
 
           {/* Shop | Fuel | Station */}
           <section className="k-pr-card">
@@ -252,7 +280,7 @@ const ProfitReport = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {pl.rows.map(r => (
+                  {view.rows.map(r => (
                     <tr key={r.key} className={r.total ? 'is-total' : ''}>
                       <th scope="row"><span className="k-pr-op" aria-hidden="true">{r.op}</span>{r.label}</th>
                       {!shopOnly && <td>{cell(r.shop, r)}</td>}

@@ -29,7 +29,8 @@ function useNarrow() {
 // firstLabel: what the blue part is ('Fuel'; 'Fuel stations' for HQ's group chart).
 export default function TrendBars({ rows, height = 190, today, otherLabel = 'Shop', noFuel = false, firstLabel = 'Fuel' }) {
   const narrow = useNarrow();
-  const bars = trendBars(rows);
+  const all = trendBars(rows);
+  const bars = part ? all.map((b) => ({ ...b, total: b[part], fuel: part === 'fuel' ? b.fuel : 0, shop: part === 'shop' ? b.shop : 0 })) : all;
   if (!bars.length) return <div className="k-muted" style={{ padding: 24, textAlign: 'center' }}>No sales this week yet.</div>;
   const max = niceMax(bars.map((b) => b.total), 100);
   const W = narrow ? 340 : 560, H = narrow ? 220 : height, padL = narrow ? 44 : 52, padB = 26, padT = 10;

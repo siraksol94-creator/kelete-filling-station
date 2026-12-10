@@ -32,7 +32,7 @@ const emptyForm = {
 const BranchCustomers = () => {
   const { t } = useLanguage();
   const { hasPermission } = useAuth();
-  const { symbol: curSym, methodShown } = useCurrency();
+  const { symbol: curSym, methodShown, zraShown } = useCurrency();
   const [stats, setStats] = useState({ totalCustomers: 0, retail: 0, wholesale: 0, totalRevenue: 0 });
   const [customers, setCustomers] = useState([]);
   const [search, setSearch] = useState('');
@@ -457,7 +457,7 @@ const BranchCustomers = () => {
                   <input
                     value={form.tpin}
                     onChange={e => { setForm({ ...form, tpin: e.target.value.replace(/\D/g, '').slice(0, 10) }); setTpinLookup({ status: 'idle' }); }}
-                    onBlur={() => { if (/^\d{10}$/.test(form.tpin || '')) verifyTpinNow(); }}
+                    onBlur={() => { if (zraShown && /^\d{10}$/.test(form.tpin || '')) verifyTpinNow(); }}
                     placeholder="e.g. 1001710705"
                     inputMode="numeric"
                     maxLength={10}

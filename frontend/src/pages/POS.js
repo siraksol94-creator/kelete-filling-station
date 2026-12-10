@@ -72,7 +72,13 @@ const POS = () => {
   // Use this anywhere we need just the number (e.g. inside template literals
   // for printed HTML where money() can't be called cleanly).
   const fmt = (n) => parseFloat(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const [products, setProducts] = useState([]);
+  // Everything the branch stocks, as loaded; `products` is what THIS till
+  // sells: a shop hides "Fuel stations only" categories and a fuel station
+  // hides "Shops only" ones (ux/itemRules.js sellsHere). The list, the
+  // category chips and the barcode scanner all read `products`.
+  const [allProducts, setProducts] = useState([]);
+  const tillKind = branchKind({ hq: isHqHost(), businessType });
+  const products = React.useMemo(() => allProducts.filter(p => sellsHere(p, tillKind)), [allProducts, tillKind]);
   const [categories, setCategories] = useState([]);
   const [cart, setCart] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -427,41 +433,17 @@ const POS = () => {
         if (barcodeTimer.current) clearTimeout(barcodeTimer.current);
         if (!rawCode) return;
 
-        let found = null;
-        let weight = null;
-
-        // 1) Try each product's configured UB barcode settings (weight-embedded barcodes)
-        for (const p of products) {
-          const qLen = parseInt(p.ub_quantity_length || 0);
-          if (qLen === 0) continue; // no weight barcode configured for this product
-
-          const numStart = parseInt(p.ub_number_start  ?? 1);
-          const numLen   = parseInt(p.ub_number_length  ?? 6);
-          if (rawCode.length < numStart + numLen) continue;
-
-          const extractedCode = rawCode.substring(numStart, numStart + numLen);
-          if (p.code && extractedCode.toLowerCase() === p.code.trim().toLowerCase()) {
-            // Code matched — extract weight using this product's settings
-            const qStart   = parseInt(p.ub_quantity_start ?? 7);
-            const decStart = parseInt(p.ub_decimal_start   ?? 2);
-            const weightStr = rawCode.substring(qStart, qStart + qLen);
-            if (weightStr.length === qLen) {
-              const formatted = weightStr.substring(0, decStart) + '.' + weightStr.substring(decStart);
-              weight = parseFloat(formatted);
-              found = p;
-              break;
-            }
-          }
-        }
-
-        // 2) If no weight-barcode match, fall back to direct product code match
-        if (!found) {
-          found = products.find(p => p.code && p.code.trim().toLowerCase() === rawCode.toLowerCase());
-        }
+        // Weighed-item barcode, then a unit's own barcode (the case barcode
+        // sells 1 case), then the item code — see ux/scanMatch.js.
+        const hit = matchScan(products, rawCode);
+        const found = hit ? hit.product : null;
+        const weight = hit ? hit.weight : null;
 
         if (found) {
-          addToCart(found, weight !== null ? weight : 1);
-          const label = weight !== null ? `${found.name} — ${weight.toFixed(3)} ${found.unit}` : found.name;
+          addToCart(found, hit.qty, hit.unit);
+          const label = weight !== null
+            ? `${found.name} — ${weight.toFixed(3)} ${found.unit}`
+            : hit.unit ? `${found.name} (1 ${hit.unit})` : found.name;
           showBarcodeMsg(`Added: ${label}`, 'success');
         } else {
           showBarcodeMsg('No Item found', 'error');
@@ -600,7 +582,7 @@ const POS = () => {
   const filteredProducts = products.filter(p => {
     const hasSalesStock = parseFloat(p.sales_balance || 0) > 0;
     const matchCategory = selectedCategory === 'All' || p.category_name === selectedCategory;
-    const matchSearch = matchTokens(search, p.name, p.code, p.barcode);
+    const matchSearch = matchTokens(search, p.name, p.code, p.barcode, barcodeText(p));
     return matchCategory && matchSearch && hasSalesStock;
   });
 
@@ -2906,7 +2888,31 @@ const POS = () => {
               search is empty. */}
           <div className="search-input-container" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <FiSearch style={{ color: '#64748b' }} />
-            <input ref={searchInputRef} type="text" placeholder="Search products by name..." value={search} onChange={e => setSearch(e.target.value)} style={{ flex: 1 }} />
+            <input ref={searchInputRef} type="text" placeholder="Search products by name or barcode..." value={search} onChange={e => setSearch(e.target.value)} style={{ flex: 1 }}
+              onKeyDown={e => {
+                // Enter on a barcode or item code (typed, or a scanner typing
+                // into this box) adds it straight away, in the scanned unit.
+                // Any other text: Enter does nothing, as before.
+                if (e.key !== 'Enter') return;
+                const hit = matchScan(products, search);
+                if (!hit) {
+                  // Nothing to add. Say so when no item on screen matches either,
+                  // so a scan that went nowhere is never silent; a name search
+                  // that still shows items keeps Enter doing nothing, as before.
+                  if (!search.trim() || filteredProducts.length > 0) return;
+                  e.preventDefault();
+                  const elsewhere = matchScan(allProducts, search);
+                  showBarcodeMsg(elsewhere ? `${elsewhere.product.name} is not sold at this branch` : 'No item found', 'error');
+                  return;
+                }
+                e.preventDefault();
+                addToCart(hit.product, hit.qty, hit.unit);
+                const label = hit.weight !== null
+                  ? `${hit.product.name} — ${hit.weight.toFixed(3)} ${hit.product.unit}`
+                  : hit.unit ? `${hit.product.name} (1 ${hit.unit})` : hit.product.name;
+                showBarcodeMsg(`Added: ${label}`, 'success');
+                setSearch('');
+              }} />
             {search && (
               <button onClick={() => setSearch('')} title="Clear search"
                 style={{ padding: '4px 12px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#fff', color: '#64748b', cursor: 'pointer', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -2943,7 +2949,7 @@ const POS = () => {
                   return (
                     <button
                       key={qi.product_sync_id}
-                      onClick={() => addToCart(product)}
+                      onClick={() => addToCart(product, 1, unitForSearch(product, search))}
                       style={{
                         padding: '6px 14px', borderRadius: 20, fontSize: 13, fontWeight: 600, cursor: 'pointer',
                         background: salesBalance <= 0 ? '#fff5f5' : '#fef3c7',
@@ -2962,7 +2968,7 @@ const POS = () => {
           )}
 
           <div className={`category-filters${isTerminal58() ? ' one-line' : ''}`}>
-            {['All', ...categories].map(cat => (
+            {['All', ...categories.filter(c => products.some(p => p.category_name === c))].map(cat => (
               <button key={cat} className={`category-btn ${selectedCategory === cat ? 'active' : ''}`}
                 onClick={() => setSelectedCategory(cat)}>{cat}</button>
             ))}
@@ -2973,7 +2979,11 @@ const POS = () => {
               const salesBalance = parseFloat(product.sales_balance || 0);
               const isQuick = quickSyncIds.has(product.sync_id);
               const units = unitsForProduct(product);
-              const displayUnit = pickDisplayUnit(product);
+              // The search box holds one of this item's unit barcodes (typed,
+              // or a scanner typing into it): the tile shows and adds THAT
+              // unit — the bottle barcode shows K10 / Bottle, not the case.
+              const scannedUnit = unitForSearch(product, search);
+              const displayUnit = (scannedUnit && units.find(u => u.name === scannedUnit)) || pickDisplayUnit(product);
               const stockBlocked = blockOversell && salesBalance <= 0;
               // v1.6.7: low-stock highlight. Threshold = the product's own
               // min_stock if set (> 0), else 10. Items already ran the

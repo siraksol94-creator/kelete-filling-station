@@ -4,7 +4,7 @@ import { getSuppliers, getSupplierStats, createSupplier, updateSupplier, deleteS
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
-import { FiPlus, FiSearch, FiEdit2, FiTrash2, FiX, FiFileText, FiPrinter } from 'react-icons/fi';
+import { FiPlus, FiSearch, FiEdit2, FiTrash2, FiX, FiFileText, FiPrinter, FiDollarSign } from 'react-icons/fi';
 import Toast from '../components/Toast';
 import Portal from '../utils/Portal';
 import useModalScrollLock from '../utils/useModalScrollLock';
@@ -13,7 +13,7 @@ import ExportButtons from '../components/ExportButtons';
 import printHtml from '../utils/printHtml';
 import { matchTokens } from '../utils/tokenSearch';
 import { useDialog } from '../ux/ForecourtKit';
-import { SUPPLIES, SUPPLIES_LABEL, suppliesOf, isActive, supplierFilter, balanceWords } from '../ux/supplierRules';
+import { SUPPLIES, SUPPLIES_LABEL, suppliesOf, isActive, supplierFilter, balanceWords, supplierKinds, contactLine, tpinTerms, dueTotals, dueLine } from '../ux/supplierRules';
 
 // 2026-11-28 — Suppliers rebuilt (boss's list: "Supplier Screen needs fixing
 // and full functional features"). One list with filters instead of cards;
@@ -100,7 +100,17 @@ const Suppliers = () => {
     shop: supplierFilter(suppliers, 'shop').length,
     owe: supplierFilter(suppliers, 'owe').length,
     inactive: supplierFilter(suppliers, 'inactive').length,
+    overdue: supplierFilter(suppliers, 'overdue').length,
+    // fuel only / shop only / both — the Fuel and Shop filters each include "both".
+    kinds: supplierKinds(suppliers),
   }), [suppliers]);
+  // What is overdue / due in the next 7 days (backend services/supplierDue.js).
+  const due = useMemo(() => dueTotals(suppliers), [suppliers]);
+  const navigate = useNavigate();
+  // Pay opens Account Payables with this supplier's payment box already open,
+  // so payments are recorded in one place, by people allowed to pay.
+  const canPay = hasPermission('AccountPayables:Add');
+  const pay = (s) => navigate(`/accounting/account-payables?pay=${encodeURIComponent(s.id)}&back=suppliers`);
 
   const filtered = useMemo(() => supplierFilter(suppliers, filter)
     .filter((s) => matchTokens(search, s.name, s.phone, s.email, s.address, s.tpin, s.contact_person, s.type))
@@ -202,7 +212,7 @@ const Suppliers = () => {
 
   const set = (field) => (e) => setForm((prev) => ({ ...prev, [field]: e.target.value }));
   const chips = [
-    ['all', 'All'], ['fuel', 'Fuel'], ['shop', 'Shop'], ['owe', 'We owe money'], ['inactive', 'Inactive'],
+    ['all', 'All'], ['fuel', 'Fuel'], ['shop', 'Shop'], ['owe', 'We owe money'], ['overdue', 'Overdue'], ['inactive', 'Inactive'],
   ];
 
   return (
@@ -219,8 +229,10 @@ const Suppliers = () => {
 
       {canView && (
         <section className="k-sup-kpis" aria-label="Supplier totals">
-          <div className="k-sup-kpi"><span>Suppliers</span><strong>{counts.all}</strong><em>{counts.fuel} fuel · {counts.shop} shop{counts.inactive ? ` · ${counts.inactive} inactive` : ''}</em></div>
+          <div className="k-sup-kpi"><span>Suppliers</span><strong>{counts.all}</strong><em>{counts.kinds.fuel} fuel · {counts.kinds.shop} shop{counts.kinds.both ? ` · ${counts.kinds.both} both` : ''}{counts.inactive ? ` · ${counts.inactive} inactive` : ''}</em></div>
           <div className="k-sup-kpi is-owe"><span>We owe</span><strong>{k2(stats.owed)}</strong><em>to {counts.owe} supplier{counts.owe === 1 ? '' : 's'}</em></div>
+          <div className={`k-sup-kpi${due.overdue > 0 ? ' is-late' : ''}`}><span>Overdue</span><strong>{k2(due.overdue)}</strong>
+            <em>{due.overdueCount ? `${due.overdueCount} supplier${due.overdueCount === 1 ? '' : 's'} · ` : 'nothing late · '}{k2(due.dueSoon)} more due in the next 7 days</em></div>
           <div className="k-sup-kpi"><span>In credit (paid ahead)</span><strong>{k2(stats.inCredit)}</strong><em>suppliers holding our money</em></div>
         </section>
       )}
@@ -228,7 +240,8 @@ const Suppliers = () => {
       <div className="k-sup-tools">
         <div className="k-sup-chips" role="group" aria-label="Show">
           {chips.map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={filter === k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>
+            <button key={k} type="button" aria-pressed={filter === k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}
+              title={k === 'fuel' ? 'Fuel suppliers, including those that supply both' : k === 'shop' ? 'Shop suppliers, including those that supply both' : undefined}>
               {label} <b>{counts[k]}</b>
             </button>
           ))}
@@ -250,6 +263,8 @@ const Suppliers = () => {
               { key: 'payment_terms', label: 'Terms' },
               { key: 'total_purchases', label: 'Bought', format: (v) => Number(v || 0).toFixed(2) },
               { key: 'outstanding', label: 'Balance (we owe; negative = in credit)', format: (v) => Number(v || 0).toFixed(2) },
+              { key: 'overdue', label: 'Overdue', format: (v) => Number(v || 0).toFixed(2) },
+              { key: 'due_soon', label: 'Due in 7 days', format: (v) => Number(v || 0).toFixed(2) },
               { key: 'status', label: 'Status' },
             ]}
           />
@@ -258,7 +273,7 @@ const Suppliers = () => {
 
       {filtered.length === 0 ? (
         <div className="k-sup-empty">
-          {search ? t('noSuppliersMatch') : filter === 'owe' ? 'We owe nobody money right now.' : filter === 'inactive' ? 'No inactive suppliers.' : t('noSuppliersYet')}
+          {search ? t('noSuppliersMatch') : filter === 'owe' ? 'We owe nobody money right now.' : filter === 'overdue' ? 'Nothing is overdue.' : filter === 'inactive' ? 'No inactive suppliers.' : t('noSuppliersYet')}
         </div>
       ) : (
         <div className="table-container">
@@ -274,15 +289,18 @@ const Suppliers = () => {
                 <tr key={s.id} className={isActive(s) ? '' : 'is-inactive'}>
                   <td>
                     <b>{s.name}</b>{!isActive(s) && <span className="k-sup-off">Inactive</span>}
-                    <div className="k-sup-sub">{[s.contact_person, s.phone, s.address].filter(Boolean).join(' · ') || '—'}</div>
+                    {contactLine(s) && <div className="k-sup-sub">{contactLine(s)}</div>}
                   </td>
                   <td><SuppliesBadge s={s} /></td>
-                  <td className="k-sup-sub">{s.tpin || '—'}{s.payment_terms ? ` · ${s.payment_terms}` : ''}</td>
+                  <td className="k-sup-sub">{tpinTerms(s)}</td>
                   <td className="r k-num">{canView ? k2(s.total_purchases) : '—'}</td>
-                  <td className="r">{canView ? <Balance sym={sym} value={s.outstanding} /> : '—'}</td>
+                  <td className="r">{canView ? <Balance sym={sym} value={s.outstanding} /> : '—'}
+                    {canView && (() => { const d = dueLine(s, k2, fmtDate); return d ? <div className={`k-due-line is-${d.tone}`}>{d.text}</div> : null; })()}
+                  </td>
                   <td className="k-sup-sub">{fmtDate(s.last_purchase_date)}</td>
                   <td className="r">
                     <div className="k-sup-actions">
+                      {canPay && Number(s.outstanding) > 0.005 && <button type="button" className="pay" onClick={() => pay(s)} title={`Record a payment to ${s.name}`} aria-label={`Pay ${s.name}`}><FiDollarSign /> Pay</button>}
                       {canView && <button type="button" onClick={() => loadStatement(s)} title="Statement" aria-label={`Statement for ${s.name}`}><FiFileText /> Statement</button>}
                       {hasPermission('Suppliers:Edit') && <button type="button" onClick={() => openEdit(s)} title="Edit" aria-label={`Edit ${s.name}`}><FiEdit2 /></button>}
                       {hasPermission('Suppliers:Edit') && <button type="button" onClick={() => toggleActive(s)} className="txt">{isActive(s) ? 'Deactivate' : 'Activate'}</button>}

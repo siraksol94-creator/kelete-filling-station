@@ -13,6 +13,7 @@ import { getOpenCashDays, getPaymentVouchers, getSettings, createCashReceipt, up
 import CurrencyExchangePanel from '../components/CurrencyExchangePanel';
 import useDepositTarget from '../utils/useDepositTarget';
 import { PageHero, useDialog } from '../ux/ForecourtKit';
+import { fmtK as fmtKwacha } from '../ux/forecourt';
 
 const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:5300/api';
 
@@ -214,6 +215,24 @@ const CashReport = () => {
   const [crSaving, setCRSaving] = useState(false);
 
   const getToken = () => localStorage.getItem('token');
+
+  // Shops: days with sales still waiting for a cash report. A cashier with
+  // one cannot sell on a new day until it is saved (services/shopTill.js).
+  // Re-read whenever the saved reports change, so a save clears its row.
+  const [dueReports, setDueReports] = useState([]);
+  useEffect(() => {
+    let live = true;
+    getMissingCashReports()
+      .then(r => { if (live) setDueReports(r.data && r.data.shop ? (r.data.missing || []) : []); })
+      .catch(() => { if (live) setDueReports([]); });
+    return () => { live = false; };
+  }, [reports]);
+  const openDue = async (m) => {
+    await fetchSalesCashiers(m.date);
+    const cid = String(m.cashier_id);
+    setSelectedCashier(cid);
+    loadDate(m.date, cid);
+  };
 
   const fetchReports = async () => {
     try {
@@ -1002,6 +1021,23 @@ const CashReport = () => {
       <div className="no-print">
         <PageHero icon={<FiSave />} title={t('cashReport')} subtitle={t('cashReportSubtitle')}
           actions={<button type="button" className="k-fc-btn-hero" onClick={openPrintPreview}><FiPrinter size={15} /> {t('print')}</button>} />
+        {dueReports.length > 0 && (
+          <section className="k-due" aria-labelledby="k-due-title">
+            <h2 id="k-due-title">Cash reports not saved yet ({dueReports.length})</h2>
+            <p>These cashiers sold on these days but no cash report was saved. They cannot sell on a new day until it is.</p>
+            <ul>
+              {dueReports.map(m => (
+                <li key={`${m.cashier_id}-${m.date}`}>
+                  <strong>{m.cashier_name}</strong>
+                  <span>{m.date}</span>
+                  <span>{m.count} sale{m.count === 1 ? '' : 's'}</span>
+                  <span className="k-due-money">{fmtKwacha(m.total)}</span>
+                  <button type="button" onClick={() => openDue(m)} aria-label={`Open the cash report for ${m.cashier_name} on ${m.date}`}>Open</button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <div className="k-pr-toolbar">
           <div className="k-pr-dates">
             <label><FiCalendar aria-hidden="true" /> Day
@@ -1891,7 +1927,8 @@ const CashReport = () => {
               const fraEx = parseFloat(r.fra_expenses || 0) || 0;
               const kEx   = parseFloat(r.k_expenses   || 0) || 0;
               const diffColor = (d, eps) => Math.abs(d) < eps ? '#15803d' : d > 0 ? '#d97706' : '#dc2626';
-              const sign = (d) => d > 0 ? '+' : '';
+              // Signed money reads +K700.00 / −K150.00: the sign before the symbol (uniform tables, 2026-12-07).
+              const sign = (d) => d > 0.004 ? '+' : d < -0.004 ? '−' : '';
               const dash = <span style={{ color: '#64748b' }}>—</span>;
               const fmtK = (n) => `${curSym}${parseFloat(n||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
               const totalExp = usdEx + fraEx + kEx;
@@ -1920,18 +1957,18 @@ const CashReport = () => {
                       <td>{fmtK(parseFloat(r.pending || 0))}</td>
                       <td style={{ fontWeight: 600 }}>{fmtK(rowTotal)}</td>
                       <td style={{ fontWeight: 500 }}>{fmtK(rowExpected)}</td>
-                      <td style={{ fontWeight: 600, color: statusColor(rowStatus) }}>{sign(rowDiff)}{fmtK(rowDiff)}</td>
+                      <td style={{ fontWeight: 600, color: statusColor(rowStatus) }}>{sign(rowDiff)}{fmtK(Math.abs(rowDiff))}</td>
                       <td><span className={`badge ${statusBadge(rowStatus)}`}>{rowStatus}</span></td>
                       <td style={{ color: '#64748b', fontSize: 12, maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.comment || '—'}</td>
                     </>
                   ) : (
                     <>
                       <td>${usdR.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                      <td style={{ fontWeight: 600, color: diffColor(usdD, 0.01) }}>{sign(usdD)}${usdD.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                      <td style={{ fontWeight: 600, color: diffColor(usdD, 0.01) }}>{sign(usdD)}${Math.abs(usdD).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                       <td>{fraR.toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
-                      <td style={{ fontWeight: 600, color: diffColor(fraD, 1) }}>{sign(fraD)}{fraD.toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
+                      <td style={{ fontWeight: 600, color: diffColor(fraD, 1) }}>{sign(fraD)}{Math.abs(fraD).toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
                       <td>{kR.toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
-                      <td style={{ fontWeight: 600, color: diffColor(kD, 1) }}>{sign(kD)}{kD.toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
+                      <td style={{ fontWeight: 600, color: diffColor(kD, 1) }}>{sign(kD)}{Math.abs(kD).toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
                       <td style={{ color: usdEx > 0 ? '#dc2626' : '' }}>{usdEx > 0 ? `$${usdEx.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : dash}</td>
                       <td style={{ color: fraEx > 0 ? '#dc2626' : '' }}>{fraEx > 0 ? fraEx.toLocaleString(undefined, { maximumFractionDigits: 0 }) : dash}</td>
                       <td style={{ color: kEx > 0 ? '#dc2626' : '' }}>{kEx > 0 ? kEx.toLocaleString(undefined, { maximumFractionDigits: 0 }) : dash}</td>

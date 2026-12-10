@@ -17,7 +17,8 @@ export const unitsForProduct = (product) => {
       const stored = parseFloat(u.price);
       const conv   = parseFloat(u.conv) || 1;
       const price  = (stored > 0) ? stored : (u.is_base ? basePrice : basePrice * conv);
-      return { name: u.name, conv, price, is_base: !!u.is_base };
+      // barcode: optional, per unit (case barcode sells 1 case) — see ux/scanMatch.js.
+      return { name: u.name, conv, price, is_base: !!u.is_base, barcode: u.barcode ? String(u.barcode) : '' };
     });
   }
   const baseName = product?.unit || 'pcs';

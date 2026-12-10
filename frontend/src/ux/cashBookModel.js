@@ -126,3 +126,9 @@ export function exportRows(entries = [], depositTo = 'HQ') {
     };
   });
 }
+
+// The filter chips for this branch (decision 2026-12-07): a shop has no fuel
+// takings, so no "Fuel takings" chip. Fuel stations and head office keep it.
+export function cashFilters(kind) {
+  return kind === 'shop' ? FILTERS.filter((f) => f.key !== 'fuel') : FILTERS;
+}

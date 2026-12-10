@@ -88,7 +88,8 @@ describe('fuel deliveries: Managers / Supervisors / Administrators only', () => 
   });
   test('an account demoted from Manager loses delivery access at once', async () => {
     const { createUser, login } = require('./helpers/fixtures');
-    await createUser(db, { email: 'mgr2', role: 'Manager' });
+    // A manager who works the forecourt has the Fuel station right (2026-12-07).
+    await createUser(db, { email: 'mgr2', role: 'Manager', permissions: ['Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete'] });
     const t = await login(app, 'mgr2');
     assert.equal((await app.request('GET', '/api/fuel-deliveries', { token: t })).status, 200);
     db.prepare("UPDATE users SET role = 'Cashier' WHERE email = 'mgr2'").run();

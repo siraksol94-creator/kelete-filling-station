@@ -8,6 +8,7 @@ const { conversionToBase, baseQtyExpr } = require('../config/unitsHelper');
 const vsdc = require('../services/vsdcClient');
 const { retryOrder: zraRetryOrder } = require('../services/zraRetryQueue');
 const { buildVatLines } = require('../services/vatReport');
+const shopTill = require('../services/shopTill');
 
 // Get distinct users that have orders (for filter dropdown).
 // v1.9.1 — JOIN by sync_id (with fallback to local id for legacy rows whose

@@ -12,6 +12,18 @@ const { randomUUID, randomBytes } = require('crypto');
 const { extFor, checkStoredFile } = require('../utils/uploadSafety');
 const { baseQtyExpr } = require('../config/unitsHelper');
 const vsdc = require('../services/vsdcClient');
+const { cleanBarcode, checkOwnBarcodes, findBarcodeClash, clashMessage } = require('../utils/unitBarcodes');
+
+// Barcodes per unit — checked on every create/edit. Returns
+// { status, body } for the response when something is wrong, else null.
+function barcodeProblem(units, excludeSyncId) {
+  const own = checkOwnBarcodes(units);
+  if (own) return { status: 400, body: { error: own, code: 'BARCODE_INVALID' } };
+  if (!units.some(u => u.barcode)) return null;
+  const rows = db.prepare('SELECT sync_id, name, code, units_json FROM products WHERE deleted_at IS NULL').all();
+  const clash = findBarcodeClash(rows, units, { excludeSyncId });
+  return clash ? { status: 409, body: { error: clashMessage(clash), code: 'BARCODE_TAKEN' } } : null;
+}
 
 // ZRA-registration-relevant fields on products. Change any of these on
 // PUT and we re-register the item with VSDC.
@@ -340,12 +352,16 @@ function normaliseUnits(body) {
     const key = name.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    cleaned.push({
+    const row = {
       name,
       conv: Math.max(0, parseFloat(u.conv) || 0),
       price: Math.max(0, parseFloat(u.price) || 0),
       is_base: !!u.is_base,
-    });
+    };
+    // Barcode per unit (utils/unitBarcodes.js): kept only when one was given.
+    const bc = cleanBarcode(u.barcode);
+    if (bc) row.barcode = bc;
+    cleaned.push(row);
   }
   if (cleaned.length === 0) cleaned.push({ name: 'pcs', conv: 1, price: 0, is_base: true });
   // Force a single base. Prefer flagged is_base; otherwise the row with conv=1; otherwise the first.
@@ -419,6 +435,8 @@ router.post('/', auth, async (req, res) => {
     // which branches they belong to.
     const catErr = categoryProblem(category_id);
     if (catErr) return res.status(400).json({ error: catErr, code: 'CATEGORY_REQUIRED' });
+    const bcErr = barcodeProblem(units, null);
+    if (bcErr) return res.status(bcErr.status).json(bcErr.body);
     // v1.13.174 — codes are assigned now, not typed, so this route has to be
     // the thing that stops two of them colliding. There is no UNIQUE index on
     // products.code and this route never checked; the only guard was in the
@@ -573,6 +591,12 @@ router.put('/:id', auth, async (req, res) => {
     try { normalised = normaliseUnits(req.body); }
     catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
     const { units, legacy } = normalised;
+    // Barcodes are part of the item's structure: a branch editing an HQ item
+    // keeps HQ's (merge below), so only check when this request owns them.
+    if (!isHq || isHqRequest(req)) {
+      const bcErr = barcodeProblem(units, existingProduct.sync_id);
+      if (bcErr) return res.status(bcErr.status).json(bcErr.body);
+    }
     // Lock: base unit (legacy.unit) cannot change once stock movements exist for the product.
     if (!isHq && legacy.unit !== existingProduct.unit) {
       const hasMovements = db.prepare(

@@ -287,7 +287,7 @@ const ItemDetails = () => {
       } else {
         // Open Add New with scanned code pre-filled
         setEditItem(null);
-        setForm({ code, name: '', category_id: '', unit: 'pcs', cost_price: '', selling_price: '', current_stock: '', opening_base: '', min_stock: '', min_stock_unit: '', product_type: 'sellable', status: 'Active', packagings: [], container_product_sync_id: '', units_per_container: '', default_unit: '' });
+        setForm({ code, name: '', category_id: '', unit: 'pcs', barcode: '', cost_price: '', selling_price: '', current_stock: '', opening_base: '', min_stock: '', min_stock_unit: '', product_type: 'sellable', status: 'Active', packagings: [], container_product_sync_id: '', units_per_container: '', default_unit: '' });
         setImageFile(null); setImagePreview(null); setFormError('');
         setShowModal(true);
       }
@@ -395,15 +395,26 @@ const ItemDetails = () => {
       if (!(parseFloat(p.conv) > 0)) { setFormError(`Conversion for "${name}" must be greater than 0.`); return; }
       if (p.price !== '' && parseFloat(p.price) < 0) { setFormError(`Price for "${name}" cannot be negative.`); return; }
     }
+    // Barcodes per unit: one barcode cannot be on two units of this item.
+    // (The server also refuses a barcode another item already uses.)
+    const cleanBc = (v) => String(v || '').replace(/\s+/g, '');
+    const seenBc = new Map();
+    for (const [unitName, bc] of [[(form.unit || 'pcs').trim(), form.barcode], ...(form.packagings || []).map(p => [(p.name || '').trim(), p.barcode])]) {
+      const b = cleanBc(bc);
+      if (!b) continue;
+      if (seenBc.has(b.toLowerCase())) { setFormError(`Barcode ${b} is on both "${seenBc.get(b.toLowerCase())}" and "${unitName}". Each unit needs its own barcode.`); return; }
+      seenBc.set(b.toLowerCase(), unitName);
+    }
     try {
       // Build the units array — base first, then any larger packagings the user added.
       const units = [
-        { name: (form.unit || 'pcs').trim() || 'pcs', conv: 1, price: parseFloat(form.selling_price || 0), is_base: true },
+        { name: (form.unit || 'pcs').trim() || 'pcs', conv: 1, price: parseFloat(form.selling_price || 0), is_base: true, barcode: cleanBc(form.barcode) },
         ...(form.packagings || []).map(p => ({
           name: (p.name || '').trim(),
           conv: parseFloat(p.conv) || 0,
           price: parseFloat(p.price || 0),
           is_base: false,
+          barcode: cleanBc(p.barcode),
         })),
       ];
       // Min Stock was entered in form.min_stock_unit (e.g. "Box"). Convert back
@@ -517,7 +528,7 @@ const ItemDetails = () => {
     // though the form is being cleared in this same tick: unlike the old
     // generator it reads nothing from form state.
     const code = nextRsCode(items.map(i => i.code));
-    setForm({ code, name: '', category_id: '', unit: 'pcs', cost_price: '', selling_price: '', current_stock: '', opening_base: '', min_stock: '', min_stock_unit: '', product_type: 'sellable', status: 'Active', packagings: [], container_product_sync_id: '', units_per_container: '', default_unit: '' });
+    setForm({ code, name: '', category_id: '', unit: 'pcs', barcode: '', cost_price: '', selling_price: '', current_stock: '', opening_base: '', min_stock: '', min_stock_unit: '', product_type: 'sellable', status: 'Active', packagings: [], container_product_sync_id: '', units_per_container: '', default_unit: '' });
     setImageFile(null); setImagePreview(null); setFormError('');
     setPushPriceToAll(false);
     setActiveTab('details');
@@ -534,12 +545,12 @@ const ItemDetails = () => {
       // _locked: this row was loaded from the saved product, so its conversion factor is fixed
       // (historical stock movements rely on it). Price stays editable; users can add NEW packagings freely.
       return arr.filter(u => !u.is_base && (u.name || '').trim()).map(u => ({
-        name: u.name, conv: String(u.conv ?? ''), price: String(u.price ?? ''), opening: '', _locked: true,
+        name: u.name, conv: String(u.conv ?? ''), price: String(u.price ?? ''), barcode: u.barcode || '', opening: '', _locked: true,
       }));
     }
     // Legacy fallback — single alt_unit row.
     if (item.alt_unit) {
-      return [{ name: item.alt_unit, conv: String(item.conversion_factor ?? ''), price: String(item.alt_price ?? ''), opening: '', _locked: true }];
+      return [{ name: item.alt_unit, conv: String(item.conversion_factor ?? ''), price: String(item.alt_price ?? ''), barcode: '', opening: '', _locked: true }];
     }
     return [];
   };
@@ -561,6 +572,11 @@ const ItemDetails = () => {
       product_type: item.product_type || 'finished',
       status: item.status || 'Active',
       packagings: buildPackagingsFromItem(item),
+      // The base unit's own barcode (units_json row with is_base).
+      barcode: (() => {
+        try { const arr = JSON.parse(item.units_json || '[]'); return (Array.isArray(arr) && arr.find(u => u.is_base)?.barcode) || ''; }
+        catch { return ''; }
+      })(),
       container_product_sync_id: item.container_product_sync_id || '',
       units_per_container: item.units_per_container ?? '',
       default_unit: item.default_unit || '',
@@ -1344,7 +1360,27 @@ const ItemDetails = () => {
                   })()}
                 </div>
               </div>
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="item-base-barcode">Barcode ({form.unit || 'pcs'})</label>
+                  <input
+                    id="item-base-barcode"
+                    value={form.barcode || ''}
+                    disabled={hqLocked}
+                    onChange={e => { setForm({ ...form, barcode: e.target.value }); setFormError(''); }}
+                    placeholder="Scan or type — optional"
+                    autoComplete="off"
+                    style={{ fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }}
+                  />
+                  <small style={{ display: 'block', marginTop: 4, color: '#475569' }}>
+                    Scanning it at the till sells 1 {form.unit || 'pcs'}. Packagings below can have their own.
+                  </small>
+                </div>
+              </div>
 
+              {/* Hidden while ZRA is kept off (ux/zraVisibility.js). The values stay
+                  on the item and are saved unchanged. */}
+              {zraShown && (<>
               {/* ZRA Smart Invoice fields — only used when VSDC is configured;
                   safe to leave blank otherwise. */}
               {/* 2026-12-09 — ZRA hidden (ux/zraSwitch) */}
@@ -1636,6 +1672,18 @@ const ItemDetails = () => {
                             style={{ height: 36, width: 36, background: lockConv ? '#f1f5f9' : '#fee2e2', color: lockConv ? '#64748b' : '#dc2626', border: 'none', borderRadius: 6, cursor: lockConv ? 'not-allowed' : 'pointer', fontSize: 14, fontWeight: 700 }}>
                             ×
                           </button>
+                          {/* Barcode per unit: scanning it sells 1 of this packaging.
+                              Editable on saved rows too (it does not affect history);
+                              HQ items keep HQ's barcodes. */}
+                          <div className="form-group" style={{ margin: 0, gridColumn: '1 / -1' }}>
+                            <label style={{ fontSize: 11 }} htmlFor={`pack-barcode-${idx}`}>Barcode ({p.name || 'packaging'})</label>
+                            <input id={`pack-barcode-${idx}`} value={p.barcode || ''}
+                              disabled={hqLocked}
+                              autoComplete="off"
+                              onChange={e => { const v = e.target.value; setForm(f => ({ ...f, packagings: f.packagings.map((q, i) => i === idx ? { ...q, barcode: v } : q) })); setFormError(''); }}
+                              placeholder={`Scan or type — sells 1 ${p.name || 'packaging'} (${parseFloat(p.conv) || '?'} ${form.unit || 'pcs'})`}
+                              style={{ fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }} />
+                          </div>
                         </div>
                       );
                     })}

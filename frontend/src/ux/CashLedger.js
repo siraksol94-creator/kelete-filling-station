@@ -7,7 +7,10 @@ import { FiArrowDownLeft, FiArrowUpRight, FiRepeat, FiDroplet, FiEdit2, FiSearch
 import ExportButtons from '../components/ExportButtons';
 import { quickRanges } from './profitModel';
 import { fmtDay } from './forecourt';
-import { kindOf, moneyOf, periodTotals, matches, groupDays, accounts, exportRows, FILTERS } from './cashBookModel';
+import { kindOf, moneyOf, periodTotals, matches, groupDays, accounts, exportRows, cashFilters } from './cashBookModel';
+import { useCurrency } from '../context/CurrencyContext';
+import { isHqHost } from '../services/api';
+import { branchKind } from './branchType';
 
 const ICONS = { in: FiArrowDownLeft, fuel: FiDroplet, out: FiArrowUpRight, move: FiRepeat, dep: FiSend, other: FiFileText };
 
@@ -18,6 +21,9 @@ export default function CashLedger({
 }) {
   const [filter, setFilter] = useState('all');
   const [q, setQ] = useState('');
+  // A shop has no fuel takings: no "Fuel takings" chip (ux/cashBookModel.js cashFilters).
+  const { businessType } = useCurrency();
+  const kind = branchKind({ hq: isHqHost(), businessType });
   const money = (v, signed = false) => `${signed && Number(v) < 0 ? '−' : signed && Number(v) > 0 ? '+' : ''}${curSym}${Math.abs(parseFloat(v || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const hide = (s) => (canView ? s : 'N/A');
 
@@ -101,7 +107,7 @@ export default function CashLedger({
       <section className="k-pr-card">
         <header className="k-cb-head">
           <div className="k-pr-quick" role="group" aria-label="Show">
-            {FILTERS.map((f) => (
+            {cashFilters(kind).map((f) => (
               <button key={f.key} type="button" aria-pressed={filter === f.key}
                 className={`k-pr-qchip${filter === f.key ? ' is-on' : ''}`} onClick={() => setFilter(f.key)}>{f.label}</button>
             ))}
