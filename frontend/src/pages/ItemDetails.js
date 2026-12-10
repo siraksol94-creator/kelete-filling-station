@@ -1113,6 +1113,7 @@ const ItemDetails = () => {
               <th style={{ width: 52 }}>{t('photo')}</th>
               <th>{t('code')}</th>
               <th>{t('name')}</th>
+              <th>Main Category</th>
               <th>{t('category')}</th>
               <th>{t('units')}</th>
               <th>{t('avgCostPrice')}</th>
@@ -1141,6 +1142,18 @@ const ItemDetails = () => {
                     <span style={{ marginLeft: 6, padding: '2px 8px', background: '#f1f5f9', color: '#64748b', borderRadius: 10, fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5 }}>Inactive</span>
                   )}
                 </td>
+                <td>{(() => {
+                  const main = dbMainCategories.find(m => String(m.id) === String(item.main_category_id));
+                  if (!main) return <span style={{ color: '#92400e', fontSize: 12, fontWeight: 600 }}>—</span>;
+                  const color = main.color || '#64748b';
+                  return (
+                    <span style={{
+                      display: 'inline-block', padding: '3px 10px', borderRadius: 12,
+                      fontSize: 11, fontWeight: 700, letterSpacing: 0.3, textTransform: 'uppercase',
+                      background: `${color}22`, color, border: `1px solid ${color}55`,
+                    }}>{main.name}</span>
+                  );
+                })()}</td>
                 <td>{item.category_name
                   ? <span className={`badge ${getCategoryClass(item.category_name)}`}>{item.category_name}</span>
                   : <span style={{ color: '#92400e', fontSize: 12, fontWeight: 600 }}>No category</span>}</td>
