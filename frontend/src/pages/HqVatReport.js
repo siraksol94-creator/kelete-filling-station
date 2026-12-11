@@ -179,7 +179,7 @@ export default function HqVatReport() {
       else await exportRowsToPdf(rows, LINE_COLUMNS, file, {
         title: 'HQ VAT Transaction Report',
         subtitle: `Line-by-line VAT for non-reversed sales — ZRA Ref 9 / attachment 5 · ${showing}`,
-        businessName: business?.business_name || 'Red Sea Import & Export (Z) Ltd',
+        businessName: business?.business_name || 'Kelete Filling Station',
       });
     } catch (e) {
       setError(e?.response?.data?.error || e.message || 'Export failed');

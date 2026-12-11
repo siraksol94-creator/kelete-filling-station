@@ -1640,11 +1640,9 @@ const POS = () => {
       { label: 'Currency:', value: 'ZMW' },
     ];
     const totals58 = (totalNet, totalVat, tendered, change) => [
-      { label: 'Total (Excl. Tax)', value: rcptMoney(totalNet) },
-      { label: 'VAT',               value: rcptMoney(totalVat) },
-      { label: 'Amount Due ZMW',    value: rcptMoney(data.total), strong: true },
-      { label: 'Cash Tendered',     value: rcptMoney(tendered) },
-      { label: 'Cash Change',       value: rcptMoney(change) },
+      { label: 'TOTAL ZMW',     value: rcptMoney(data.total), strong: true },
+      { label: 'Cash Tendered', value: rcptMoney(tendered) },
+      { label: 'Change',        value: rcptMoney(change) },
     ];
     const empties58 = () => {
       const num = data?.empty_voucher_number;
@@ -1652,7 +1650,7 @@ const POS = () => {
       return num && qty > 0 ? { voucher: num, qty } : null;
     };
     const header58 = {
-      bizLines: ['RED SEA IMPORT & EXPORT', '(Z) LIMITED'],
+      bizLines: [String(businessName || 'KELETE FILLING STATION').toUpperCase()],
       address:  bAddress,
       tpin:     businessTpin,
       phone:    bPhone,
@@ -1778,22 +1776,14 @@ const POS = () => {
       if (isTerminal58()) {
         printDirect(buildReceipt58({
           ...header58,
-          title:   `Tax Invoice ${rcptRef}`,
-          bands:   ['*** TAX INVOICE ***'],
+          title:   `Receipt ${rcptRef}`,
+          bands:   ['*** RECEIPT ***'],
           meta:    meta58(rcptRef, dateStr, buyerTpin),
           lines:   lines58,
           totals:  totals58(totalNet, totalVat, tendered, change),
           empties: empties58(),
-          qrDataUrl,
-          fiscal: [
-            { label: 'Receipt Number:', value: rcptRef },
-            { label: 'Security Data:',  value: fmtCode(data.zra_intrl_data) },
-            { label: 'VSDC Time:',      value: fmtCode(data.zra_vsdc_rcpt_pbct_date) },
-            { label: 'Signature:',      value: fmtCode(data.zra_rcpt_sign) },
-            { label: 'Serial No.',      value: fmtCode(deviceSerialNo) },
-            { label: 'sdcId',           value: fmtCode(data.zra_sdc_id) },
-          ],
-          fiscalTail: ['Cash Sales', `CUSTOMER TPIN ${buyerTpin}`],
+          qrDataUrl: '',
+          fiscal:  null,
         }));
         return;
       }
@@ -2171,8 +2161,8 @@ const POS = () => {
         const invNo58 = String(fmtCode(data.orderNumber)).replace(/^ORD-/, 'INV-');
         printDirect(buildReceipt58({
           ...header58,
-          title:   `Invoice ${invNo58}`,
-          bands:   ['*** TAX INVOICE ***'],
+          title:   `Receipt ${invNo58}`,
+          bands:   ['*** RECEIPT ***'],
           meta:    meta58(invNo58, dateStr, buyerTpin),
           lines:   lines58,
           totals:  totals58(totalNet, totalVat, tendered, change),

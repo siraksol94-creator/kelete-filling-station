@@ -88,7 +88,7 @@ const Login = () => {
             {loading ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
-        <div className="lc-foot">Red Sea Import &amp; Export (Z) Ltd</div>
+        <div className="lc-foot">Kelete Filling Station</div>
       </div>
     );
   }
