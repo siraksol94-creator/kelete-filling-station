@@ -569,7 +569,7 @@ const SalesReport = () => {
   .head td { font-weight: 700; border-bottom: 1px solid #000; font-size: 9px; }
   .big { font-weight: 700; font-size: 12px; }
 </style></head><body>
-  <div class="c" style="font-size:13px;font-weight:700;">${esc(businessName || 'RED SEA')}</div>
+  <div class="c" style="font-size:13px;font-weight:700;">${esc(String(businessName || 'KELETE FILLING STATION').toUpperCase())}</div>
   <div class="divider">${eq}</div>
   <div class="c" style="font-weight:700;letter-spacing:1px;">SALES BY ITEM</div>
   <div class="divider">${eq}</div>
@@ -847,23 +847,12 @@ const SalesReport = () => {
       totalNet += netExcl;
       lines58.push({ cat, name: item.product_name, qty, price: prc - dcU, rate, netExcl, vat, total: netInc });
       const qtyStr   = qty % 1 === 0 ? qty.toFixed(0) : qty.toFixed(2);
-      // v1.13.136 — Never strikethrough / [VOID] individual lines on the
-      // reprint. The "*** REVERSED ***" banner in the header signals the
-      // reversal at the invoice level; adding VOID marks to each line
-      // implied a partial-void reading of the receipt that didn't match
-      // the totals. Kept for CN mode too — CN already isn't about voiding.
       const showStrike = false;
       const nameLabel = String(item.product_name || '').replace(/</g, '&lt;');
-      // v1.13.140 — column set per ZRA meeting 2026-08-21:
-      //   Descr | Cat | Qt | VAT Excl | Rate | VAT | Total
-      //   Price column dropped (redundant with per-line Total).
       return `<tr${showStrike ? ' style="text-decoration:line-through;color:#475569;"' : ''}>
           <td>${nameLabel}</td>
-          <td style="text-align:center;">${cat}</td>
           <td class="n">${qtyStr}</td>
-          <td class="n">${rcptMoney(netExcl)}</td>
-          <td class="n">${rate}%</td>
-          <td class="n">${rcptMoney(vat)}</td>
+          <td class="n">${rcptMoney(prc - dcU)}</td>
           <td class="n">${rcptMoney(netInc)}</td>
         </tr>`;
     }).join('');
@@ -1019,7 +1008,7 @@ const SalesReport = () => {
 
       return buildReceipt58({
         title: `${title} ${rcptRef}`,
-        bizLines: ['RED SEA IMPORT & EXPORT', '(Z) LIMITED'],
+        bizLines: [String(businessName || 'KELETE FILLING STATION').toUpperCase()],
         address: bAddress, tpin: businessTpin, phone: bPhone,
         money: rcptMoney,
         bands,
@@ -1044,27 +1033,13 @@ const SalesReport = () => {
         ],
         lines: lines58,
         totals: [
-          { label: 'Total (Excl. Tax)', value: rcptMoney(totalNet) },
-          { label: 'VAT',               value: rcptMoney(totalVat) },
-          { label: isCreditNote ? 'Amount Refunded ZMW' : 'Amount Due ZMW', value: rcptMoney(order.total_amount), strong: true },
-          { label: 'Cash Tendered',     value: rcptMoney(tendered) },
-          { label: 'Cash Change',       value: rcptMoney(Math.max(0, change)) },
+          { label: isCreditNote ? 'REFUND ZMW' : 'TOTAL ZMW', value: rcptMoney(order.total_amount), strong: true },
+          { label: 'Cash Tendered', value: rcptMoney(tendered) },
+          { label: 'Change',        value: rcptMoney(Math.max(0, change)) },
         ],
         empties: v && v.voucher_number && vQty > 0 ? { voucher: v.voucher_number, qty: vQty } : null,
-        qrDataUrl: showFiscal ? qrDataUrl : '',
-        fiscal: showFiscal ? [
-          { label: 'Receipt Number:', value: rcptRef },
-          { label: 'Security Data:',  value: fmtCode(intrlActive) },
-          { label: 'VSDC Time:',      value: fmtCode(pbctActive) },
-          { label: 'Signature:',      value: fmtCode(signActive) },
-          { label: 'Serial No.',      value: fmtCode(deviceSerialNo) },
-          { label: 'sdcId',           value: fmtCode(sdcIdActive) },
-          ...(isCreditNote ? [
-            { label: 'Original Invoice:', value: origRcptRef },
-            { label: 'Reason:',           value: `${cnReasonCd} — ${cnReasonLbl}` },
-          ] : []),
-        ] : null,
-        fiscalTail: ['Cash Sales', `CUSTOMER TPIN ${buyerTpin}`],
+        qrDataUrl: '',
+        fiscal: null,
         footer: 'Thank you for your purchase.',
       });
     }
@@ -1242,26 +1217,17 @@ const SalesReport = () => {
 </style>
 </head>
 <body>
-  <div class="c" style="font-size:13px;font-weight:800;letter-spacing:1px;">RED SEA IMPORT &amp; EXPORT (Z) LIMITED</div>
+  <div class="c" style="font-size:13px;font-weight:800;letter-spacing:1px;">${String(businessName || 'KELETE FILLING STATION').toUpperCase()}</div>
   ${businessTpin ? `<div class="c" style="font-size:11px;">TPIN: ${businessTpin}</div>` : ''}
-  ${isSigned && order.zra_sdc_id ? `<div class="c" style="font-size:11px;">sdcId ${order.zra_sdc_id}</div>` : ''}
   ${bAddress ? `<div class="c" style="font-size:11px;">${String(bAddress).replace(/\n/g, '<br/>').toUpperCase()}</div>` : ''}
   ${bPhone ? `<div class="c" style="font-size:11px;">Tel: ${bPhone}</div>` : ''}
 
-  <!-- v1.13.128h — Title block between THICK dividers (=== not ---).
-       Order inside the block:
-         1. *** TAX INVOICE ***  (or *** TAX CREDIT NOTE ***)
-         2. *** COPY / DUPLICATE ***          (reprints only)
-         3. "This is a reprint..." subtitle   (reprints only)
-         4. "Reverses invoice INV-..."        (CN only, always)
-       Cashier + Branch/Depot follow below as right-aligned table rows
-       to match Buyer TPIN / Buyer Name style. -->
   <div class="divider">${div42eq}</div>
-  <div class="invoice-title">*** ${title.toUpperCase()} ***</div>
+  <div class="invoice-title">*** ${isCreditNote ? 'CREDIT NOTE' : 'RECEIPT'} ***</div>
   ${(isCnReprint || isInvReprint) ? `<div class="invoice-dup">*** COPY / DUPLICATE ***</div>` : ''}
   ${isCnReprint ? `<div class="invoice-sub">This is a reprint of the credit note</div>` : ''}
-  ${isInvReprint ? `<div class="invoice-sub">This is a reprint &mdash; not the original tax invoice</div>` : ''}
-  ${isCreditNote ? `<div class="invoice-sub">Reverses invoice ${origRcptRef}</div>` : ''}
+  ${isInvReprint ? `<div class="invoice-sub">This is a reprint</div>` : ''}
+  ${isCreditNote ? `<div class="invoice-sub">Reverses receipt ${origRcptRef}</div>` : ''}
   ${(!isCreditNote && order.status === 'Reversed') ? `<div class="invoice-dup">*** REVERSED ***</div>` : ''}
   ${(!isCreditNote && order.status === 'Partial') ? `<div class="invoice-dup">*** PARTIALLY REVERSED ***</div>` : ''}
   <div class="divider">${div42eq}</div>
@@ -1270,39 +1236,23 @@ const SalesReport = () => {
     <tr><td>Cashier:</td>
         <td style="text-align:right;font-weight:700;">${String(cashierName || '').toUpperCase()}</td></tr>
     ${branchDepotId ? `<tr><td>Branch:</td><td style="text-align:right;">${branchDepotId}</td></tr>` : ''}
-    <tr><td>${isCreditNote ? 'Credit Note #:' : 'Invoice #:'}</td>
+    <tr><td>${isCreditNote ? 'Credit Note #:' : 'Receipt #:'}</td>
         <td style="text-align:right;font-family:monospace;font-size:10px;">${rcptRef}</td></tr>
     ${isCreditNote ? `<tr><td>Reason:</td><td style="text-align:right;">${cnReasonCd} — ${cnReasonLbl}${(order.zra_cn_rfd_rsn_other && cnReasonCd === '07') ? ' (' + String(order.zra_cn_rfd_rsn_other).replace(/</g, '&lt;') + ')' : ''}</td></tr>` : ''}
     <tr><td>Date:</td>
         <td style="text-align:right;">${dateStr}</td></tr>
-    <tr><td>Buyer TPIN:</td>
-        <td style="text-align:right;font-family:monospace;">${buyerTpin}</td></tr>
-    <tr><td>Buyer Name:</td>
+    <tr><td>Customer:</td>
         <td style="text-align:right;">${String(order.customer_name || 'Walk-in').replace(/</g, '&lt;')}</td></tr>
-    ${order.customer_address ? `<tr><td>Address:</td><td style="text-align:right;">${String(order.customer_address).replace(/</g, '&lt;')}</td></tr>` : ''}
     ${order.lpo_number ? `<tr><td>LPO No.:</td><td style="text-align:right;font-family:monospace;font-weight:700;">${String(order.lpo_number).replace(/</g, '&lt;')}</td></tr>` : ''}
-    <tr><td>Currency:</td><td style="text-align:right;">ZMW</td></tr>
   </table>
 
   <div class="divider">${div42eq}</div>
   <table class="items">
-    <colgroup>
-      <col class="desc" />
-      <col class="rate" />
-      <col class="qt" />
-      <col class="net" />
-      <col class="tax" />
-      <col class="vat" />
-      <col class="total" />
-    </colgroup>
     <thead>
       <tr>
-        <td>Descr</td>
-        <td style="text-align:center;">Cat</td>
-        <td class="n">Qt</td>
-        <td class="n">VAT Excl</td>
-        <td class="n">Rate</td>
-        <td class="n">VAT</td>
+        <td>Item</td>
+        <td class="n">Qty</td>
+        <td class="n">Price</td>
         <td class="n">Total</td>
       </tr>
     </thead>
@@ -1311,25 +1261,12 @@ const SalesReport = () => {
   <div class="divider">${div42da}</div>
 
   <table>
-    <tr class="amtline"><td>Total (Excl. Tax)</td><td style="text-align:right;">${rcptMoney(totalNet)}</td></tr>
-    <tr class="amtline"><td>VAT</td><td style="text-align:right;">${rcptMoney(totalVat)}</td></tr>
-    ${/* MTV Uplift (Absorbed) removed per user 2026-08-18 to match POS.js
-        receipt templates. Same JSX block feeds ALL Sales Report reprints:
-        invoice reprint (COPY/DUPLICATE), Credit Note, and reversed invoice
-        reprint (REVERSED band) — all three suppress the uplift row together.
-        totalMtvUplift is still computed above so a future internal-only
-        report can surface the absorbed uplift for margin-erosion analysis.
-        See ZRA Accounting Package Self-Declaration Q4(viii)/(ix): only
-        Excl Tax, discount, total tax, and Incl Tax are mandated. */ ''}
-    <tr class="amtline"><td style="font-weight:800;">${isCreditNote ? 'Amount Refunded  ZMW' : 'Amount Due  ZMW'}</td>
+    <tr class="amtline"><td style="font-weight:800;">${isCreditNote ? 'REFUND  ZMW' : 'TOTAL  ZMW'}</td>
         <td style="text-align:right;font-weight:800;">${rcptMoney(order.total_amount)}</td></tr>
     <tr class="amtline"><td>Cash Tendered</td><td style="text-align:right;">${rcptMoney(tendered)}</td></tr>
-    <tr class="amtline"><td>Cash Change</td><td style="text-align:right;">${rcptMoney(Math.max(0, change))}</td></tr>
+    <tr class="amtline"><td>Change</td><td style="text-align:right;">${rcptMoney(Math.max(0, change))}</td></tr>
   </table>${emptiesBlock(order, div42da)}
-  <table>
-  </table>
-  ${fiscalFooter}
-  ${nonFiscalCnFooter}
+  <div class="divider">${div42eq}</div>
   <div class="c" style="margin-top:4px;font-size:10px;">Thank you for your purchase.</div>
 </body>
 </html>`;
@@ -1527,9 +1464,8 @@ const SalesReport = () => {
 </style>
 </head>
 <body>
-  <div class="c" style="font-size:13px;font-weight:800;letter-spacing:1px;">RED SEA IMPORT &amp; EXPORT (Z) LIMITED</div>
+  <div class="c" style="font-size:13px;font-weight:800;letter-spacing:1px;">${String(businessName || 'KELETE FILLING STATION').toUpperCase()}</div>
   ${businessTpin ? `<div class="c" style="font-size:11px;">TPIN: ${businessTpin}</div>` : ''}
-  ${dnSigned && dn.zra_sdc_id ? `<div class="c" style="font-size:11px;">sdcId ${dn.zra_sdc_id}</div>` : ''}
   ${bAddress ? `<div class="c" style="font-size:11px;">${String(bAddress).replace(/\n/g, '<br/>').toUpperCase()}</div>` : ''}
   ${bPhone ? `<div class="c" style="font-size:11px;">Tel: ${bPhone}</div>` : ''}
 
@@ -1559,21 +1495,17 @@ const SalesReport = () => {
   <table class="items">
     <thead>
       <tr>
-        <td>Descr</td>
-        <td style="text-align:center;">Rate</td>
-        <td style="text-align:right;">Qt</td>
+        <td>Item</td>
+        <td style="text-align:right;">Qty</td>
         <td style="text-align:right;">Price</td>
-        <td style="text-align:right;">Tax</td>
         <td style="text-align:right;">Total</td>
       </tr>
     </thead>
     <tbody>
       <tr>
         <td style="word-break:break-word;">${descr}</td>
-        <td style="text-align:center;">A</td>
         <td style="text-align:right;">1</td>
         <td style="text-align:right;">${amount.toFixed(2)}</td>
-        <td style="text-align:right;">16%</td>
         <td style="text-align:right;">${amount.toFixed(2)}</td>
       </tr>
     </tbody>
@@ -1581,11 +1513,10 @@ const SalesReport = () => {
   <div class="divider">${div42da}</div>
 
   <table>
-    <tr class="amtline"><td>VAT</td><td style="text-align:right;">${rcptMoney(vat)}</td></tr>
     <tr class="amtline"><td style="font-weight:800;">Additional Charge  ZMW</td>
         <td style="text-align:right;font-weight:800;">${amount.toFixed(2)}</td></tr>
   </table>
-  ${fiscalFooter}
+  <div class="divider">${div42eq}</div>
   <div class="c" style="margin-top:4px;font-size:10px;">Please settle this additional charge.</div>
 </body>
 </html>`;

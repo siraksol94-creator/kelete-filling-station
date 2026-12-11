@@ -1751,17 +1751,10 @@ const POS = () => {
         totalNet += netExcl;
         lines58.push({ cat, name: item.product_name, qty, price: prc - dcU, rate, netExcl, vat, total: netInc });
         const qtyStr = qty % 1 === 0 ? qty.toFixed(0) : qty.toFixed(2);
-        // v1.13.140 — column set per ZRA meeting 2026-08-21:
-        //   Descr | Cat | Qt | VAT Excl | Rate | VAT | Total
-        //   * Price column dropped (was redundant with per-line Total)
-        //   * VAT Excl = SP − VAT (see netExcl comment above)
         return `<tr>
             <td>${String(item.product_name || '').replace(/</g, '&lt;')}</td>
-            <td style="text-align:center;">${cat}</td>
             <td class="n">${qtyStr}</td>
-            <td class="n">${rcptMoney(netExcl)}</td>
-            <td class="n">${rate}%</td>
-            <td class="n">${rcptMoney(vat)}</td>
+            <td class="n">${rcptMoney(prc - dcU)}</td>
             <td class="n">${rcptMoney(netInc)}</td>
           </tr>`;
       }).join('');
@@ -1980,56 +1973,34 @@ const POS = () => {
 </style>
 </head>
 <body>
-  <div class="c" style="font-size:13px;font-weight:800;letter-spacing:1px;">RED SEA IMPORT &amp; EXPORT (Z) LIMITED</div>
+  <div class="c" style="font-size:13px;font-weight:800;letter-spacing:1px;">${String(businessName || 'KELETE FILLING STATION').toUpperCase()}</div>
   ${businessTpin ? `<div class="c" style="font-size:11px;">TPIN: ${businessTpin}</div>` : ''}
-  ${data.zra_sdc_id ? `<div class="c" style="font-size:11px;">sdcId ${data.zra_sdc_id}</div>` : ''}
   ${bAddress ? `<div class="c" style="font-size:11px;">${String(bAddress).replace(/\n/g, '<br/>').toUpperCase()}</div>` : ''}
   ${bPhone ? `<div class="c" style="font-size:11px;">Tel: ${bPhone}</div>` : ''}
 
-  <!-- v1.13.128h — Title block between THICK dividers (=== not ---).
-       Same divider char used around the item table + fiscal footer, so
-       the receipt reads as one visual system. Fresh sale from POS is
-       always the first (fiscal) print — no COPY/DUPLICATE here.
-       Cashier + Branch below as right-aligned rows. -->
   <div class="divider">${div42eq}</div>
-  <div class="invoice-title">*** TAX INVOICE ***</div>
+  <div class="invoice-title">*** RECEIPT ***</div>
   <div class="divider">${div42eq}</div>
   <table>
     <tr><td>Cashier:</td>
         <td style="text-align:right;font-weight:700;">${String(servedBy || '').toUpperCase()}</td></tr>
     ${branchDepotId ? `<tr><td>Branch:</td><td style="text-align:right;">${branchDepotId}</td></tr>` : ''}
-    <tr><td>Invoice #:</td>
+    <tr><td>Receipt #:</td>
         <td style="text-align:right;font-family:monospace;font-size:10px;">${rcptRef}</td></tr>
     <tr><td>Date:</td>
         <td style="text-align:right;">${dateStr}</td></tr>
-    <tr><td>Buyer TPIN:</td>
-        <td style="text-align:right;font-family:monospace;">${buyerTpin}</td></tr>
-    <tr><td>Buyer Name:</td>
+    <tr><td>Customer:</td>
         <td style="text-align:right;">${String(data.customerName || 'Walk-in').replace(/</g, '&lt;')}</td></tr>
-    ${data.customer_address ? `<tr><td>Address:</td><td style="text-align:right;">${String(data.customer_address).replace(/</g, '&lt;')}</td></tr>` : ''}
     ${data.lpo_number ? `<tr><td>LPO No.:</td><td style="text-align:right;font-family:monospace;font-weight:700;">${String(data.lpo_number).replace(/</g, '&lt;')}</td></tr>` : ''}
-    <tr><td>Currency:</td><td style="text-align:right;">ZMW</td></tr>
   </table>
 
   <div class="divider">${div42eq}</div>
   <table class="items">
-    <colgroup>
-      <col class="desc" />
-      <col class="rate" />
-      <col class="qt" />
-      <col class="net" />
-      <col class="tax" />
-      <col class="vat" />
-      <col class="total" />
-    </colgroup>
     <thead>
       <tr>
-        <td>Descr</td>
-        <td style="text-align:center;">Cat</td>
-        <td class="n">Qt</td>
-        <td class="n">VAT Excl</td>
-        <td class="n">Rate</td>
-        <td class="n">VAT</td>
+        <td>Item</td>
+        <td class="n">Qty</td>
+        <td class="n">Price</td>
         <td class="n">Total</td>
       </tr>
     </thead>
@@ -2038,38 +2009,13 @@ const POS = () => {
   <div class="divider">${div42da}</div>
 
   <table>
-    <tr class="amtline"><td>Total (Excl. Tax)</td><td style="text-align:right;">${rcptMoney(totalNet)}</td></tr>
-    <tr class="amtline"><td>VAT</td><td style="text-align:right;">${rcptMoney(totalVat)}</td></tr>
-    ${/* MTV Uplift (Absorbed) line removed per user 2026-08-18 — customer-facing
-        receipt shows only ZRA-mandated fields (§ Q4 viii/ix of ACCOUNTING PACKAGE
-        SELF-DECLARATION). Excl Tax + VAT still print RRP-based figures so the
-        fiscal record and receipt agree with ZRA's saved values; the sub-total
-        vs Amount Due gap (RRP − sale price) stays hidden. totalMtvUplift is
-        still computed above so Sales Report / Cash Report can surface it
-        internally for margin-erosion visibility. */ ''}
-    <tr class="amtline"><td style="font-weight:800;">Amount Due  ZMW</td>
+    <tr class="amtline"><td style="font-weight:800;">TOTAL  ZMW</td>
         <td style="text-align:right;font-weight:800;">${rcptMoney(data.total)}</td></tr>
     <tr class="amtline"><td>Cash Tendered</td><td style="text-align:right;">${rcptMoney(tendered)}</td></tr>
-    <tr class="amtline"><td>Cash Change</td><td style="text-align:right;">${rcptMoney(change)}</td></tr>
+    <tr class="amtline"><td>Change</td><td style="text-align:right;">${rcptMoney(change)}</td></tr>
   </table>${emptiesBlock(data, div42da)}
-  <table>
-  </table>
 
   <div class="divider">${div42eq}</div>
-  ${qrDataUrl ? `<div class="c" style="margin:4px 0;"><img src="${qrDataUrl}" style="width:38mm;height:38mm;" alt="QR" /></div>` : ''}
-  <div class="divider">${div42eq}</div>
-
-  <table class="fisc">
-    <tr><td>Receipt Number:</td><td style="text-align:right;">${rcptRef}</td></tr>
-    <tr><td colspan="2">Security Data:</td></tr>
-    <tr><td colspan="2">${fmtCode(data.zra_intrl_data)}</td></tr>
-    <tr><td>VSDC Time:</td><td style="text-align:right;">${fmtCode(data.zra_vsdc_rcpt_pbct_date)}</td></tr>
-    <tr><td>Signature:</td><td style="text-align:right;">${fmtCode(data.zra_rcpt_sign)}</td></tr>
-    <tr><td>Serial No.</td><td style="text-align:right;">${fmtCode(deviceSerialNo)}</td></tr>
-    <tr><td colspan="2">sdcId ${fmtCode(data.zra_sdc_id)}</td></tr>
-    <tr><td colspan="2" style="padding-top:3px;">Cash Sales</td></tr>
-    <tr><td colspan="2">CUSTOMER TPIN ${buyerTpin}</td></tr>
-  </table>
   <div class="c" style="margin-top:4px;font-size:10px;">Thank you for your purchase.</div>
 </body>
 </html>`;
@@ -2135,17 +2081,10 @@ const POS = () => {
         totalNet += netExcl;
         lines58.push({ cat, name: item.product_name, qty, price: prc - dcU, rate, netExcl, vat, total: netInc });
         const qtyStr = qty % 1 === 0 ? qty.toFixed(0) : qty.toFixed(2);
-        // v1.13.140 — column set per ZRA meeting 2026-08-21:
-        //   Descr | Cat | Qt | VAT Excl | Rate | VAT | Total
-        //   * Price column dropped (was redundant with per-line Total)
-        //   * VAT Excl = SP − VAT (see netExcl comment above)
         return `<tr>
             <td>${String(item.product_name || '').replace(/</g, '&lt;')}</td>
-            <td style="text-align:center;">${cat}</td>
             <td class="n">${qtyStr}</td>
-            <td class="n">${rcptMoney(netExcl)}</td>
-            <td class="n">${rate}%</td>
-            <td class="n">${rcptMoney(vat)}</td>
+            <td class="n">${rcptMoney(prc - dcU)}</td>
             <td class="n">${rcptMoney(netInc)}</td>
           </tr>`;
       }).join('');
@@ -2359,52 +2298,34 @@ const POS = () => {
 </style>
 </head>
 <body>
-  <div class="c" style="font-size:13px;font-weight:800;letter-spacing:1px;">RED SEA IMPORT &amp; EXPORT (Z) LIMITED</div>
+  <div class="c" style="font-size:13px;font-weight:800;letter-spacing:1px;">${String(businessName || 'KELETE FILLING STATION').toUpperCase()}</div>
   ${businessTpin ? `<div class="c" style="font-size:11px;">TPIN: ${businessTpin}</div>` : ''}
   ${bAddress ? `<div class="c" style="font-size:11px;">${String(bAddress).replace(/\n/g, '<br/>').toUpperCase()}</div>` : ''}
   ${bPhone ? `<div class="c" style="font-size:11px;">Tel: ${bPhone}</div>` : ''}
 
-  <!-- v1.13.128h — Title block between THICK dividers, labels with colons,
-       Invoice No + Date on separate rows to match the other metadata. -->
   <div class="divider">${div42eq}</div>
-  <div class="invoice-title">*** TAX INVOICE ***</div>
+  <div class="invoice-title">*** RECEIPT ***</div>
   <div class="divider">${div42eq}</div>
   <table>
     <tr><td>Cashier:</td>
         <td style="text-align:right;font-weight:700;">${String(servedBy || '').toUpperCase()}</td></tr>
     ${branchDepotId ? `<tr><td>Branch:</td><td style="text-align:right;">${branchDepotId}</td></tr>` : ''}
-    <tr><td>Invoice #:</td>
+    <tr><td>Receipt #:</td>
         <td style="text-align:right;font-family:monospace;font-size:10px;">${String(fmtCode(data.orderNumber)).replace(/^ORD-/, 'INV-')}</td></tr>
     <tr><td>Date:</td>
         <td style="text-align:right;">${dateStr}</td></tr>
-    <tr><td>Buyer TPIN:</td>
-        <td style="text-align:right;font-family:monospace;">${buyerTpin}</td></tr>
-    <tr><td>Buyer Name:</td>
+    <tr><td>Customer:</td>
         <td style="text-align:right;">${String(data.customerName || 'Walk-in').replace(/</g, '&lt;')}</td></tr>
-    ${data.customer_address ? `<tr><td>Address:</td><td style="text-align:right;">${String(data.customer_address).replace(/</g, '&lt;')}</td></tr>` : ''}
     ${data.lpo_number ? `<tr><td>LPO No.:</td><td style="text-align:right;font-family:monospace;font-weight:700;">${String(data.lpo_number).replace(/</g, '&lt;')}</td></tr>` : ''}
-    <tr><td>Currency:</td><td style="text-align:right;">ZMW</td></tr>
   </table>
 
   <div class="divider">${div42eq}</div>
   <table class="items">
-    <colgroup>
-      <col class="desc" />
-      <col class="rate" />
-      <col class="qt" />
-      <col class="net" />
-      <col class="tax" />
-      <col class="vat" />
-      <col class="total" />
-    </colgroup>
     <thead>
       <tr>
-        <td>Descr</td>
-        <td style="text-align:center;">Cat</td>
-        <td class="n">Qt</td>
-        <td class="n">VAT Excl</td>
-        <td class="n">Rate</td>
-        <td class="n">VAT</td>
+        <td>Item</td>
+        <td class="n">Qty</td>
+        <td class="n">Price</td>
         <td class="n">Total</td>
       </tr>
     </thead>
@@ -2413,22 +2334,11 @@ const POS = () => {
   <div class="divider">${div42da}</div>
 
   <table>
-    <tr class="amtline"><td>Total (Excl. Tax)</td><td style="text-align:right;">${rcptMoney(totalNet)}</td></tr>
-    <tr class="amtline"><td>VAT</td><td style="text-align:right;">${rcptMoney(totalVat)}</td></tr>
-    ${/* MTV Uplift (Absorbed) line removed per user 2026-08-18 — customer-facing
-        receipt shows only ZRA-mandated fields (§ Q4 viii/ix of ACCOUNTING PACKAGE
-        SELF-DECLARATION). Excl Tax + VAT still print RRP-based figures so the
-        fiscal record and receipt agree with ZRA's saved values; the sub-total
-        vs Amount Due gap (RRP − sale price) stays hidden. totalMtvUplift is
-        still computed above so Sales Report / Cash Report can surface it
-        internally for margin-erosion visibility. */ ''}
-    <tr class="amtline"><td style="font-weight:800;">Amount Due  ZMW</td>
+    <tr class="amtline"><td style="font-weight:800;">TOTAL  ZMW</td>
         <td style="text-align:right;font-weight:800;">${rcptMoney(data.total)}</td></tr>
     <tr class="amtline"><td>Cash Tendered</td><td style="text-align:right;">${rcptMoney(tendered)}</td></tr>
-    <tr class="amtline"><td>Cash Change</td><td style="text-align:right;">${rcptMoney(change)}</td></tr>
+    <tr class="amtline"><td>Change</td><td style="text-align:right;">${rcptMoney(change)}</td></tr>
   </table>${emptiesBlock(data, div42da)}
-  <table>
-  </table>
 
   <div class="divider">${div42eq}</div>
   <div class="c" style="margin-top:4px;font-size:10px;">Thank you for your purchase.</div>
