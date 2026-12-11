@@ -45,6 +45,9 @@ function currentBranchSlug() {
 // v1.13.53 — Kelete is K-only; the $ hard-code was misleading (showed $0
 // on Send Transfer even though quantities were valued in Kwacha).
 const fmtMoney = (n) => `K${parseFloat(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// SQLite datetime('now') is UTC without a Z — append Z so JS parses it as UTC,
+// then force Zambian (CAT) display regardless of browser locale.
+const fmtDateCAT = (s) => (s ? new Date(String(s).includes('T') ? s : s + 'Z').toLocaleString('en-GB', { timeZone: 'Africa/Lusaka', hour12: false }) : '—');
 const fmtQty   = (n) => parseFloat(n || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
 // v1.9.22 — default the history date range to the last 30 days. Outgoing
@@ -369,7 +372,7 @@ function TransferTable({ rows, loading, direction, onReceive, onCancel, onView }
               <td style={{ ...td, textAlign: 'right' }}>{t.total_items}</td>
               <td style={{ ...td, textAlign: 'right', fontWeight: 700 }}>{fmtMoney(t.total_value)}</td>
               <td style={td}>{statusBadge(t.status)}</td>
-              <td style={td}>{t.created_at ? new Date(t.created_at).toLocaleString() : '—'}</td>
+              <td style={td}>{fmtDateCAT(t.created_at)}</td>
               <td style={td}>{t.created_by_name || '—'}</td>
               <td style={{ ...td, color: t.received_by_name ? '#0f172a' : '#64748b' }}>
                 {t.received_by_name || '—'}
@@ -521,7 +524,13 @@ function CreateTransferModal({ sourceSlug, branches, onClose, onCreated, onError
     setSubmitting(false);
   };
 
-  const destChoices = branches.filter(b => b.slug !== sourceSlug);
+  // Shop-to-shop, fuel-to-fuel: a branch can only transfer to one of its own kind.
+  const sourceBranch = branches.find(b => b.slug === sourceSlug);
+  const sourceType = String(sourceBranch?.business_type || 'fuel').toLowerCase();
+  const destChoices = branches.filter(b =>
+    b.slug !== sourceSlug &&
+    String(b.business_type || 'fuel').toLowerCase() === sourceType
+  );
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200, padding: 16 }}>
@@ -872,7 +881,7 @@ function TransferDetailModal({ transfer, mode, onClose, onSubmit }) {
             <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
               From <strong>{transfer.from_name || transfer.from_slug}</strong> → To <strong>{transfer.to_name || transfer.to_slug}</strong>
               {transfer.created_by_name && <> · Sent by {transfer.created_by_name}</>}
-              {transfer.created_at && <> · {new Date(transfer.created_at).toLocaleString()}</>}
+              {transfer.created_at && <> · {fmtDateCAT(transfer.created_at)}</>}
             </div>
             {transfer.notes && (
               <div style={{ fontSize: 12, color: '#475569', marginTop: 4 }}>Notes: <em>{transfer.notes}</em></div>
