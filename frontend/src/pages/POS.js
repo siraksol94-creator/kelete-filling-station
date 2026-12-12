@@ -2726,13 +2726,13 @@ const POS = () => {
               borderRadius: '50%', animation: 'posFiscalSpin 0.9s linear infinite',
             }} />
             <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: 1.2, color: '#0f172a', textTransform: 'uppercase' }}>
-              Fiscalising with ZRA
+              {zraEnabled ? 'Fiscalising with ZRA' : 'Saving sale'}
             </div>
             <div style={{ fontSize: 30, fontWeight: 800, color: '#15803d', margin: '10px 0 4px', fontVariantNumeric: 'tabular-nums' }}>
               {fiscalElapsed.toFixed(1)}s
             </div>
             <div style={{ fontSize: 12, color: '#64748b', lineHeight: 1.6 }}>
-              Sale is saved. Waiting for the fiscal receipt number.
+              {zraEnabled ? 'Sale is saved. Waiting for the fiscal receipt number.' : 'Writing the sale to the till…'}
             </div>
             {fiscalElapsed >= 5 && (
               <div style={{
@@ -2740,7 +2740,9 @@ const POS = () => {
                 background: '#fffbeb', border: '1px solid #fbbf24',
                 fontSize: 11, color: '#92400e', lineHeight: 1.6,
               }}>
-                Taking longer than usual — the sale is safe, still waiting for ZRA to respond.
+                {zraEnabled
+                  ? 'Taking longer than usual — the sale is safe, still waiting for ZRA to respond.'
+                  : 'Taking longer than usual — the sale is safe, still waiting for the server.'}
               </div>
             )}
           </div>
