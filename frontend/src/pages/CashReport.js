@@ -692,7 +692,12 @@ const CashReport = () => {
           // Liquor: send explicit method splits so backend deriveCRSplits
           // doesn't collapse everything into Cash based on payment_method.
           ...(isLiquorStyle ? { cash_amount: usdAmt, momo_amount: fraAmt, bank_amount: kAmt2 } : {}),
-          description:  form.comment ? `${status} — ${form.comment}` : status,
+          // 2026-12-13 — drop the "Short/Over/OK" suffix on the Cash Book
+          // description: it echoed form.status which went stale between the
+          // first partial count and the final save, and confusingly labelled
+          // a balanced day as "Short". The Cash Report page is where the
+          // Short / Over verdict belongs.
+          description:  form.comment || 'Cash Report',
         };
 
         // Auto-upsert the Cash Book entry (no more "Update?" modal). User
