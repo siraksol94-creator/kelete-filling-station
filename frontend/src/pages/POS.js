@@ -1147,9 +1147,16 @@ const POS = () => {
       // walks the other one to Dispatch.
       try { printPendingOrderTwoCopies(printSnap); } catch (_) { /* non-fatal */ }
     } catch (err) {
-      const msg = err?.response?.data?.error || err?.message || 'Failed to send order to cashier';
-      setBarcodeMsg({ text: msg, type: 'error' });
-      setTimeout(() => setBarcodeMsg(null), 4000);
+      const data = err?.response?.data || {};
+      const msg = data.error || err?.message || 'Failed to send order to cashier';
+      if (data.code === 'CASH_REPORT_DUE') {
+        if (await ui.confirm({ title: 'Cash Report not saved', text: msg, okLabel: 'Go to Cash Report', cancelLabel: 'Stay here', danger: true })) {
+          window.location.href = '/pos/cash-report';
+        }
+      } else {
+        setBarcodeMsg({ text: msg, type: 'error' });
+        setTimeout(() => setBarcodeMsg(null), 4000);
+      }
     }
   };
 
@@ -1531,8 +1538,18 @@ const POS = () => {
         }
       } catch (err) { /* keep current */ }
     } catch (err) {
-      const msg = err.response?.data?.error || err.message || 'Unknown error';
-      ui.alert(`Checkout failed: ${msg}`);
+      const data = err.response?.data || {};
+      const msg = data.error || err.message || 'Unknown error';
+      // 2026-12-12 — shop till blocked by an unsaved earlier-day Cash Report.
+      // Offer a one-click jump to the Cash Report page so the cashier can
+      // count the drawer without hunting through the menu.
+      if (data.code === 'CASH_REPORT_DUE') {
+        if (await ui.confirm({ title: 'Cash Report not saved', text: msg, okLabel: 'Go to Cash Report', cancelLabel: 'Stay here', danger: true })) {
+          window.location.href = '/pos/cash-report';
+        }
+      } else {
+        ui.alert(`Checkout failed: ${msg}`);
+      }
     } finally {
       // finally, not the success path: a stuck overlay at a busy till is
       // worse than the problem it solves, so it lifts on every outcome —

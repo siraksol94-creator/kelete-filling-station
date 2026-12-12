@@ -1022,21 +1022,19 @@ const CashReport = () => {
         <PageHero icon={<FiSave />} title={t('cashReport')} subtitle={t('cashReportSubtitle')}
           actions={<button type="button" className="k-fc-btn-hero" onClick={openPrintPreview}><FiPrinter size={15} /> {t('print')}</button>} />
         {dueReports.length > 0 && (
-          <section className="k-due" aria-labelledby="k-due-title">
-            <h2 id="k-due-title">Cash reports not saved yet ({dueReports.length})</h2>
-            <p>These cashiers sold on these days but no cash report was saved. They cannot sell on a new day until it is.</p>
-            <ul>
+          <div role="alert" className="no-print" style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fca5a5', color: '#7f1d1d', fontSize: 13 }}>
+            <b>Blocked: {dueReports.length} {dueReports.length === 1 ? 'cashier must' : 'cashiers must'} save a previous day's Cash Report.</b> These cashiers cannot start a new day's sales until the report is saved. Click one to open its drawer and count.
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
               {dueReports.map(m => (
-                <li key={`${m.cashier_id}-${m.date}`}>
-                  <strong>{m.cashier_name}</strong>
-                  <span>{m.date}</span>
-                  <span>{m.count} sale{m.count === 1 ? '' : 's'}</span>
-                  <span className="k-due-money">{fmtKwacha(m.total)}</span>
-                  <button type="button" onClick={() => openDue(m)} aria-label={`Open the cash report for ${m.cashier_name} on ${m.date}`}>Open</button>
-                </li>
+                <button key={`${m.cashier_id}-${m.date}`} type="button"
+                  onClick={() => openDue(m)}
+                  aria-label={`Open the cash report for ${m.cashier_name} on ${m.date}`}
+                  style={{ fontSize: 12.5, padding: '6px 10px', borderRadius: 6, border: '1px solid #fca5a5', background: '#fff', color: '#7f1d1d', cursor: 'pointer', fontWeight: 600 }}>
+                  {m.cashier_name} · {formatDate(m.date)} · {m.count} sale{m.count === 1 ? '' : 's'} · {fmtKwacha(m.total)}
+                </button>
               ))}
-            </ul>
-          </section>
+            </div>
+          </div>
         )}
         <div className="k-pr-toolbar">
           <div className="k-pr-dates">

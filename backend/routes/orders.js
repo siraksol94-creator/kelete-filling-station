@@ -568,12 +568,25 @@ router.post('/', auth, async (req, res) => {
       const bt = db.prepare('SELECT business_type FROM business_settings ORDER BY id ASC LIMIT 1').get();
       isShop = String(bt?.business_type || '').toLowerCase() === 'grocery';
     } catch (_) { /* older book: treated as a fuel station, as before */ }
-    // 2026-12-09 — at a shop, a sale belongs to the cashier's open day until
-    // their cash report for it is saved (services/shopDay.js). An
-    // Administrator's back-dated sale keeps the date it was given.
+    // 2026-12-12 — at a shop, block the till if the cashier has a previous
+    // day with sales and no saved Cash Report. The old behaviour (absorb
+    // new sales into the open day via shopDay.openDayFor) silently posted
+    // today's sales under yesterday's date and left operators wondering
+    // why Sales Report → Today was empty. A back-dated administrator sale
+    // (sale_date set) bypasses this.
     if (isShop && !(req.body && req.body.sale_date)) {
+      const due = require('../services/shopTill').cashReportDue(db, req.user.id, req.user.tenantId);
+      if (due) {
+        return res.status(400).json({
+          error: `Save your Cash Report for ${due.date} first (${due.count} sale${due.count === 1 ? '' : 's'}, K${due.total.toFixed(2)}). A new day cannot start until that one is counted and saved.`,
+          code: 'CASH_REPORT_DUE',
+          due,
+        });
+      }
+      // Still stamp business_date to today's Zambian date so the sale
+      // lands on the correct day in all reports.
       try {
-        req._shopOpenDay = require('../services/shopDay').openDayFor(db, req.user.id, require('../config/businessTime').businessDate());
+        req._shopOpenDay = require('../config/businessTime').businessDate();
       } catch (_) { req._shopOpenDay = null; }
     }
     if (req.headers['x-skip-shift-gate'] !== '1' && !isShop) {
