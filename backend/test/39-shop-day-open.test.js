@@ -1,5 +1,8 @@
-// A shop cashier's day stays open until their cash report is saved
-// (decision 2026-12-09): new sales go into it, even after midnight.
+// A shop cashier is blocked from selling on a new day while an earlier
+// day's Cash Report is unsaved (decision 2026-12-12 — replaces the earlier
+// "absorb into open day" rule from 2026-12-09, which silently back-dated
+// today's sales onto yesterday and left operators wondering why Sales
+// Report → Today was empty).
 const { setupEnv } = require('./helpers/harness');
 setupEnv();
 
@@ -31,29 +34,24 @@ before(async () => {
 });
 after(async () => { await app.close(); });
 
-test("yesterday not reported: today's sale joins yesterday's open day", async () => {
+test("yesterday not reported: today's sale is refused with code CASH_REPORT_DUE", async () => {
   const first = ok(await sale(20), 'sale 1');
   app.db.prepare('UPDATE orders SET business_date = ? WHERE id = ?').run(yesterday(), first.id);
-  const second = ok(await sale(30), 'sale 2');
-  assert.equal(app.db.prepare('SELECT business_date FROM orders WHERE id = ?').get(second.id).business_date, yesterday());
-  const open = ok(await app.request('GET', '/api/cash-reports/open-days', { token: T() }), 'open');
-  assert.equal(open.length, 1);
-  assert.equal(open[0].date, yesterday());
-  assert.equal(open[0].sales, 2);
-  assert.equal(open[0].amount, 50);
-  // The Cash Report for yesterday counts both, even when the screen also
-  // sends yesterday's clock-time range (the second sale was rung up today).
-  const y = yesterday();
-  const d = (await app.request('GET', `/api/cash-reports/daily?date=${y}&cashier_id=${staff.users.owner.id}&from_utc=${y}%2000:00:00&to_utc=${y}%2023:59:59`, { token: T() })).body;
-  assert.equal(d.total_revenue, 50);
-  const t = (await app.request('GET', `/api/cash-reports/daily?date=${today()}&cashier_id=${staff.users.owner.id}`, { token: T() })).body;
-  assert.equal(t.total_revenue, 0, 'not counted again today');
+  const blocked = await sale(30);
+  assert.equal(blocked.status, 400, blocked.text);
+  assert.equal(blocked.body.code, 'CASH_REPORT_DUE');
+  assert.equal(blocked.body.due.date, yesterday());
+  assert.equal(blocked.body.due.count, 1);
+  assert.equal(blocked.body.due.total, 20);
+  // The refused sale leaves no order behind.
+  const count = app.db.prepare("SELECT COUNT(*) AS n FROM orders WHERE created_by = ?").get(staff.users.owner.id).n;
+  assert.equal(count, 1, 'only the first sale is on the books');
 });
 
-test("once yesterday's cash report is saved, the next sale is today's", async () => {
+test("once yesterday's cash report is saved, today's sale goes through under today", async () => {
   app.db.prepare('INSERT INTO cash_reports (date, cashier_id) VALUES (?, ?)').run(yesterday(), staff.users.owner.id);
-  const third = ok(await sale(40), 'sale 3');
-  assert.equal(app.db.prepare('SELECT business_date FROM orders WHERE id = ?').get(third.id).business_date, today());
+  const next = ok(await sale(40), 'sale after save');
+  assert.equal(app.db.prepare('SELECT business_date FROM orders WHERE id = ?').get(next.id).business_date, today());
   const open = ok(await app.request('GET', '/api/cash-reports/open-days', { token: T() }), 'open');
   assert.deepEqual(open.map((d) => d.date), [today()]);
 });
