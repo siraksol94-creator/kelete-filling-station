@@ -671,6 +671,7 @@ export const getSalesCashiers = (date, from, to, fromUtc, toUtc) => {
 };
 // Shops: days with sales still waiting for a cash report → { shop, missing: [{ cashier_id, cashier_name, date, count, total }] }
 export const getMissingCashReports = () => api.get('/cash-reports/missing');
+export const getMyCashDue = () => api.get('/cash-reports/my-due');
 // v1.10.9 — admin-gated delete of a saved cash report row.
 export const deleteCashReport = (id) => api.delete(`/cash-reports/${id}`);
 

@@ -49,6 +49,21 @@ router.get('/missing', auth, readOnlyGuard, (req, res) => {
   }
 });
 
+// 2026-12-13 — the Cash-Report-Due state for the logged-in cashier only.
+// POS reads this on load and after each sale to decide whether to even show
+// the Fiscalising/Saving overlay: if `due` is set, the POS blocks the Pay
+// button and shows the Cash Report modal straight away instead of opening
+// the overlay for a request that will come back 400 CASH_REPORT_DUE.
+router.get('/my-due', auth, readOnlyGuard, (req, res) => {
+  try {
+    if (!shopTill.isShop(db)) return res.json({ due: null });
+    const due = shopTill.cashReportDue(db, req.user.id, req.user.tenantId);
+    res.json({ due });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Get distinct cashiers that have submitted cash reports (for filter dropdown)
 router.get('/users', auth, readOnlyGuard, (req, res) => {
   try {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { isHqHost, getInventory, createOrder, getSettings, openCashDrawer, printReceipt, getQuickItems, addQuickItem, removeQuickItem, getCustomers, createCustomer, createDiscountRequest, getDiscountRequest, cancelDiscountRequest, getCurrentFxRate, triggerSyncNow, getEmptyVoucher, listEmptyVouchers, lookupZraCustomer } from '../services/api';
+import { isHqHost, getInventory, createOrder, getSettings, openCashDrawer, printReceipt, getQuickItems, addQuickItem, removeQuickItem, getCustomers, createCustomer, createDiscountRequest, getDiscountRequest, cancelDiscountRequest, getCurrentFxRate, triggerSyncNow, getEmptyVoucher, listEmptyVouchers, lookupZraCustomer, getMyCashDue } from '../services/api';
 import { isFuelSystemItem, isFuelItem, sellsHere } from '../ux/itemRules';
 import { branchKind } from '../ux/branchType';
 import { useAuth } from '../context/AuthContext';
@@ -119,6 +119,12 @@ const POS = () => {
   // "zero-rated" invoice with no ZRA validation would be silently non-
   // compliant, so we simply don't offer the option at that branch.
   const [zraEnabled, setZraEnabled] = useState(false);
+  // 2026-12-13 — shop-till Cash-Report-Due pre-check. Populated by the /my-due
+  // endpoint on mount and after each sale. When set, Pay/Send-to-Cashier skip
+  // the Fiscalising overlay and jump straight to the "save your Cash Report"
+  // modal — the server will reject the sale anyway with CASH_REPORT_DUE, so
+  // flashing the overlay for a sale that cannot happen is pure noise.
+  const [cashDue, setCashDue] = useState(null);
   // Currency mode (Phase 2 gate). 'K' = single Kwacha flow (lusaka1, mansa1).
   // 'USD+FRA' = dual-currency flow (kassumbalesa1) — unlocks the Cash FRA
   // receive field and the Change USD / Change FRA split on the Pay modal.
@@ -536,6 +542,13 @@ const POS = () => {
         setQuickItems(qi);
         setQuickSyncIds(new Set(qi.map(q => q.product_sync_id)));
       } catch (err) { /* ignore */ }
+      // 2026-12-13 — pre-fetch the shop-till Cash-Report-Due state for this
+      // cashier. Pay/Send-to-Cashier read it to avoid opening the overlay
+      // for a sale the server will refuse (CASH_REPORT_DUE).
+      try {
+        const res = await getMyCashDue();
+        setCashDue(res.data?.due || null);
+      } catch (err) { /* fuel station or older API: leave null */ }
       try {
         const res = await getCustomers();
         setCustomers(res.data || []);
@@ -1096,6 +1109,13 @@ const POS = () => {
   // [[project-kelete-stock-deduction-timing]]).
   const handleSendToCashier = async () => {
     if (cart.length === 0) return;
+    if (cashDue) {
+      const msg = `Save your Cash Report for ${cashDue.date} first (${cashDue.count} sale${cashDue.count === 1 ? '' : 's'}, K${Number(cashDue.total).toFixed(2)}). A new day cannot start until that one is counted and saved.`;
+      if (await ui.confirm({ title: 'Cash Report not saved', text: msg, okLabel: 'Go to Cash Report', cancelLabel: 'Stay here', danger: true })) {
+        window.location.href = '/pos/cash-report';
+      }
+      return;
+    }
     try {
       const res = await createOrder({
         customer_name: customerName,
@@ -1311,6 +1331,17 @@ const POS = () => {
 
   const handleCheckout = async (override) => {
     if (cart.length === 0) return;
+    // 2026-12-13 — pre-check: skip the overlay entirely if the till is
+    // blocked. Otherwise the user watches "Saving sale…" spin for a sale
+    // the server will refuse. The modal here has the same text and jump as
+    // the reactive catch below.
+    if (cashDue) {
+      const msg = `Save your Cash Report for ${cashDue.date} first (${cashDue.count} sale${cashDue.count === 1 ? '' : 's'}, K${Number(cashDue.total).toFixed(2)}). A new day cannot start until that one is counted and saved.`;
+      if (await ui.confirm({ title: 'Cash Report not saved', text: msg, okLabel: 'Go to Cash Report', cancelLabel: 'Stay here', danger: true })) {
+        window.location.href = '/pos/cash-report';
+      }
+      return;
+    }
     setFiscalising({ at: Date.now() });
     try {
       // The credit-sale modal now passes { usd, fra, k } (triple-currency).
@@ -2698,6 +2729,26 @@ const POS = () => {
   return (
     <>
       {dialog}
+      {/* 2026-12-13 — persistent banner when the till is blocked by an unsaved
+          earlier-day Cash Report. Click goes straight to the Cash Report page.
+          The till also refuses sales (CASH_REPORT_DUE), but the banner means
+          the cashier sees the problem before they reach Pay. */}
+      {cashDue && (
+        <div
+          role="alert" className="no-print"
+          onClick={() => { window.location.href = '/pos/cash-report'; }}
+          style={{
+            position: 'sticky', top: 0, zIndex: 50,
+            padding: '10px 16px', background: '#fef2f2', borderBottom: '1px solid #fca5a5',
+            color: '#7f1d1d', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+          }}>
+          <span>
+            <b>Blocked:</b> Save your Cash Report for {cashDue.date} first ({cashDue.count} sale{cashDue.count === 1 ? '' : 's'}, K{Number(cashDue.total).toFixed(2)}). A new day cannot start until that one is counted and saved.
+          </span>
+          <span style={{ fontWeight: 700, textDecoration: 'underline', whiteSpace: 'nowrap' }}>Open Cash Report →</span>
+        </div>
+      )}
       {/* 2026-08-27 — fiscalisation overlay.
           Sits above EVERYTHING (sidebar included, hence the fixed inset
           and the very high z-index) so no product, menu item or scan can
