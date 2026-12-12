@@ -1,9 +1,9 @@
 import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { getPossibleDuplicates, dismissPossibleDuplicate, getOrders, getOrder, reverseOrder, reverseOrderItem, getSettings, getOrderProductSummary, getProductBreakdown, printReport, printReceipt, getSalesCashiers, getCategories, getMainCategories, createDebitNote, getOrderDebitNotes, retryOrderZra, markCnPrinted } from '../services/api';
+import { getOrders, getOrder, reverseOrder, reverseOrderItem, getSettings, getOrderProductSummary, getProductBreakdown, printReport, printReceipt, getSalesCashiers, getCategories, getMainCategories, createDebitNote, getOrderDebitNotes, retryOrderZra, markCnPrinted } from '../services/api';
 import ExportButtons from '../components/ExportButtons';
 import CategoryFilter from '../components/CategoryFilter';
-import { FiFileText, FiShoppingCart, FiEye, FiRotateCcw, FiX, FiPrinter, FiDownload, FiRefreshCw, FiAlertTriangle, FiSearch } from 'react-icons/fi';
+import { FiFileText, FiShoppingCart, FiEye, FiRotateCcw, FiX, FiPrinter, FiDownload, FiRefreshCw, FiSearch } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -99,14 +99,6 @@ const SalesReport = () => {
   //
   // Flip this to true to bring both back — it is the only edit needed.
   const SHOW_MARGIN_COLUMNS = false;
-
-  // v1.13.155 — possible duplicate sales. Pairs whose items, quantities,
-  // total and cashier all match within 60 seconds. The seconds gap rides on
-  // each pair because that is what a person judges by: six seconds is a
-  // duplicate, twenty-nine is two customers at opening time.
-  const [dupes, setDupes] = useState([]);
-  const [dupesOpen, setDupesOpen] = useState(false);
-  const [dismissing, setDismissing] = useState(null);
 
   const [itemSummary, setItemSummary] = useState([]);
   const [itemSummaryLoading, setItemSummaryLoading] = useState(false);
@@ -206,51 +198,6 @@ const SalesReport = () => {
     fetchItemSummary();
   }, [activeTab, fetchItemSummary]);
 
-  // Same date range as the report itself, so the banner always describes the
-  // period on screen rather than "today" regardless of the filter.
-  const fetchDupes = useCallback(async () => {
-    try {
-      const fromUTC = dateFrom ? toSqliteUTC(new Date(`${dateFrom}T00:00:00`)) : '';
-      const toUTC   = dateTo   ? toSqliteUTC(new Date(`${dateTo}T23:59:59`)) : '';
-      const { data } = await getPossibleDuplicates(fromUTC, toUTC);
-      setDupes(data?.pairs || []);
-    } catch (e) {
-      setDupes([]);   // never let a review aid break the report
-    }
-  }, [dateFrom, dateTo]);
-
-  useEffect(() => { fetchDupes(); }, [fetchDupes]);
-
-  // Every order that is half of a suspect pair, so a row can mark itself.
-  const dupeSyncIds = useMemo(() => {
-    const m = new Map();
-    for (const p of dupes) {
-      m.set(p.a_sync_id, p);
-      m.set(p.b_sync_id, p);
-    }
-    return m;
-  }, [dupes]);
-
-  const handleDismissDupe = async (p) => {
-    if (!(await ui.confirm({
-      title: `Mark ${p.a_number} and ${p.b_number} as not duplicates?`,
-      text: `Both sales stay exactly as they are — nothing is reversed, deleted or `
-      + `refunded. This only stops the warning appearing again.`,
-      okLabel: 'Not duplicates',
-    }))) return;
-    setDismissing(p.pair_key);
-    try {
-      await dismissPossibleDuplicate({
-        order_a_sync_id: p.a_sync_id, order_b_sync_id: p.b_sync_id,
-        order_a_number: p.a_number,   order_b_number: p.b_number,
-      });
-      setDupes(list => list.filter(x => x.pair_key !== p.pair_key));
-    } catch (e) {
-      ui.alert(e?.response?.data?.error || 'Could not save that.');
-    } finally {
-      setDismissing(null);
-    }
-  };
 
   // 2026-09-23 — find a sale by EITHER number.
   //
@@ -2066,68 +2013,6 @@ const SalesReport = () => {
         );
       })()}
 
-      {/* v1.13.155 — possible duplicates. Sits above the tabs so it is seen
-          before the day is closed, not found afterwards. Renders nothing at
-          all when there is nothing to review. */}
-      {dupes.length > 0 && (
-        <div style={{
-          border: '1px solid #fcd34d', background: '#fffbeb', borderRadius: 12,
-          padding: '14px 16px', marginBottom: 18,
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <FiAlertTriangle size={17} style={{ color: '#b45309', flex: 'none' }} />
-            <strong style={{ color: '#92400e', fontSize: 14 }}>
-              {dupes.length} possible duplicate{dupes.length > 1 ? 's' : ''} — review before closing the day
-            </strong>
-            <button onClick={() => setDupesOpen(o => !o)}
-              style={{ marginLeft: 'auto', padding: '6px 14px', borderRadius: 8, border: '1px solid #fcd34d', background: '#fff', color: '#92400e', cursor: 'pointer', fontSize: 12.5, fontWeight: 700 }}>
-              {dupesOpen ? 'Hide' : 'Show'}
-            </button>
-          </div>
-
-          {dupesOpen && (
-            <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {dupes.map(p => (
-                <div key={p.pair_key} style={{
-                  display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap',
-                  padding: '10px 12px', background: '#fff', border: '1px solid #fde68a', borderRadius: 9,
-                }}>
-                  <span style={{ fontFamily: 'var(--k-font-mono)', fontSize: 12.5, fontWeight: 700, color: '#0f172a' }}>
-                    {fmtInvoiceNo(p.a_number)} → {fmtInvoiceNo(p.b_number)}
-                  </span>
-                  <span style={{ fontWeight: 700, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>
-                    {curSym}{(parseFloat(p.total) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </span>
-                  {p.first_item && (
-                    <span style={{ fontSize: 12.5, color: '#64748b' }}>{p.first_item}</span>
-                  )}
-                  {/* The gap is the whole point. Six seconds is a duplicate;
-                      twenty-nine is two customers at opening time. No threshold
-                      can tell those apart — a person reading this number can. */}
-                  <span style={{
-                    fontSize: 12.5, fontWeight: 800, fontVariantNumeric: 'tabular-nums',
-                    color: p.secs_apart <= 15 ? '#b91c1c' : '#b45309',
-                  }}>
-                    {p.secs_apart} second{p.secs_apart === 1 ? '' : 's'} apart
-                  </span>
-                  <button
-                    onClick={() => handleDismissDupe(p)}
-                    disabled={dismissing === p.pair_key}
-                    title="Both sales stay as they are. This only stops the warning."
-                    style={{ marginLeft: 'auto', padding: '6px 14px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: '#334155', cursor: dismissing === p.pair_key ? 'wait' : 'pointer', fontSize: 12.5, fontWeight: 700 }}>
-                    {dismissing === p.pair_key ? 'Saving…' : 'Reviewed — not duplicates'}
-                  </button>
-                </div>
-              ))}
-              <div style={{ fontSize: 11.5, color: '#92400e', paddingLeft: 2 }}>
-                To undo a sale use its <strong>Reverse</strong> button in the table below.
-                “Reviewed” changes nothing — it only hides the warning.
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Tabs */}
       <div className="k-fc-tabs" role="tablist" aria-label="Sales Report">
         {[
@@ -2182,8 +2067,6 @@ const SalesReport = () => {
                 {filtered.flatMap(order => {
                   // v1.13.50 — per-order COGS + profit. Backend attaches cogs
                   // via stock_movements.cost_at_sale; profit = total − cogs.
-                  // v1.13.155 — is this row half of a suspect pair?
-                  const dupePair = dupeSyncIds.get(order.sync_id) || null;
                   const rowCogs   = parseFloat(order.cogs || 0);
                   const rowProfit = parseFloat(order.total_amount || 0) - rowCogs;
                   const sdcSuffix = String(order.zra_sdc_id || '').replace(/^SDC/i, '');
@@ -2196,21 +2079,9 @@ const SalesReport = () => {
                   const saleRow = (
                     <tr key={`s-${order.id}`} style={{
                       opacity: order.status === 'Reversed' ? 0.6 : 1,
-                      // v1.13.155 — an amber bar down the left edge joins the
-                      // two halves of a suspect pair, so the eye catches them
-                      // together rather than as two unrelated rows.
-                      ...(dupePair ? { background: '#fffbeb', boxShadow: 'inset 3px 0 0 #f59e0b' } : {}),
                     }}>
                       <td>
-                        <InvoiceNo order={order}>
-                          {dupePair && (
-                            <span
-                              title={`Same items and total as ${fmtInvoiceNo(dupePair.a_sync_id === order.sync_id ? dupePair.b_number : dupePair.a_number)}, ${dupePair.secs_apart} seconds apart. Review before closing.`}
-                              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 8, padding: '1px 7px', borderRadius: 5, background: '#fef3c7', color: '#92400e', fontSize: 10.5, fontWeight: 800, whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
-                              <FiAlertTriangle size={10} /> possible duplicate
-                            </span>
-                          )}
-                        </InvoiceNo>
+                        <InvoiceNo order={order} />
                       </td>
                       <td>{formatDate(order.created_at)}</td>
                       <td className="k-sr-cust">{order.customer_name || 'Walk-in'}</td>

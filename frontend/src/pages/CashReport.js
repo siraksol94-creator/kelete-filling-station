@@ -1092,15 +1092,16 @@ const CashReport = () => {
               ? 'linear-gradient(135deg,#15803d,#166534)'
               : 'linear-gradient(135deg,#dc2626,#b91c1c)';
           const diffShadow = isOk || diff > 0 ? '#16a34a40' : '#dc262640';
-          const hideExpected = blindCount && editMode && !savedReportId;
-          const tiles = hideExpected ? [
-            { key: 'expected', label: 'Total Expected', big: '—', sub: 'shown once the count is saved', bg: 'linear-gradient(135deg,#334155,#1e293b)', shadow: '#0f172a30' },
-            { key: 'received', label: 'Total Cash Received', big: fmt(totalReceived), sub: methodsLabel, bg: 'linear-gradient(135deg,#15803d,#166534)', shadow: '#16a34a40' },
-            { key: 'diff', label: 'Difference', big: '—', sub: 'shown once the count is saved', bg: 'linear-gradient(135deg,#334155,#1e293b)', shadow: '#0f172a30' },
-          ] : [
+          // 2026-12-13 — always show Total Expected up front (asked by user).
+          // Difference still hides until the cashier types anything, so the
+          // "Short / Over" state does not jump around while they count.
+          const anyCounted = !blindCount || !!savedReportId || hasMoney(form.k_received, form.usd_received, form.fra_received);
+          const tiles = [
             { key: 'expected', label: 'Total Expected',       big: fmt(totalExpected), sub: methodsLabel,                 bg: 'linear-gradient(135deg,#2563eb,#1d4ed8)', shadow: '#2563eb40' },
             { key: 'received', label: 'Total Cash Received',  big: fmt(totalReceived), sub: methodsLabel,                 bg: 'linear-gradient(135deg,#15803d,#166534)', shadow: '#16a34a40' },
-            { key: 'diff',     label: 'Difference',           big: `${diff > 0 ? '+' : diff < 0 ? '-' : ''}${fmt(Math.abs(diff))}`, sub: status, bg: diffBg, shadow: diffShadow },
+            anyCounted
+              ? { key: 'diff', label: 'Difference', big: `${diff > 0 ? '+' : diff < 0 ? '-' : ''}${fmt(Math.abs(diff))}`, sub: status, bg: diffBg, shadow: diffShadow }
+              : { key: 'diff', label: 'Difference', big: '—', sub: 'shown once you start counting', bg: 'linear-gradient(135deg,#334155,#1e293b)', shadow: '#0f172a30' },
           ];
           return tiles.map(t => (
             <div key={t.key} style={{ borderRadius: 12, padding: '14px 18px', background: t.bg, color: '#fff', boxShadow: `0 4px 16px ${t.shadow}`, position: 'relative', overflow: 'hidden' }}>
@@ -1404,7 +1405,7 @@ const CashReport = () => {
                     <span style={{ fontWeight: 800, fontSize: 17, color: c.color, whiteSpace: 'nowrap', textAlign: 'right', paddingTop: 4 }}>{fmt(totalCashIn)}</span>
 
                     <span style={{ color: '#475569', fontSize: 11, paddingTop: 2 }}>Expected sales (POS)</span>
-                    <span style={{ color: '#475569', fontWeight: 500, fontSize: 12, whiteSpace: 'nowrap', textAlign: 'right', paddingTop: 2 }}>{blind ? 'after counting' : fmt(c.posExp)}</span>
+                    <span style={{ color: '#475569', fontWeight: 500, fontSize: 12, whiteSpace: 'nowrap', textAlign: 'right', paddingTop: 2 }}>{fmt(c.posExp)}</span>
                   </div>
                 </div>
 
