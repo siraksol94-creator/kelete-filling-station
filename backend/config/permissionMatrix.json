@@ -39,7 +39,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 475,
+ "endpoint_count": 474,
  "endpoints": [
   {
    "method": "GET",
@@ -1100,6 +1100,21 @@
    ],
    "screens": [
     "pos/cash-report"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/cash-reports/my-due",
+   "perms": [
+    "POS",
+    "POS:Add",
+    "POS:Delete",
+    "POS:Edit",
+    "POS:View",
+    "Sales"
+   ],
+   "screens": [
+    "pos"
    ]
   },
   {
@@ -4589,36 +4604,6 @@
    ],
    "screens": [
     "pos/cashier"
-   ]
-  },
-  {
-   "method": "POST",
-   "path": "/orders/possible-duplicates/dismiss",
-   "perms": [
-    "Reports",
-    "Sales",
-    "SalesReport:Add",
-    "SalesReport:Delete",
-    "SalesReport:Edit",
-    "SalesReport:View"
-   ],
-   "screens": [
-    "pos/sales-report"
-   ]
-  },
-  {
-   "method": "GET",
-   "path": "/orders/possible-duplicates",
-   "perms": [
-    "Reports",
-    "Sales",
-    "SalesReport:Add",
-    "SalesReport:Delete",
-    "SalesReport:Edit",
-    "SalesReport:View"
-   ],
-   "screens": [
-    "pos/sales-report"
    ]
   },
   {
