@@ -1099,3 +1099,7 @@ router.delete('/transfers/:id', auth, (req, res) => {
 
 router.computeCashBookStats = computeCashBookStats;
 module.exports = router;
+// Exported so the HR drawer-guard uses the exact same balance the Cash
+// Book UI shows (including AP, capital, dividend, loans, transfers and
+// the Liquor K-only vs multi-currency column fallback).
+module.exports.computeCashBookStats = computeCashBookStats;

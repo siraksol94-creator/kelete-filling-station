@@ -14,6 +14,7 @@ const syncConfig = require('../config/syncConfig');
 const { businessDate } = require('../config/businessTime');
 const { payroll, approvedLines, monthBounds, ADDITION_KINDS, DEDUCTION_KINDS, r2 } = require('../services/hrPayroll');
 const { postVoucher, cancelVoucher, salaryDescription, remittanceDescription, method } = require('../services/hrCashBook');
+const { computeCashBookStats } = require('./cashBook');
 const { extFor, checkStoredFile } = require('../utils/uploadSafety');
 const { ZAMBIAN_BANKS } = require('../services/zambiaBanks');
 
@@ -319,29 +320,22 @@ router.post('/payroll/:period/approve', wrap((req, res) => {
   const p = payroll(db, period);
   const targets = p.lines.filter((l) => !l.paid && (all || ids.includes(l.staff_sync_id)));
   if (!targets.length) return fail(res, 400, all ? 'Everyone is already approved.' : 'That person is already approved.');
-  // Drawer guard: refuse to overdraw Cash / Bank / Mobile money. Caller may
-  // pass force_overdraw: true after confirming the warning. Reads are
-  // scoped to this tenant (cash_book / cash_receipts / payment_vouchers
-  // all carry tenant_id; the Cash Book routes filter the same way).
+  // Drawer guard: refuse to overdraw Cash / Bank / Mobile money. Caller
+  // may pass force_overdraw: true after confirming the warning. We read
+  // the balance from the Cash Book's own computeCashBookStats so the
+  // number in the dialog always matches the number on the Cash Book
+  // (same tenant scope, same Liquor K-only vs multi-currency fallback,
+  // same AP / capital / dividend / loan / transfer rollup).
   if (!force_overdraw) {
     const batchTotal = targets.reduce((t, l) => t + Math.max(0, Number(l.net) || 0), 0);
     if (batchTotal > 0.004) {
       const m = method(paid_from);
-      const col = m === 'Bank' ? 'bank_amount' : m === 'Mobile money' ? 'momo_amount' : 'cash_amount';
-      const ref = m === 'Bank' ? 'OB-BANK' : m === 'Mobile money' ? 'OB-MOMO' : 'OB-CASH';
-      const tenantId = syncConfig.getTenantId(req);
-      const openingRows = db.prepare(
-        "SELECT reference, COALESCE(receipt_amount, 0) AS amount FROM cash_book WHERE type = 'opening' AND deleted_at IS NULL AND tenant_id = ?"
-      ).all(tenantId);
-      const opening = openingRows.reduce((t, r) => {
-        const rr = String(r.reference || '').toUpperCase();
-        if (rr === ref) return t + parseFloat(r.amount);
-        if (ref === 'OB-CASH' && rr === 'OB') return t + parseFloat(r.amount);
-        return t;
-      }, 0);
-      const inflow  = db.prepare(`SELECT COALESCE(SUM(${col}), 0) AS t FROM cash_receipts    WHERE date <= ? AND deleted_at IS NULL AND tenant_id = ?`).get(d, tenantId).t;
-      const outflow = db.prepare(`SELECT COALESCE(SUM(${col}), 0) AS t FROM payment_vouchers WHERE date <= ? AND deleted_at IS NULL AND tenant_id = ?`).get(d, tenantId).t;
-      const balance = r2(opening + parseFloat(inflow) - parseFloat(outflow));
+      const key = m === 'Bank' ? 'bank' : m === 'Mobile money' ? 'momo' : 'cash';
+      let balance = 0;
+      try {
+        const stats = computeCashBookStats({ tenantId: syncConfig.getTenantId(req), slug: '', from: '', to: d, isHq: false });
+        balance = r2(Number(stats?.currentByMethod?.[key]) || 0);
+      } catch (_) { balance = 0; }
       if (balance < batchTotal - 0.004) {
         const fmt = (n) => `K${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
         return fail(res, 409, `${m} has ${fmt(balance)} but this batch needs ${fmt(batchTotal)}. Top it up first, or re-send with force_overdraw: true to pay anyway.`);
