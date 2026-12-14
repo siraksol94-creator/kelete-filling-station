@@ -32,7 +32,8 @@ export default function DashTray({ onNavigate = () => {}, scope = 'station' }) {
     hq,
     kind,
     canPos: hasPageAccess('POS'),
-    canVouchers: hasPageAccess('EmptyVouchers'),
+    // Kelete filling station — no empty-voucher (bottle-return) concept.
+    canVouchers: false,
     scope,
   });
   const showVouchers = tiles.includes('vouchers');

@@ -3195,11 +3195,10 @@ const POS = () => {
             )}
           </div>
 
-          {/* v1.13.69 — Empty voucher redemption box with split search.
-              Type any part of the voucher number, name or phone; picker
-              shows matching ACTIVE vouchers. Claimed/void never appear.
-              Separate from Customer field so walk-in cash sales can
-              still redeem a voucher. */}
+          {/* Empty voucher redemption — hidden in Kelete (no bottle-return
+              concept at a filling station). Backend endpoints stay available
+              in case a non-filling-station tenant needs the UI back. */}
+          {false && (
           <div className="cart-customer" style={{ marginTop: -8, position: 'relative' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span style={{ color: '#64748b' }}>🎫</span>
@@ -3297,6 +3296,7 @@ const POS = () => {
               </div>
             )}
           </div>
+          )}
 
           {cart.length === 0 ? (
             <div className="cart-empty">

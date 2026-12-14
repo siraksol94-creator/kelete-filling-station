@@ -1096,9 +1096,9 @@ const Layout = () => {
                       <FiCornerDownLeft className="nav-icon" /> <span>Sales Damages</span>
                     </div>
                   )}
-                  {/* v1.13.67 — Empty Voucher Controller. Records customer
-                      empties returned + issues bearer slips redeemable at POS. */}
-                  {!hq && hasPageAccess('EmptyVouchers') && (
+                  {/* Empty Vouchers — hidden in Kelete (filling-station fork
+                      doesn't use the bottle-return / bearer-slip concept). */}
+                  {false && !hq && hasPageAccess('EmptyVouchers') && (
                     <div className={`nav-item ${isActive('/store/empty-vouchers') ? 'active' : ''}`} onClick={() => navigate('/store/empty-vouchers')}>
                       <FiPackage className="nav-icon" /> <span>Empty Vouchers</span>
                     </div>
