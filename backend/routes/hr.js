@@ -333,7 +333,12 @@ router.post('/payroll/:period/approve', wrap((req, res) => {
       const key = m === 'Bank' ? 'bank' : m === 'Mobile money' ? 'momo' : 'cash';
       let balance = 0;
       try {
-        const stats = computeCashBookStats({ tenantId: syncConfig.getTenantId(req), slug: '', from: '', to: d, isHq: false });
+        // Match the Cash Book UI's "Today" call exactly: pass the same
+        // slug (so deposits fold the same way) and set from = to = pay
+        // date so the opening + prior movement is what sits in the
+        // drawer going into today. isHq from the request host.
+        const slug = (hostSlug && hostSlug(req)) || '';
+        const stats = computeCashBookStats({ tenantId: syncConfig.getTenantId(req), slug, from: d, to: d, isHq: false });
         balance = r2(Number(stats?.currentByMethod?.[key]) || 0);
       } catch (_) { balance = 0; }
       if (balance < batchTotal - 0.004) {
