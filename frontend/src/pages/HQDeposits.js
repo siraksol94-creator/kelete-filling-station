@@ -171,8 +171,12 @@ const HQDeposits = () => {
     setShowSend(true);
     // 2026-12-14 — refresh drawer balances so the modal shows live
     // "available" numbers and can block an over-draw at send time.
+    // Slug is REQUIRED: without it /cash-book/stats skips the deposit-out
+    // subtraction and shows every drawer as if nothing had been banked —
+    // Cash on Hand came back as K7,855 while the real drawer was K0.
     if (isLiquorStyle) {
-      getCashBookStats({}).then(r => {
+      const slug = getBranchSlug() || (window.location.hostname.split('.')[0] || '');
+      getCashBookStats({ slug }).then(r => {
         const m = r.data?.currentByMethod || {};
         setMethodBalances({
           cash: Number(m.cash || 0),
