@@ -2003,6 +2003,19 @@ const SalesReport = () => {
           ? `${hourLabel(period.busiest.key)}–${hourLabel(period.busiest.key + 1)}`
           : period.busiest.label;
         const busiestWord = period.mode === 'hour' ? 'busiest' : 'peak';
+        // Thin labels so they don't overlap: show at most 14 ticks, always
+        // the first bar, the busiest and the last.
+        const n = period.buckets.length;
+        const everyN = Math.max(1, Math.ceil(n / 14));
+        const busiestIdx = period.buckets.findIndex((b) => b.key === period.busiest.key);
+        const compactLabel = (b) => {
+          if (period.mode !== 'day') return b.label;
+          // For "Day by day", the full "Sat 14" wastes space — show just the
+          // day number, and keep the weekday on Mondays (period anchors).
+          const parts = String(b.label || '').split(' ');
+          if (parts.length < 2) return b.label;
+          return parts[0] === 'Mon' ? b.label : parts[1];
+        };
         return (
           <section className="k-pr-card k-sr-day">
             <header>
@@ -2010,13 +2023,16 @@ const SalesReport = () => {
               <span>{busiestWord}: <b>{busiestLabel}</b> · {period.busiest.count} {period.busiest.count === 1 ? 'sale' : 'sales'} · {m(period.busiest.total)}</span>
             </header>
             <ol className="k-sr-hours">
-              {period.buckets.map(b => (
-                <li key={b.key} className={b.key === period.busiest.key ? 'is-top' : ''}
-                  title={`${b.label}: ${b.count} ${b.count === 1 ? 'sale' : 'sales'}, ${m(b.total)}`}>
-                  <span className="k-sr-bar"><span style={{ height: `${period.max > 0 ? Math.max(b.total > 0 ? 4 : 0, (b.total / period.max) * 100) : 0}%` }} /></span>
-                  <small>{b.label}</small>
-                </li>
-              ))}
+              {period.buckets.map((b, i) => {
+                const showLabel = i === 0 || i === n - 1 || i === busiestIdx || (i % everyN === 0);
+                return (
+                  <li key={b.key} className={b.key === period.busiest.key ? 'is-top' : ''}
+                    title={`${b.label}: ${b.count} ${b.count === 1 ? 'sale' : 'sales'}, ${m(b.total)}`}>
+                    <span className="k-sr-bar"><span style={{ height: `${period.max > 0 ? Math.max(b.total > 0 ? 4 : 0, (b.total / period.max) * 100) : 0}%` }} /></span>
+                    <small style={{ visibility: showLabel ? 'visible' : 'hidden' }}>{showLabel ? compactLabel(b) : b.label}</small>
+                  </li>
+                );
+              })}
             </ol>
             <p className="k-sr-only">{period.buckets.map(b => `${b.label}: ${b.count} sales, ${m(b.total)}`).join('; ')}</p>
           </section>
