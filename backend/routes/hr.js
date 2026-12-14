@@ -320,24 +320,27 @@ router.post('/payroll/:period/approve', wrap((req, res) => {
   const targets = p.lines.filter((l) => !l.paid && (all || ids.includes(l.staff_sync_id)));
   if (!targets.length) return fail(res, 400, all ? 'Everyone is already approved.' : 'That person is already approved.');
   // Drawer guard: refuse to overdraw Cash / Bank / Mobile money. Caller may
-  // pass force_overdraw: true after confirming the warning.
+  // pass force_overdraw: true after confirming the warning. Reads are
+  // scoped to this tenant (cash_book / cash_receipts / payment_vouchers
+  // all carry tenant_id; the Cash Book routes filter the same way).
   if (!force_overdraw) {
     const batchTotal = targets.reduce((t, l) => t + Math.max(0, Number(l.net) || 0), 0);
     if (batchTotal > 0.004) {
       const m = method(paid_from);
       const col = m === 'Bank' ? 'bank_amount' : m === 'Mobile money' ? 'momo_amount' : 'cash_amount';
       const ref = m === 'Bank' ? 'OB-BANK' : m === 'Mobile money' ? 'OB-MOMO' : 'OB-CASH';
+      const tenantId = syncConfig.getTenantId(req);
       const openingRows = db.prepare(
-        "SELECT reference, COALESCE(receipt_amount, 0) AS amount FROM cash_book WHERE type = 'opening' AND deleted_at IS NULL"
-      ).all();
+        "SELECT reference, COALESCE(receipt_amount, 0) AS amount FROM cash_book WHERE type = 'opening' AND deleted_at IS NULL AND tenant_id = ?"
+      ).all(tenantId);
       const opening = openingRows.reduce((t, r) => {
         const rr = String(r.reference || '').toUpperCase();
         if (rr === ref) return t + parseFloat(r.amount);
         if (ref === 'OB-CASH' && rr === 'OB') return t + parseFloat(r.amount);
         return t;
       }, 0);
-      const inflow = db.prepare(`SELECT COALESCE(SUM(${col}), 0) AS t FROM cash_receipts WHERE date <= ? AND deleted_at IS NULL`).get(d).t;
-      const outflow = db.prepare(`SELECT COALESCE(SUM(${col}), 0) AS t FROM payment_vouchers WHERE date <= ? AND deleted_at IS NULL`).get(d).t;
+      const inflow  = db.prepare(`SELECT COALESCE(SUM(${col}), 0) AS t FROM cash_receipts    WHERE date <= ? AND deleted_at IS NULL AND tenant_id = ?`).get(d, tenantId).t;
+      const outflow = db.prepare(`SELECT COALESCE(SUM(${col}), 0) AS t FROM payment_vouchers WHERE date <= ? AND deleted_at IS NULL AND tenant_id = ?`).get(d, tenantId).t;
       const balance = r2(opening + parseFloat(inflow) - parseFloat(outflow));
       if (balance < batchTotal - 0.004) {
         const fmt = (n) => `K${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

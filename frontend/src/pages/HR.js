@@ -382,7 +382,7 @@ export default function HR() {
       // 409 from the drawer guard: show a confirm and resend with force.
       if (e?.response?.status === 409 && /force_overdraw/i.test(e.response.data?.error || '')) {
         const msg = e.response.data.error.replace(', or re-send with force_overdraw: true to pay anyway.', '');
-        const ok = await ui.confirm({ title: 'Account would be overdrawn', text: `${msg} Pay anyway?`, okLabel: 'Pay anyway' });
+        const ok = await ui.confirm({ title: 'Account would be overdrawn', text: `${msg}\n\nPay anyway?`, okLabel: 'Pay anyway' });
         if (!ok) { setSaving(false); return; }
         try {
           await hrApprove(period, { ...body, force_overdraw: true });
