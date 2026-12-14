@@ -108,11 +108,20 @@ const Dashboard = () => {
             const dates = rows.map((r) => r.date).filter(Boolean).sort();
             const fmt = (ymd) => { const [y, m, d] = String(ymd).split('-').map(Number); if (!y) return ymd; const dt = new Date(Date.UTC(y, m - 1, d)); return `${D[dt.getUTCDay()]} ${d} ${M[m - 1]}`; };
             const range = dates.length ? `${fmt(dates[0])} → ${fmt(dates[dates.length - 1])}` : '';
+            const weekTotal = rows.reduce((a, r) => a + (Number(r.shop) || 0) + (Number(r.fuel) || 0), 0);
+            const sideLbl = forecourt ? 'Takings' : 'Shop';
+            const kFmt = (n) => `K${Math.round(Math.abs(Number(n || 0))).toLocaleString('en-ZM')}`;
             return (
               <section className="k-cockpit-card" style={{ marginBottom: 14 }}>
-                <header>
-                  <h3>Takings this week</h3>
-                  {range && <span className="k-muted" style={{ fontSize: 12 }}>{range}</span>}
+                <header style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                  <div>
+                    <h3 style={{ marginBottom: 2 }}>Takings this week</h3>
+                    {range && <span className="k-muted" style={{ fontSize: 12 }}>{range}</span>}
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.4 }}>{sideLbl} this week</div>
+                    <div style={{ fontSize: 18, fontWeight: 800, color: '#0f172a' }}>{kFmt(weekTotal)}</div>
+                  </div>
                 </header>
                 <TrendBars rows={data.salesTrend} today={today} noFuel={!forecourt} otherLabel={forecourt ? 'Lubricants & other' : 'Shop'} />
               </section>

@@ -1,6 +1,6 @@
 // UX-4 — the Dashboard's Shop & stock section. Fuel is kept out of it (fuel
 // credit tickets and fuel products belong to the station section above).
-import React, { useState } from 'react';
+import React from 'react';
 import { FiShoppingBag, FiPackage, FiAward, FiAlertCircle, FiPieChart, FiChevronRight } from 'react-icons/fi';
 
 const K = (n) => `${(Number(n || 0) < 0 ? '−' : '')}K${Math.abs(Number(n || 0)).toLocaleString('en-ZM', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -22,46 +22,6 @@ function Card({ icon, title, action, onAction, className = '', children }) {
 }
 
 const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const dayShort = (ymd) => { const [y, m, d] = String(ymd || '').split('-').map(Number); if (!y) return ymd; return DAY_SHORT[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] || ymd; };
-
-// A small area chart of the week's shop sales.
-function Sparkline({ points }) {
-  const [hover, setHover] = useState(-1);
-  if (!points.length) return null;
-  const W = 220, H = 54, max = Math.max(1, ...points.map((p) => p.total));
-  const step = points.length > 1 ? W / (points.length - 1) : W;
-  const xy = points.map((p, i) => [i * step, H - 4 - (p.total / max) * (H - 10)]);
-  const line = xy.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
-  const hp = hover >= 0 && hover < points.length ? points[hover] : null;
-  return (
-    <svg className="k-spark" viewBox={`0 0 ${W} ${H}`} width="100%" height={H} preserveAspectRatio="none">
-      <defs><linearGradient id="k-spark-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#6d28d9" stopOpacity=".35" /><stop offset="1" stopColor="#6d28d9" stopOpacity="0" /></linearGradient></defs>
-      <path d={`${line} L${W} ${H} L0 ${H} Z`} fill="url(#k-spark-g)" />
-      <path d={line} fill="none" stroke="#6d28d9" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
-      {xy.length > 0 && <circle cx={xy[xy.length - 1][0]} cy={xy[xy.length - 1][1]} r="3.5" fill="#6d28d9" stroke="#fff" strokeWidth="1.5" />}
-      {points.map((p, i) => (
-        <g key={p.date || i}>
-          <title>{`${dayShort(p.date)} ${p.date}: ${K0(p.total)}`}</title>
-          <rect x={Math.max(0, i * step - step / 2)} y={0} width={step} height={H} fill="transparent"
-            onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover((h) => (h === i ? -1 : h))} style={{ cursor: 'pointer' }} />
-          {hover === i && <circle cx={xy[i][0]} cy={xy[i][1]} r="3" fill="#6d28d9" stroke="#fff" strokeWidth="1.5" pointerEvents="none" />}
-        </g>
-      ))}
-      {hp && (() => {
-        const txt = `${dayShort(hp.date)} ${K0(hp.total)}`;
-        const lw = txt.length * 6.2 + 12;
-        let bx = xy[hover][0] - lw / 2; if (bx < 0) bx = 0; if (bx + lw > W) bx = W - lw;
-        const by = Math.max(0, xy[hover][1] - 20);
-        return (
-          <g pointerEvents="none">
-            <rect x={bx} y={by} width={lw} height={16} rx="4" fill="#0f172a" opacity=".92" />
-            <text x={bx + lw / 2} y={by + 11} textAnchor="middle" fontSize="10.5" fontWeight={700} fill="#fff">{txt}</text>
-          </g>
-        );
-      })()}
-    </svg>
-  );
-}
 
 // A donut with a little depth (shadow ring underneath).
 function Donut({ parts, size = 132, label, sub }) {
@@ -132,8 +92,6 @@ export default function ShopStock({ data, onNavigate = () => {}, showWeekTotal, 
           <div><strong>{shop.today.orders}</strong><span>sale{shop.today.orders === 1 ? '' : 's'}</span></div>
           <div><strong>{K(shop.today.basket)}</strong><span>average basket</span></div>
         </div>
-        <Sparkline points={shop.week} />
-        <div className="k-muted">{sideLabel} this week {K0(showWeekTotal != null ? showWeekTotal : weekShop)}</div>
       </Card>
 
       <Card icon={<FiPackage />} title="Stock health" action="Inventory" onAction={() => onNavigate('/stock/inventory')} className="k-span-4">
