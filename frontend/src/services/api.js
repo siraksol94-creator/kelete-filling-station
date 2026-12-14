@@ -936,6 +936,7 @@ export const hrStaff = (year) => api.get('/hr/staff', { params: year ? { year } 
 export const hrAddStaff = (data) => api.post('/hr/staff', data);
 export const hrUpdateStaff = (syncId, data) => api.put(`/hr/staff/${encodeURIComponent(syncId)}`, data);
 export const hrUsersAvailable = (excludeStaffSync) => api.get('/hr/users/available', { params: excludeStaffSync ? { exclude_staff_sync: excludeStaffSync } : {} });
+export const hrBanks = () => api.get('/hr/banks');
 export const hrUploadStaffPhoto = (syncId, file) => {
   const fd = new FormData(); fd.append('photo', file);
   return api.post(`/hr/staff/${encodeURIComponent(syncId)}/photo`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
@@ -954,6 +955,8 @@ export const hrAddAdjustment = (data) => api.post('/hr/adjustments', data);
 export const hrDeleteAdjustment = (syncId) => api.delete(`/hr/adjustments/${encodeURIComponent(syncId)}`);
 export const hrWaive = (data) => api.post('/hr/waivers', data);
 export const hrDeleteWaiver = (syncId) => api.delete(`/hr/waivers/${encodeURIComponent(syncId)}`);
+export const hrAddShortagePlan = (data) => api.post('/hr/shortage-plans', data);
+export const hrDeleteShortagePlan = (syncId) => api.delete(`/hr/shortage-plans/${encodeURIComponent(syncId)}`);
 export const hrAdvances = () => api.get('/hr/advances');
 export const hrAddAdvance = (data) => api.post('/hr/advances', data);
 export const hrDeleteAdvance = (syncId) => api.delete(`/hr/advances/${encodeURIComponent(syncId)}`);

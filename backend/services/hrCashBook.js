@@ -84,6 +84,7 @@ function salaryDescription(line, monthLabel) {
   if (line.nhima > 0) parts.push(`− NHIMA ${K(line.nhima)}`);
   if (line.paye > 0) parts.push(`− PAYE ${K(line.paye)}`);
   if (line.shortages > 0) parts.push(`− shortages ${K(line.shortages)}`);
+  if (line.shortage_plan > 0) parts.push(`− shortage plan instalment ${K(line.shortage_plan)}`);
   if (line.advance > 0) parts.push(`− advance repaid ${K(line.advance)}`);
   if (line.other_deductions > 0) parts.push(`− other deductions ${K(line.other_deductions)}`);
   return `Salary ${monthLabel} — ${line.name}${line.job_title ? ` (${line.job_title})` : ''}: ${parts.join(' ')} = net ${K(line.net)} · HR & Payroll`;

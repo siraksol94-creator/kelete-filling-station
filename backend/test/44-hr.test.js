@@ -268,3 +268,51 @@ test('Zambia statutory deductions (NAPSA / NHIMA / PAYE) are computed per band',
   assert.equal(paye(5100), 0);           // exactly tax-free ceiling
   assert.equal(paye(5101), 0.2);         // just over
 });
+
+test('spreading a shortage over several months swaps the one-off deduction for monthly instalments', async () => {
+  // Make a fresh cashier for a clean month.
+  const PERIOD3 = nextMonth(PERIOD, 3);
+  const PERIOD4 = nextMonth(PERIOD, 4);
+  const PERIOD5 = nextMonth(PERIOD, 5);
+  const PERIOD6 = nextMonth(PERIOD, 6);
+  const u = app.db.prepare(`INSERT INTO users (email, first_name, last_name, role, status, permissions, sync_id, created_at, updated_at, password)
+    VALUES ('planpivot', 'Plan', 'Pivot', 'Cashier', 'Active', '[]', ?, datetime('now'), datetime('now'), 'x')`).run(randomUUID());
+  ok(await hr('GET', '/staff'), 'seed'); // trigger ensureStaffForUsers
+  const list = ok(await hr('GET', '/staff'), 'list');
+  const p = list.find((s) => s.login_email === 'planpivot');
+  ok(await hr('PUT', `/staff/${p.sync_id}`, { basic_salary: 5000, napsa_exempt: 1, nhima_exempt: 1, paye_exempt: 1 }), 'salary');
+  // One big shortage in PERIOD3.
+  app.db.prepare(`INSERT INTO cash_reports (date, difference, cashier_id, status, sync_id, created_at, updated_at, total, expected)
+    VALUES (?, -1200, ?, 'Short', ?, datetime('now'), datetime('now'), 0, 0)`).run(`${PERIOD3}-05`, u.lastInsertRowid, randomUUID());
+  const l = await line(p.sync_id, PERIOD3);
+  assert.equal(l.shortages, 1200, 'full shortage deducts by default');
+  assert.equal(l.net, 3800);
+  const key = l.details.shortages[0].source_key;
+
+  // Spread it over 4 months starting PERIOD3.
+  const plan = ok(await hr('POST', '/shortage-plans', { staff_sync_id: p.sync_id, source_key: key, total: 1200, instalments: 4, start_period: PERIOD3, note: 'Agreed' }), 'plan');
+  assert.ok(plan.sync_id);
+
+  // Each month takes only 300.
+  const lp = await line(p.sync_id, PERIOD3);
+  assert.equal(lp.shortages, 0, 'original shortage no longer deducts');
+  assert.equal(lp.shortage_plan, 300, 'one quarter this month');
+  assert.equal(lp.net, 4700);
+  assert.equal((await line(p.sync_id, PERIOD4)).shortage_plan, 300);
+  assert.equal((await line(p.sync_id, PERIOD5)).shortage_plan, 300);
+  assert.equal((await line(p.sync_id, PERIOD6)).shortage_plan, 300);
+  // Month 5 after start: plan is over.
+  assert.equal((await line(p.sync_id, nextMonth(PERIOD, 7))).shortage_plan, 0);
+
+  // Duplicate plan refused.
+  assert.equal((await hr('POST', '/shortage-plans', { staff_sync_id: p.sync_id, source_key: key, total: 1200, instalments: 4, start_period: PERIOD3 })).status, 409);
+
+  // Approving a month covered by the plan freezes the instalment and blocks delete.
+  ok(await hr('POST', `/payroll/${PERIOD3}/approve`, { staff_sync_ids: [p.sync_id], paid_from: 'Cash' }), 'approve');
+  assert.equal((await hr('DELETE', `/shortage-plans/${plan.sync_id}`)).status, 409);
+  // Undo the approval → delete succeeds.
+  ok(await hr('POST', `/payroll/${PERIOD3}/undo/${p.sync_id}`), 'undo');
+  assert.equal((await hr('DELETE', `/shortage-plans/${plan.sync_id}`)).status, 200);
+  // After removal the original shortage is back.
+  assert.equal((await line(p.sync_id, PERIOD3)).shortages, 1200);
+});

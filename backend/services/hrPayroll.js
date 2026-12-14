@@ -163,6 +163,27 @@ function approvedLines(db, period) {
   return out;
 }
 
+function shortagePlansFor(db, staffSync, period) {
+  // Active plans for this person this month. A plan is active when
+  // start_period <= period < start_period + instalments.
+  if (!hasTable(db, 'hr_shortage_plans')) return new Map();
+  const [cy, cm] = period.split('-').map(Number);
+  const out = new Map();
+  for (const p of db.prepare(`SELECT * FROM hr_shortage_plans WHERE staff_sync_id = ? AND deleted_at IS NULL`).all(staffSync)) {
+    const [sy, sm] = String(p.start_period || '').split('-').map(Number);
+    if (!sy || !sm) continue;
+    const elapsed = (cy - sy) * 12 + (cm - sm);
+    const n = Math.max(1, Number(p.instalments) || 1);
+    const per = r2(p.total / n);
+    out.set(p.source_key, {
+      plan_sync_id: p.sync_id, total: p.total, instalments: n, start_period: p.start_period,
+      elapsed, instalment: per, note: p.note,
+      active: elapsed >= 0 && elapsed < n,
+    });
+  }
+  return out;
+}
+
 function lineFor(db, s, period, byUser) {
   const adj = db.prepare(`SELECT * FROM hr_adjustments WHERE staff_sync_id = ? AND period = ? AND deleted_at IS NULL ORDER BY id`).all(s.sync_id, period);
   const additions = adj.filter((a) => ADDITION_KINDS.includes(a.kind));
@@ -171,26 +192,41 @@ function lineFor(db, s, period, byUser) {
   for (const w of db.prepare(`SELECT * FROM hr_shortage_waivers WHERE staff_sync_id = ? AND deleted_at IS NULL`).all(s.sync_id)) {
     waivers.set(w.source_key, { amount: r2((waivers.get(w.source_key)?.amount || 0) + w.amount), reason: w.reason, sync_id: w.sync_id });
   }
+  const plans = shortagePlansFor(db, s.sync_id, period);
   const shortages = (s.user_sync_id ? byUser.get(s.user_sync_id) || [] : []).map((x) => {
     const w = waivers.get(x.source_key);
     const waived = r2(Math.min(x.amount, w ? w.amount : 0));
-    return { ...x, waived, waiver_reason: w ? w.reason : null, deducted: r2(x.amount - waived) };
+    const plan = plans.get(x.source_key) || null;
+    // While a plan exists for a shortage, the full amount is NOT deducted this
+    // month: the plan's monthly instalment comes off instead (listed below).
+    const deducted = plan ? 0 : r2(x.amount - waived);
+    return { ...x, waived, waiver_reason: w ? w.reason : null, plan, deducted };
   });
+  // Monthly plan instalments for this person this month (one per active plan).
+  const planLines = [];
+  for (const [sourceKey, p] of plans) {
+    if (!p.active) continue;
+    planLines.push({ source_key: sourceKey, plan_sync_id: p.plan_sync_id,
+      total: p.total, instalments: p.instalments, start_period: p.start_period,
+      elapsed: p.elapsed, amount: p.instalment, note: p.note });
+  }
   const adv = advanceInstalments(db, s.sync_id, period);
   const basic = r2(s.basic_salary);
   const add = r2(additions.reduce((t, a) => t + a.amount, 0));
   const gross = r2(basic + add);
   const { napsa, nhima, paye: payeAmt } = statutoryFor(gross, s);
   const shortTotal = r2(shortages.reduce((t, x) => t + x.deducted, 0));
+  const planTotal = r2(planLines.reduce((t, p) => t + p.amount, 0));
   const advTotal = r2(adv.reduce((t, a) => t + a.instalment, 0));
   const other = r2(otherDed.reduce((t, a) => t + a.amount, 0));
-  const net = r2(gross - napsa - nhima - payeAmt - shortTotal - advTotal - other);
+  const net = r2(gross - napsa - nhima - payeAmt - shortTotal - planTotal - advTotal - other);
   return {
     staff_sync_id: s.sync_id, name: s.name, job_title: s.job_title, user_sync_id: s.user_sync_id,
     basic, additions: add, gross,
     napsa, nhima, paye: payeAmt,
-    shortages: shortTotal, advance: advTotal, other_deductions: other, net,
-    details: { additions, other_deductions: otherDed, shortages, advances: adv, below_zero: net < 0 },
+    shortages: shortTotal, shortage_plan: planTotal,
+    advance: advTotal, other_deductions: other, net,
+    details: { additions, other_deductions: otherDed, shortages, shortage_plans: planLines, advances: adv, below_zero: net < 0 },
   };
 }
 
@@ -200,7 +236,8 @@ function totalsOf(lines) {
     people: lines.length,
     gross: sum('gross'),
     napsa: sum('napsa'), nhima: sum('nhima'), paye: sum('paye'),
-    shortages: sum('shortages'), advance: sum('advance'), other_deductions: sum('other_deductions'),
+    shortages: sum('shortages'), shortage_plan: sum('shortage_plan'),
+    advance: sum('advance'), other_deductions: sum('other_deductions'),
     net: sum('net'),
   };
 }

@@ -13,7 +13,8 @@ import {
   hrStaff, hrAddStaff, hrUpdateStaff, hrPayroll, hrReopen, hrApprove, hrUndoApproval, hrAddAdjustment, hrDeleteAdjustment,
   hrWaive, hrDeleteWaiver, hrAdvances, hrAddAdvance, hrDeleteAdvance, hrLeave, hrAddLeave, hrDeleteLeave, getSettings,
   hrUsersAvailable, hrRemittances, hrRemit, hrUndoRemit,
-  hrUploadStaffPhoto, hrDeleteStaffPhoto,
+  hrUploadStaffPhoto, hrDeleteStaffPhoto, hrBanks,
+  hrAddShortagePlan, hrDeleteShortagePlan,
 } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { PageHero, useDialog } from '../ux/ForecourtKit';
@@ -23,6 +24,67 @@ import { businessToday } from '../utils/businessDate';
 import { periodLabel, shiftPeriod, kwacha, payslipsHtml, batchTotals, bankListHtml } from '../ux/hrModel';
 
 const errText = (e, fallback) => e?.response?.data?.error || fallback;
+
+// Live preview mirrors backend normalisation (routes/hr.js). Return shape:
+//   { ok: true,  preview: '+260…' }   normalised form to show
+//   { ok: null,  preview: '' }        still typing — don't show an error yet
+//   { ok: false, preview: 'reason' }  clearly invalid — show the reason
+function checkPhone(raw) {
+  if (!raw) return { ok: null, preview: '' };
+  const clean = String(raw).replace(/[\s\-.()]/g, '');
+  if (/^\+260\d{9}$/.test(clean)) return { ok: true, preview: `Saves as ${clean}` };
+  if (/^260\d{9}$/.test(clean)) return { ok: true, preview: `Saves as +${clean}` };
+  if (/^0\d{9}$/.test(clean)) return { ok: true, preview: `Saves as +260${clean.slice(1)}` };
+  if (/^\d{9}$/.test(clean)) return { ok: true, preview: `Saves as +260${clean}` };
+  if (/[^0-9+]/.test(clean)) return { ok: false, preview: 'Only digits (and a leading +).' };
+  if (clean.length < 9) return { ok: null, preview: '' };
+  return { ok: false, preview: 'Use 0971234567 or +260971234567.' };
+}
+function checkNrc(raw) {
+  if (!raw) return { ok: null, preview: '' };
+  const digits = String(raw).replace(/[\s\-/]/g, '');
+  if (/^\d{9}$/.test(digits)) return { ok: true, preview: `Saves as ${digits.slice(0, 6)}/${digits.slice(6, 8)}/${digits.slice(8, 9)}` };
+  if (/[^0-9]/.test(digits)) return { ok: false, preview: 'Only digits and / allowed.' };
+  if (digits.length < 9) return { ok: null, preview: '' };
+  return { ok: false, preview: 'NRC must be exactly 9 digits.' };
+}
+
+// Months between two YYYY-MM strings (b − a). shiftYm('2026-01', 3) = '2026-04'.
+function shiftYm(ym, delta) {
+  const [y, m] = String(ym).split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+// Read a File, crop to a centred square and resize to 512×512 JPEG so every
+// staff photo on the page has the same frame. Returns a File the server
+// accepts like any upload.
+async function squareCropFile(file) {
+  const dataUrl = await new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(r.error || new Error('Could not read the image.'));
+    r.readAsDataURL(file);
+  });
+  const img = await new Promise((resolve, reject) => {
+    const i = new Image();
+    i.onload = () => resolve(i);
+    i.onerror = () => reject(new Error('That file is not an image.'));
+    i.src = dataUrl;
+  });
+  const SIZE = 512;
+  const src = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+  const sx = ((img.naturalWidth || img.width) - src) / 2;
+  const sy = ((img.naturalHeight || img.height) - src) / 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = SIZE; canvas.height = SIZE;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, SIZE, SIZE);
+  ctx.drawImage(img, sx, sy, src, src, 0, 0, SIZE, SIZE);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+  if (!blob) throw new Error('Could not crop the image.');
+  return new File([blob], 'photo.jpg', { type: 'image/jpeg' });
+}
 
 function Modal({ title, onClose, children, onSave, saving, saveLabel = 'Save' }) {
   return (
@@ -58,6 +120,7 @@ export default function HR() {
   const [saving, setSaving] = useState(false);
   const [business, setBusiness] = useState('Kelete');
   const [availableUsers, setAvailableUsers] = useState([]);
+  const [banks, setBanks] = useState([]);
   const [remittances, setRemittances] = useState(null);
   const year = period.slice(0, 4);
 
@@ -92,6 +155,11 @@ export default function HR() {
       hrUsersAvailable(initial.sync_id)
         .then((res) => setAvailableUsers(Array.isArray(res.data) ? res.data : []))
         .catch(() => setAvailableUsers([]));
+      // Re-fetch the bank list every time the modal opens — picks up any
+      // bank a different user typed on another PC without a refresh click.
+      hrBanks()
+        .then((res) => setBanks(Array.isArray(res.data) ? res.data : []))
+        .catch(() => setBanks([]));
     }
   };
   const save = async (fn, okText) => {
@@ -172,7 +240,7 @@ export default function HR() {
             <div className="k-sup-kpi"><span>People</span><strong>{pay.totals.people}</strong><em>{periodLabel(period)}</em></div>
             <div className="k-sup-kpi"><span>Gross pay</span><strong>{kwacha(pay.totals.gross)}</strong><em>salaries + allowances</em></div>
             <div className="k-sup-kpi"><span>Statutory</span><strong>{kwacha((pay.totals.napsa || 0) + (pay.totals.nhima || 0) + (pay.totals.paye || 0))}</strong><em>NAPSA {kwacha(pay.totals.napsa || 0)} · NHIMA {kwacha(pay.totals.nhima || 0)} · PAYE {kwacha(pay.totals.paye || 0)}</em></div>
-            <div className={`k-sup-kpi${pay.totals.shortages > 0 ? ' is-late' : ''}`}><span>Shortages deducted</span><strong>{kwacha(pay.totals.shortages)}</strong><em>advance repaid {kwacha(pay.totals.advance)} · other deductions {kwacha(pay.totals.other_deductions)}</em></div>
+            <div className={`k-sup-kpi${pay.totals.shortages > 0 || pay.totals.shortage_plan > 0 ? ' is-late' : ''}`}><span>Shortages deducted</span><strong>{kwacha(pay.totals.shortages)}</strong><em>{pay.totals.shortage_plan > 0 && <>plan instalments {kwacha(pay.totals.shortage_plan)} · </>}advance repaid {kwacha(pay.totals.advance)} · other deductions {kwacha(pay.totals.other_deductions)}</em></div>
             <div className="k-sup-kpi is-net"><span>Net to pay</span><strong>{kwacha(pay.totals.net)}</strong><em>{final ? 'frozen' : pay.totals.paid_people ? `${kwacha(pay.totals.paid_net)} paid · ${kwacha(pay.totals.net - pay.totals.paid_net)} still to approve` : 'nothing approved yet'}</em></div>
           </section>
 
@@ -202,9 +270,13 @@ export default function HR() {
                         <td>{l.job_title || '—'}</td>
                         <td className="r k-num">{kwacha(l.basic)}</td>
                         <td className="r k-num" title={lines(d.additions, (a) => `${a.kind}${a.note ? ` — ${a.note}` : ''}: ${kwacha(a.amount)}`)}>{l.additions ? `+${kwacha(l.additions)}` : '—'}</td>
-                        <td className={`r k-num${l.shortages > 0 ? ' k-hr-neg' : ''}`}
-                          title={lines(d.shortages, (x) => `${x.kind} ${x.date}: ${kwacha(x.amount)}${x.waived > 0 ? ` (${kwacha(x.waived)} waived${x.waiver_reason ? ` — ${x.waiver_reason}` : ''})` : ''}`)}>
-                          {l.shortages ? `−${kwacha(l.shortages)}` : '—'}{waived > 0 && <span className="k-hr-inline"> · {kwacha(waived)} waived</span>}
+                        <td className={`r k-num${l.shortages > 0 || l.shortage_plan > 0 ? ' k-hr-neg' : ''}`}
+                          title={(d.shortages || []).length > 0 ? 'Click to see every shortage this month' : undefined}
+                          style={{ cursor: (d.shortages || []).length > 0 ? 'pointer' : undefined }}
+                          onClick={() => (d.shortages || []).length > 0 && openModal('shortages', { staff_sync_id: l.staff_sync_id, name: l.name, shortages: d.shortages || [], plans: d.shortage_plans || [], locked, period, user_sync_id: l.user_sync_id })}>
+                          {l.shortages ? `−${kwacha(l.shortages)}` : '—'}
+                          {waived > 0 && <span className="k-hr-inline"> · {kwacha(waived)} waived</span>}
+                          {l.shortage_plan > 0 && <span className="k-hr-inline"> · plan −{kwacha(l.shortage_plan)}</span>}
                         </td>
                         <td className="r k-num" title={lines(d.advances, (a) => `${a.kind} ${a.date}${a.reason ? ` — ${a.reason}` : ''}: ${kwacha(a.instalment)} this month`)}>
                           {l.advance ? <>−{kwacha(l.advance)}<span className="k-hr-inline"> · {kwacha(advLeft)} left</span></> : '—'}
@@ -298,7 +370,7 @@ export default function HR() {
               <tbody>{staff.map((s) => (
                 <tr key={s.sync_id} className={s.status === 'Active' ? '' : 'is-inactive'}>
                   <td style={{ width: 44 }}>
-                    <div style={{ width: 36, height: 36, borderRadius: '50%', overflow: 'hidden', background: '#f1f5f9', color: '#64748b', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, border: '1px solid #e2e8f0' }}>
+                    <div style={{ width: 36, height: 36, borderRadius: 6, overflow: 'hidden', background: '#f1f5f9', color: '#64748b', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, border: '1px solid #e2e8f0' }}>
                       {s.photo_url ? <img src={s.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (s.name || '?').split(/\s+/).map((w) => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase()}
                     </div>
                   </td>
@@ -404,6 +476,83 @@ export default function HR() {
           {error && <p className="k-hr-error" role="alert">{error}</p>}
         </Modal>
       )}
+      {modal?.kind === 'shortages' && (
+        <Modal title={`Shortages · ${form.name} · ${periodLabel(form.period || period)}`} onClose={() => setModal(null)} saving={false} saveLabel="Close" onSave={() => setModal(null)}>
+          <p className="k-sup-sub" style={{ marginTop: 0 }}>
+            Every cash report with a shortage on {form.name}'s name. A waiver removes it from pay; a plan spreads it over several months.
+          </p>
+          <div className="table-container" style={{ maxHeight: 360, overflow: 'auto' }}>
+            <table className="data-table">
+              <thead><tr><th>Date</th><th>Where</th><th className="r">Amount</th><th className="r">Waived</th><th className="r">Plan</th><th className="r">Deducted</th><th className="r">Actions</th></tr></thead>
+              <tbody>
+                {(form.shortages || []).map((x) => {
+                  const planLine = (form.plans || []).find((p) => p.source_key === x.source_key) || x.plan || null;
+                  const stillOwed = (Number(x.amount) || 0) - (Number(x.waived) || 0);
+                  return (
+                    <tr key={x.source_key}>
+                      <td>{x.date}</td>
+                      <td>{x.kind}</td>
+                      <td className="r k-num">{kwacha(x.amount)}</td>
+                      <td className="r k-num">{x.waived > 0 ? kwacha(x.waived) : '—'}</td>
+                      <td className="r k-num">{planLine ? `${planLine.instalments} × ${kwacha(planLine.total / planLine.instalments)}` : '—'}</td>
+                      <td className={`r k-num${x.deducted > 0 ? ' k-hr-neg' : ''}`}>{x.deducted > 0 ? `−${kwacha(x.deducted)}` : '—'}</td>
+                      <td className="r">
+                        <div className="k-sup-actions">
+                          {!form.locked && stillOwed > 0.004 && !planLine && (
+                            <button type="button" onClick={() => openModal('waive', { staff_sync_id: form.staff_sync_id, name: form.name, options: [x], source_key: x.source_key, amount: String(stillOwed), reason: '' })} title="Waive this shortage"><FiShield /> Waive</button>
+                          )}
+                          {!form.locked && stillOwed > 0.004 && !planLine && (
+                            <button type="button" onClick={() => openModal('plan', { staff_sync_id: form.staff_sync_id, name: form.name, source_key: x.source_key, date: x.date, kind: x.kind, total: String(stillOwed), instalments: '4', start_period: form.period || period, note: '' })} title="Pay this shortage over several months">Spread</button>
+                          )}
+                          {!form.locked && planLine && planLine.plan_sync_id && (
+                            <button type="button" onClick={async () => {
+                              const ok = await ui.confirm({ title: 'Remove this plan?', text: 'The full shortage comes back on pay.', okLabel: 'Remove' });
+                              if (!ok) return;
+                              try { await hrDeleteShortagePlan(planLine.plan_sync_id); setModal(null); await load(); }
+                              catch (e) { await ui.alert({ title: 'Not removed', text: errText(e, 'It could not be removed.') }); }
+                            }} title="Remove the plan" aria-label="Remove plan"><FiTrash2 /></button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {(form.plans || []).length > 0 && (
+            <p className="k-sup-sub">
+              This month's plan instalments are listed in the Deductions column. A plan freezes into pay once that month is approved — undo the approval to change it.
+            </p>
+          )}
+        </Modal>
+      )}
+      {modal?.kind === 'plan' && (() => {
+        const n = Math.max(1, parseInt(form.instalments, 10) || 1);
+        const total = Math.max(0, Number(form.total) || 0);
+        const perMonth = total / n;
+        const endPeriod = shiftYm(form.start_period || period, n - 1);
+        return (
+          <Modal title={`Spread shortage over several months · ${form.name}`} onClose={() => setModal(null)} saving={saving} saveLabel="Create plan"
+            onSave={() => save(
+              () => hrAddShortagePlan({ staff_sync_id: form.staff_sync_id, source_key: form.source_key, total: form.total, instalments: form.instalments, start_period: form.start_period, note: form.note }),
+              `${form.name}'s shortage is now spread over ${n} month${n === 1 ? '' : 's'} — ${kwacha(perMonth)} comes off each month.`
+            )}>
+            <div className="k-hr-sum">
+              <div><span>Shortage</span><b>{form.kind} {form.date}</b></div>
+              <div><span>Total to recover</span><b>{kwacha(total)}</b></div>
+              <div className="is-net"><span>Each month</span><b>{kwacha(perMonth)}</b></div>
+            </div>
+            <label>Pay back over (months)<input type="number" min="1" max="60" value={form.instalments} onChange={set('instalments')} /></label>
+            <label>First month<input type="month" value={form.start_period} onChange={set('start_period')} /></label>
+            <label>Note<input type="text" value={form.note || ''} onChange={set('note')} placeholder="e.g. agreed with manager 2026-12-15" /></label>
+            <p className="k-sup-sub">
+              {kwacha(perMonth)} comes off each month from {periodLabel(form.start_period || period)} through {periodLabel(endPeriod)}. Until then the full shortage is <b>not</b> deducted. Remove the plan from the shortage list to bring it back.
+            </p>
+            {error && <p className="k-hr-error" role="alert">{error}</p>}
+          </Modal>
+        );
+      })()}
       {modal?.kind === 'staff' && (
         <Modal title={form.sync_id ? `Edit ${form.name}` : 'Add a person'} onClose={() => setModal(null)} saving={saving}
           onSave={() => save(() => {
@@ -420,21 +569,29 @@ export default function HR() {
           <div className="k-hr-grid">
             {/* Photo + Employee ID row */}
             <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 16, alignItems: 'center', padding: '8px 10px', borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-              <div style={{ width: 72, height: 72, borderRadius: '50%', overflow: 'hidden', border: '1px solid #cbd5e1', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', fontSize: 11, textAlign: 'center' }}>
+              <div style={{ width: 84, height: 84, borderRadius: 8, overflow: 'hidden', border: '1px solid #cbd5e1', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', fontSize: 11, textAlign: 'center', flexShrink: 0 }}>
                 {form.photo_url ? <img src={form.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : 'No photo'}
               </div>
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.4 }}>Employee ID</div>
                 <input type="text" value={form.employee_code || ''} onChange={set('employee_code')} placeholder={form.sync_id ? '' : '(leave blank for auto: EMP0004, EMP0005…)'} style={{ fontFamily: 'var(--k-font-mono, monospace)', textTransform: 'uppercase' }} />
                 {form.sync_id && (
-                  <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                  <div style={{ display: 'flex', gap: 6, marginTop: 4, alignItems: 'center' }}>
                     <label className="btn btn-sm" style={{ cursor: 'pointer', marginBottom: 0 }}>
                       {form.photo_url ? 'Change photo' : 'Upload photo'}
                       <input type="file" accept="image/*" style={{ display: 'none' }}
                         onChange={async (e) => {
-                          const f = e.target.files && e.target.files[0]; if (!f) return;
-                          try { const res = await hrUploadStaffPhoto(form.sync_id, f); setForm((x) => ({ ...x, photo_url: res.data?.photo_url || x.photo_url })); await load(); }
-                          catch (err) { setError(errText(err, 'Could not upload the photo.')); }
+                          const picked = e.target.files && e.target.files[0]; if (!picked) return;
+                          try {
+                            // Centre-crop to a square and shrink before upload,
+                            // so every photo frames the same way in the staff
+                            // list and the payslip.
+                            const squared = await squareCropFile(picked);
+                            const res = await hrUploadStaffPhoto(form.sync_id, squared);
+                            setForm((x) => ({ ...x, photo_url: res.data?.photo_url || x.photo_url }));
+                            await load();
+                          }
+                          catch (err) { setError(errText(err, err?.message || 'Could not upload the photo.')); }
                           finally { e.target.value = ''; }
                         }} />
                     </label>
@@ -444,6 +601,7 @@ export default function HR() {
                         catch (err) { setError(errText(err, 'Could not remove the photo.')); }
                       }}>Remove</button>
                     )}
+                    <small style={{ color: '#64748b', fontSize: 11 }}>Centre-cropped to a square.</small>
                   </div>
                 )}
                 {!form.sync_id && <small style={{ color: '#64748b', fontSize: 11 }}>Save first — you can upload a photo once the person exists.</small>}
@@ -453,12 +611,25 @@ export default function HR() {
             <label>Job title<input type="text" value={form.job_title || ''} onChange={set('job_title')} placeholder="Cashier, Attendant, Guard…" /></label>
             <label>Basic salary per month (K)<input type="number" min="0" step="0.01" value={form.basic_salary || ''} onChange={set('basic_salary')} /></label>
             <label>Annual leave days per year<input type="number" min="0" step="0.5" value={form.annual_leave_days || ''} onChange={set('annual_leave_days')} /></label>
-            <label>Phone<input type="tel" value={form.phone || ''} onChange={set('phone')} placeholder="+2609…" />
-              <small style={{ color: '#64748b', fontSize: 11 }}>Zambia number. 0971234567 will be saved as +260971234567.</small>
-            </label>
-            <label>NRC<input type="text" value={form.nrc || ''} onChange={set('nrc')} placeholder="123456/78/1" />
-              <small style={{ color: '#64748b', fontSize: 11 }}>9 digits. Slashes added for you (123456781 → 123456/78/1).</small>
-            </label>
+            {(() => {
+              const ph = checkPhone(form.phone);
+              const nrc = checkNrc(form.nrc);
+              const hintColor = (c) => (c.ok === false ? '#b91c1c' : c.ok === true ? '#166534' : '#64748b');
+              return (
+                <>
+                  <label>Phone
+                    <input type="tel" value={form.phone || ''} onChange={set('phone')} placeholder="+260971234567"
+                      style={ph.ok === false ? { borderColor: '#b91c1c' } : undefined} />
+                    {ph.preview && <small style={{ color: hintColor(ph), fontSize: 11 }}>{ph.preview}</small>}
+                  </label>
+                  <label>NRC
+                    <input type="text" value={form.nrc || ''} onChange={set('nrc')} placeholder="123456/78/1"
+                      style={nrc.ok === false ? { borderColor: '#b91c1c' } : undefined} />
+                    {nrc.preview && <small style={{ color: hintColor(nrc), fontSize: 11 }}>{nrc.preview}</small>}
+                  </label>
+                </>
+              );
+            })()}
             <label style={{ gridColumn: '1 / -1' }}>Linked login
               <select value={form.user_sync_id || ''} onChange={set('user_sync_id')}>
                 <option value="">— none (hand-added person, no login) —</option>
@@ -474,10 +645,26 @@ export default function HR() {
             <label>NHIMA number<input type="text" value={form.nhima_no || ''} onChange={set('nhima_no')} /></label>
             <label>TPIN<input type="text" value={form.tpin || ''} onChange={set('tpin')} placeholder="For PAYE" /></label>
             <label>Start date<input type="date" value={form.start_date || ''} onChange={set('start_date')} /></label>
-            <label>Bank<input type="text" value={form.bank_name || ''} onChange={set('bank_name')} /></label>
+            <label>Bank
+              <input type="text" list="k-hr-banks" value={form.bank_name || ''} onChange={set('bank_name')} placeholder="Type or pick…" autoComplete="off" />
+              <datalist id="k-hr-banks">
+                {banks.map((b) => <option key={b} value={b} />)}
+              </datalist>
+              <small style={{ color: '#64748b', fontSize: 11 }}>Zambian banks. Type a new one if it isn't listed — it'll appear for everyone next time.</small>
+            </label>
             <label>Account number<input type="text" value={form.bank_account || ''} onChange={set('bank_account')} /></label>
             <label>Next of kin<input type="text" value={form.next_of_kin || ''} onChange={set('next_of_kin')} /></label>
-            <label>Next of kin phone<input type="tel" value={form.next_of_kin_phone || ''} onChange={set('next_of_kin_phone')} placeholder="+2609…" /></label>
+            {(() => {
+              const ph = checkPhone(form.next_of_kin_phone);
+              const hintColor = (c) => (c.ok === false ? '#b91c1c' : c.ok === true ? '#166534' : '#64748b');
+              return (
+                <label>Next of kin phone
+                  <input type="tel" value={form.next_of_kin_phone || ''} onChange={set('next_of_kin_phone')} placeholder="+260971234567"
+                    style={ph.ok === false ? { borderColor: '#b91c1c' } : undefined} />
+                  {ph.preview && <small style={{ color: hintColor(ph), fontSize: 11 }}>{ph.preview}</small>}
+                </label>
+              );
+            })()}
             <label>Status<select value={form.status || 'Active'} onChange={set('status')}><option value="Active">Active</option><option value="Left">Left</option></select></label>
             <label>Notes<input type="text" value={form.notes || ''} onChange={set('notes')} /></label>
             <div style={{ gridColumn: '1 / -1', padding: '8px 10px', borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' }}>

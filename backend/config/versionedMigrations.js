@@ -575,5 +575,30 @@ module.exports = [
       }
     },
   },
+  {
+    version: 27,
+    name: 'hr_shortage_plans',
+    // Spread one shortage over N months. While a plan is active the original
+    // shortage stops being deducted in full; a monthly instalment comes off pay
+    // instead. Deleting a plan brings the full shortage back.
+    up(db) {
+      const sync = `sync_id TEXT, tenant_id TEXT, branch_id TEXT, device_id TEXT, synced INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')), deleted_at TEXT`;
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS hr_shortage_plans (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          staff_sync_id TEXT NOT NULL,
+          source_key TEXT NOT NULL,
+          total REAL NOT NULL DEFAULT 0,
+          instalments INTEGER NOT NULL DEFAULT 1,
+          start_period TEXT NOT NULL,
+          note TEXT,
+          created_by TEXT,
+          ${sync});
+        CREATE INDEX IF NOT EXISTS idx_hr_shortage_plans_staff ON hr_shortage_plans (staff_sync_id);
+        CREATE INDEX IF NOT EXISTS idx_hr_shortage_plans_source ON hr_shortage_plans (source_key);
+      `);
+    },
+  },
 ];
 

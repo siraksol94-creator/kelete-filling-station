@@ -15,6 +15,7 @@ const { businessDate } = require('../config/businessTime');
 const { payroll, approvedLines, monthBounds, ADDITION_KINDS, DEDUCTION_KINDS, r2 } = require('../services/hrPayroll');
 const { postVoucher, cancelVoucher, salaryDescription, remittanceDescription, method } = require('../services/hrCashBook');
 const { extFor, checkStoredFile } = require('../utils/uploadSafety');
+const { ZAMBIAN_BANKS } = require('../services/zambiaBanks');
 
 // Staff photo upload (mirrors products: dedicated folder, image-only, 5 MB cap).
 const STAFF_PHOTO_DIR = path.join(__dirname, '..', 'uploads', 'staff');
@@ -170,6 +171,19 @@ function cleanStaff(body, partial) {
   if (out.name === null) throw Object.assign(new Error('Give the person a name.'), { status: 400 });
   return out;
 }
+
+// Bank picker options: the seed list (services/zambiaBanks.js) plus any other
+// bank_name already stored on an hr_staff row (so a bank a user typed by hand
+// appears next time, no refresh needed). Case-insensitive dedupe, alphabetical.
+router.get('/banks', wrap((req, res) => {
+  const custom = db.prepare(`SELECT DISTINCT TRIM(bank_name) AS name FROM hr_staff
+    WHERE bank_name IS NOT NULL AND TRIM(bank_name) <> '' AND deleted_at IS NULL`).all();
+  const seen = new Map();
+  for (const b of ZAMBIAN_BANKS) seen.set(b.toLowerCase(), b);
+  for (const c of custom) if (c.name && !seen.has(c.name.toLowerCase())) seen.set(c.name.toLowerCase(), c.name);
+  const banks = [...seen.values()].sort((a, b) => a.localeCompare(b));
+  res.json(banks);
+}));
 
 // Users that can be linked to a staff record (no hr_staff row yet, active login).
 router.get('/users/available', wrap((req, res) => {
@@ -381,6 +395,48 @@ router.delete('/waivers/:sync', wrap((req, res) => {
   const lockX = lockedFor(w.staff_sync_id, w.period);
   if (lockX) return fail(res, 409, lockX);
   softDelete('hr_shortage_waivers', w.sync_id);
+  res.json({ ok: true });
+}));
+
+// ── Spreading a shortage over several months ────────────────────────────────
+// A plan replaces the one-off deduction of a shortage with a monthly instalment
+// (plan.total / plan.instalments) for N months from start_period. Remove the
+// plan (while no instalment has been paid through approved pay) to bring the
+// full shortage back.
+router.post('/shortage-plans', wrap((req, res) => {
+  const { staff_sync_id, source_key, total, instalments, start_period, note } = req.body || {};
+  if (!staffBySync(staff_sync_id)) return fail(res, 400, 'Pick a person.');
+  if (!/^(cash_report|shift):[\w-]+$/.test(String(source_key || ''))) return fail(res, 400, 'Which shortage?');
+  if (!ym(start_period)) return fail(res, 400, 'First month must look like 2026-12.');
+  if (isFinal(start_period) || paidLine(staff_sync_id, start_period)) {
+    return fail(res, 409, `${start_period} is already approved for this person. Start the plan from a later month.`);
+  }
+  const amt = r2(total);
+  if (!(amt > 0)) return fail(res, 400, 'The shortage amount must be more than 0.');
+  const n = parseInt(instalments, 10) || 1;
+  if (n < 1 || n > 60) return fail(res, 400, 'Pay it back over 1 to 60 months.');
+  // One live plan per shortage.
+  const clash = db.prepare(`SELECT sync_id FROM hr_shortage_plans WHERE source_key = ? AND deleted_at IS NULL`).get(source_key);
+  if (clash) return fail(res, 409, 'This shortage already has a plan. Remove it first.');
+  const row = insert('hr_shortage_plans', { ...stamp(req), staff_sync_id, source_key, total: amt,
+    instalments: n, start_period, note: note ? String(note).trim() : null, created_by: who(req) });
+  res.status(201).json(row);
+}));
+
+router.delete('/shortage-plans/:sync', wrap((req, res) => {
+  const p = db.prepare('SELECT * FROM hr_shortage_plans WHERE sync_id = ? AND deleted_at IS NULL').get(req.params.sync);
+  if (!p) return fail(res, 404, 'Not found.');
+  // If any month covered by the plan has already been approved, refuse — undo
+  // those approvals first (they froze the plan instalment into pay).
+  const [sy, sm] = String(p.start_period).split('-').map(Number);
+  for (let i = 0; i < p.instalments; i += 1) {
+    const d = new Date(Date.UTC(sy, sm - 1 + i, 1));
+    const pd = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    if (paidLine(p.staff_sync_id, pd) || isFinal(pd)) {
+      return fail(res, 409, `${pd} is already approved for this person. Undo that approval first.`);
+    }
+  }
+  softDelete('hr_shortage_plans', p.sync_id);
   res.json({ ok: true });
 }));
 
