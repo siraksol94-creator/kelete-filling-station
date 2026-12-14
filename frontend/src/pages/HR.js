@@ -369,11 +369,30 @@ export default function HR() {
     const group = form.batch || (form.line ? null : unpaid);
     const ids = form.line ? [form.line.staff_sync_id] : form.batch ? form.batch.map((l) => l.staff_sync_id) : null;
     const total = (group || []).reduce((t, l) => t + Math.max(0, Number(l.net) || 0), 0);
-    await save(
-      () => hrApprove(period, { ...(ids ? { staff_sync_ids: ids } : { all: true }), paid_from: form.paid_from, date: form.date }),
-      form.line ? `${form.line.name}'s pay is approved and ${kwacha(form.line.net)} is recorded in the Cash Book.`
-        : `${group.length} ${group.length === 1 ? 'person is' : 'people are'} paid: ${kwacha(total)} from ${form.paid_from}, one payment each in the Cash Book. Use "Bank list" to print the payment list.`,
-    );
+    const body = { ...(ids ? { staff_sync_ids: ids } : { all: true }), paid_from: form.paid_from, date: form.date };
+    const okText = form.line
+      ? `${form.line.name}'s pay is approved and ${kwacha(form.line.net)} is recorded in the Cash Book.`
+      : `${group.length} ${group.length === 1 ? 'person is' : 'people are'} paid: ${kwacha(total)} from ${form.paid_from}, one payment each in the Cash Book. Use "Bank list" to print the payment list.`;
+    setSaving(true); setError('');
+    try {
+      await hrApprove(period, body);
+      setModal(null); await load();
+      if (okText) await ui.alert({ title: 'Done', text: okText });
+    } catch (e) {
+      // 409 from the drawer guard: show a confirm and resend with force.
+      if (e?.response?.status === 409 && /force_overdraw/i.test(e.response.data?.error || '')) {
+        const msg = e.response.data.error.replace(', or re-send with force_overdraw: true to pay anyway.', '');
+        const ok = await ui.confirm({ title: 'Account would be overdrawn', text: `${msg} Pay anyway?`, okLabel: 'Pay anyway' });
+        if (!ok) { setSaving(false); return; }
+        try {
+          await hrApprove(period, { ...body, force_overdraw: true });
+          setModal(null); await load();
+          if (okText) await ui.alert({ title: 'Done', text: okText });
+        } catch (e2) { setError(errText(e2, 'Could not be saved.')); }
+      } else {
+        setError(errText(e, 'Could not be saved.'));
+      }
+    } finally { setSaving(false); }
     setPicked([]);
   };
   const undo = async (l) => {

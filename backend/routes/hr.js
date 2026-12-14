@@ -312,13 +312,39 @@ router.post('/payroll/:period/approve', wrap((req, res) => {
   const period = req.params.period;
   monthBounds(period);
   if (isFinal(period)) return fail(res, 409, `${period} was finalised the old way; nothing to approve.`);
-  const { staff_sync_ids, all, paid_from, date } = req.body || {};
+  const { staff_sync_ids, all, paid_from, date, force_overdraw } = req.body || {};
   const d = date || businessDate();
   if (!ymd(d)) return fail(res, 400, 'Dates look like 2026-12-31.');
   const ids = Array.isArray(staff_sync_ids) ? staff_sync_ids : [];
   const p = payroll(db, period);
   const targets = p.lines.filter((l) => !l.paid && (all || ids.includes(l.staff_sync_id)));
   if (!targets.length) return fail(res, 400, all ? 'Everyone is already approved.' : 'That person is already approved.');
+  // Drawer guard: refuse to overdraw Cash / Bank / Mobile money. Caller may
+  // pass force_overdraw: true after confirming the warning.
+  if (!force_overdraw) {
+    const batchTotal = targets.reduce((t, l) => t + Math.max(0, Number(l.net) || 0), 0);
+    if (batchTotal > 0.004) {
+      const m = method(paid_from);
+      const col = m === 'Bank' ? 'bank_amount' : m === 'Mobile money' ? 'momo_amount' : 'cash_amount';
+      const ref = m === 'Bank' ? 'OB-BANK' : m === 'Mobile money' ? 'OB-MOMO' : 'OB-CASH';
+      const openingRows = db.prepare(
+        "SELECT reference, COALESCE(receipt_amount, 0) AS amount FROM cash_book WHERE type = 'opening' AND deleted_at IS NULL"
+      ).all();
+      const opening = openingRows.reduce((t, r) => {
+        const rr = String(r.reference || '').toUpperCase();
+        if (rr === ref) return t + parseFloat(r.amount);
+        if (ref === 'OB-CASH' && rr === 'OB') return t + parseFloat(r.amount);
+        return t;
+      }, 0);
+      const inflow = db.prepare(`SELECT COALESCE(SUM(${col}), 0) AS t FROM cash_receipts WHERE date <= ? AND deleted_at IS NULL`).get(d).t;
+      const outflow = db.prepare(`SELECT COALESCE(SUM(${col}), 0) AS t FROM payment_vouchers WHERE date <= ? AND deleted_at IS NULL`).get(d).t;
+      const balance = r2(opening + parseFloat(inflow) - parseFloat(outflow));
+      if (balance < batchTotal - 0.004) {
+        const fmt = (n) => `K${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        return fail(res, 409, `${m} has ${fmt(balance)} but this batch needs ${fmt(batchTotal)}. Top it up first, or re-send with force_overdraw: true to pay anyway.`);
+      }
+    }
+  }
   const by = who(req);
   const at = new Date().toISOString();
   const done = db.transaction(() => targets.map((l) => {

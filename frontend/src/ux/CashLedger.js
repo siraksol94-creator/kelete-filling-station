@@ -24,7 +24,14 @@ export default function CashLedger({
   // A shop has no fuel takings: no "Fuel takings" chip (ux/cashBookModel.js cashFilters).
   const { businessType } = useCurrency();
   const kind = branchKind({ hq: isHqHost(), businessType });
-  const money = (v, signed = false) => `${signed && Number(v) < 0 ? '−' : signed && Number(v) > 0 ? '+' : ''}${curSym}${Math.abs(parseFloat(v || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  // Negatives ALWAYS show a leading '−' so an overdrawn balance can't read
+  // as positive. `signed=true` additionally prefixes '+' for positive deltas
+  // (used for the "change since opening" and the period net).
+  const money = (v, signed = false) => {
+    const n = parseFloat(v || 0);
+    const sign = n < -0.004 ? '−' : (signed && n > 0.004 ? '+' : '');
+    return `${sign}${curSym}${Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
   const hide = (s) => (canView ? s : 'N/A');
 
   const quick = useMemo(() => [...quickRanges(today), { key: 'alltime', label: 'All time', from: '', to: '' }], [today]);
