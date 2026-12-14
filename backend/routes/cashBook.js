@@ -563,19 +563,20 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
       } catch (e) { /* non-fatal */ }
     }
 
-    // 2026-12-14 — within a business day, show money-IN rows (sales
-    // receipts, incoming deposits, loan disbursements, capital injections)
-    // before money-OUT rows (payment vouchers, supplier payments, outgoing
-    // deposits), so the PV that spent sale money lands after the CR that
-    // brought it in, matching how the cashier actually walked through the
-    // day. Inside each group, order by created_at (the actual time the row
-    // was written), with reference as a final tiebreaker.
+    // 2026-12-14 — within a business day the cashier's flow is:
+    //   (0) money IN from sales / incoming deposits / loan drawdowns,
+    //   (1) internal moves (bank→cash, mobile→cash, currency exchanges)
+    //       that consolidate the day's takings,
+    //   (2) money OUT as PVs, supplier payments, HQ deposits, drawings.
+    // That's the order a ledger reads naturally: take money, tidy it,
+    // then spend/bank it. Inside each group, order by created_at.
     const flowRank = (r) => {
       const inAmt  = parseFloat(r.receipt_amount || 0) + parseFloat(r.usd_in  || 0) + parseFloat(r.fra_in  || 0) + parseFloat(r.k_in  || 0);
       const outAmt = parseFloat(r.payment_amount || 0) + parseFloat(r.usd_out || 0) + parseFloat(r.fra_out || 0) + parseFloat(r.k_out || 0);
-      if (inAmt > 0 && outAmt === 0) return 0; // pure money in
-      if (inAmt === 0 && outAmt > 0) return 1; // pure money out
-      return 2;                                 // transfers / exchanges
+      if (inAmt > 0 && outAmt > 0) return 1;    // transfers / exchanges
+      if (inAmt > 0) return 0;                  // pure money in
+      if (outAmt > 0) return 2;                 // pure money out
+      return 2;
     };
     const merged = [...entries, ...depEntries].sort((a, b) => {
       const aDate = String(a.date || '');
