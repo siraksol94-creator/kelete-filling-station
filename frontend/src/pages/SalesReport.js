@@ -18,7 +18,7 @@ import Portal from '../utils/Portal';
 import QRCode from 'qrcode';
 import { PageHero, useDialog } from '../ux/ForecourtKit';
 import { quickRanges } from '../ux/profitModel';
-import { salesByHour, hourLabel, payMix, paidBy } from '../ux/salesModel';
+import { salesByPeriod, hourLabel, payMix, paidBy } from '../ux/salesModel';
 import { SHOW_ZRA } from '../ux/zraSwitch';
 
 // 2026-08-30 — thousand separators on printed receipt figures. 306,000.00
@@ -1988,27 +1988,37 @@ const SalesReport = () => {
         );
       })()}
 
-      {/* Through the day — when the sales came in (count and value per hour). */}
+      {/* Through the period — hour / day / week / month buckets, chosen by
+          the date range. 1 day = hourly; 2–31 days = per day; 32–120 = per
+          week; >120 = per month. */}
       {!invoiceQuery && (() => {
-        const day = salesByHour(filtered);
-        if (day.hours.length < 2) return null;
+        const period = salesByPeriod(filtered, dateFrom, dateTo);
+        if (period.buckets.length < 2 || !period.busiest) return null;
         const m = (v) => `${curSym}${(parseFloat(v) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        const title = period.mode === 'hour' ? 'Through the day'
+          : period.mode === 'day' ? 'Day by day'
+          : period.mode === 'week' ? 'Week by week'
+          : 'Month by month';
+        const busiestLabel = period.mode === 'hour'
+          ? `${hourLabel(period.busiest.key)}–${hourLabel(period.busiest.key + 1)}`
+          : period.busiest.label;
+        const busiestWord = period.mode === 'hour' ? 'busiest' : 'peak';
         return (
           <section className="k-pr-card k-sr-day">
             <header>
-              <h3>Through the day</h3>
-              <span>busiest: <b>{hourLabel(day.busiest.hour)}–{hourLabel(day.busiest.hour + 1)}</b> · {day.busiest.count} {day.busiest.count === 1 ? 'sale' : 'sales'} · {m(day.busiest.total)}{dateFrom !== dateTo ? ' (all days in the period added up)' : ''}</span>
+              <h3>{title}</h3>
+              <span>{busiestWord}: <b>{busiestLabel}</b> · {period.busiest.count} {period.busiest.count === 1 ? 'sale' : 'sales'} · {m(period.busiest.total)}</span>
             </header>
             <ol className="k-sr-hours">
-              {day.hours.map(h => (
-                <li key={h.hour} className={h.hour === day.busiest.hour ? 'is-top' : ''}
-                  title={`${hourLabel(h.hour)}–${hourLabel(h.hour + 1)}: ${h.count} ${h.count === 1 ? 'sale' : 'sales'}, ${m(h.total)}`}>
-                  <span className="k-sr-bar"><span style={{ height: `${day.max > 0 ? Math.max(h.total > 0 ? 4 : 0, (h.total / day.max) * 100) : 0}%` }} /></span>
-                  <small>{hourLabel(h.hour)}</small>
+              {period.buckets.map(b => (
+                <li key={b.key} className={b.key === period.busiest.key ? 'is-top' : ''}
+                  title={`${b.label}: ${b.count} ${b.count === 1 ? 'sale' : 'sales'}, ${m(b.total)}`}>
+                  <span className="k-sr-bar"><span style={{ height: `${period.max > 0 ? Math.max(b.total > 0 ? 4 : 0, (b.total / period.max) * 100) : 0}%` }} /></span>
+                  <small>{b.label}</small>
                 </li>
               ))}
             </ol>
-            <p className="k-sr-only">{day.hours.map(h => `${hourLabel(h.hour)}: ${h.count} sales, ${m(h.total)}`).join('; ')}</p>
+            <p className="k-sr-only">{period.buckets.map(b => `${b.label}: ${b.count} sales, ${m(b.total)}`).join('; ')}</p>
           </section>
         );
       })()}
