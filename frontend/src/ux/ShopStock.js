@@ -105,6 +105,17 @@ function Rank({ i }) {
   );
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function todayLabel() {
+  const d = new Date();
+  const dn = DAY_SHORT[d.getDay()];
+  return `${dn} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}
+function nowLabel() {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 export default function ShopStock({ data, onNavigate = () => {}, showWeekTotal, sideLabel = 'Shop' }) {
   const shop = data.shop;
   if (!shop) return null;
@@ -115,6 +126,7 @@ export default function ShopStock({ data, onNavigate = () => {}, showWeekTotal, 
   return (
     <div className="k-cockpit-grid k-shopstock">
       <Card icon={<FiShoppingBag />} title={`${sideLabel} today`} className="k-span-4">
+        <div className="k-muted" style={{ fontSize: 12, marginTop: -4, marginBottom: 6 }}>{todayLabel()} · 00:00 to {nowLabel()}</div>
         <div className="k-big">{K(shop.today.sales)}</div>
         <div className="k-shop-facts">
           <div><strong>{shop.today.orders}</strong><span>sale{shop.today.orders === 1 ? '' : 's'}</span></div>

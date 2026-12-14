@@ -101,12 +101,23 @@ const Dashboard = () => {
           layout below is kept only for a server that doesn't send `shop`. */}
       {data.shop && showsPart(scope, 'shop') && (
         <>
-          {!(forecourt && data.station && scope === 'station') && (
-            <section className="k-cockpit-card" style={{ marginBottom: 14 }}>
-              <header><h3>Takings this week</h3></header>
-              <TrendBars rows={data.salesTrend} today={today} noFuel={!forecourt} otherLabel={forecourt ? 'Lubricants & other' : 'Shop'} />
-            </section>
-          )}
+          {!(forecourt && data.station && scope === 'station') && (() => {
+            const D = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+            const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            const rows = Array.isArray(data.salesTrend) ? data.salesTrend : [];
+            const dates = rows.map((r) => r.date).filter(Boolean).sort();
+            const fmt = (ymd) => { const [y, m, d] = String(ymd).split('-').map(Number); if (!y) return ymd; const dt = new Date(Date.UTC(y, m - 1, d)); return `${D[dt.getUTCDay()]} ${d} ${M[m - 1]}`; };
+            const range = dates.length ? `${fmt(dates[0])} → ${fmt(dates[dates.length - 1])}` : '';
+            return (
+              <section className="k-cockpit-card" style={{ marginBottom: 14 }}>
+                <header>
+                  <h3>Takings this week</h3>
+                  {range && <span className="k-muted" style={{ fontSize: 12 }}>{range}</span>}
+                </header>
+                <TrendBars rows={data.salesTrend} today={today} noFuel={!forecourt} otherLabel={forecourt ? 'Lubricants & other' : 'Shop'} />
+              </section>
+            );
+          })()}
           <h3 className="k-section-title">{forecourt ? 'Lubricants, other items & stock' : 'Shop & stock'}</h3>
           <ShopStock data={data} sideLabel={forecourt ? 'Lubricants & other' : 'Shop'} onNavigate={navigate} showWeekTotal={forecourt && data.station ? undefined : data.weeklyRevenue} />
         </>
