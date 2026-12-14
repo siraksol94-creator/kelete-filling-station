@@ -921,8 +921,9 @@ const Layout = () => {
                       <FiTruck className="nav-icon" /> <span>HQ Route Selling</span>
                     </div>
                   )}
-                  {/* 2026-09-12 — every depot's VAT Transaction Report in one. */}
-                  {hq && hasPageAccess('HQVatReport') && (
+                  {/* HQ VAT Report — hidden in Kelete (no VAT reporting UI
+                      needed for a filling station). */}
+                  {false && hq && hasPageAccess('HQVatReport') && (
                     <div className={`nav-item ${isActive('/hq/vat-report') ? 'active' : ''}`} onClick={() => navigate('/hq/vat-report')}>
                       <FiFileText className="nav-icon" /> <span>HQ VAT Report</span>
                     </div>
@@ -966,7 +967,8 @@ const Layout = () => {
                       <FiBook className="nav-icon" /> <span>Sales Bin Card</span>
                     </div>
                   )}
-                  {!hq && hasPageAccess('VATReport') && (
+                  {/* VAT Transaction Report — hidden in Kelete. */}
+                  {false && !hq && hasPageAccess('VATReport') && (
                     <div className={`nav-item ${isActive('/pos/vat-report') ? 'active' : ''}`} onClick={() => navigate('/pos/vat-report')}>
                       <FiBook className="nav-icon" /> <span>VAT Transaction Report</span>
                     </div>
