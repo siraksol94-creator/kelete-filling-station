@@ -746,6 +746,14 @@ const HQDeposits = () => {
                         const bal = Number(methodBalances[m.key] || 0);
                         const amt = parseFloat(sendForm.methodAmounts[m.key] || 0) || 0;
                         const over = amt > bal + 0.005;
+                        const remaining = bal - amt;
+                        // 2026-12-14 — live "Remaining" as the cashier types.
+                        // Empty box: Available. Non-zero: Remaining (grey if OK,
+                        // red if the drawer would go negative).
+                        const showRemaining = amt > 0;
+                        const rightLabel = showRemaining
+                          ? (over ? `Short by ${fmtBal(amt - bal)}` : `Remaining: ${fmtBal(remaining)}`)
+                          : `Available: ${fmtBal(bal)}`;
                         return (
                           <div key={m.key} style={{
                             border: `2px solid ${over ? '#dc2626' : amt > 0 ? m.color : '#e2e8f0'}`,
@@ -753,8 +761,8 @@ const HQDeposits = () => {
                           }}>
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                               <span style={{ fontWeight: 700, color: m.color, fontSize: 13 }}>{m.label}</span>
-                              <span style={{ fontSize: 11, color: over ? '#dc2626' : '#64748b', fontWeight: 600 }}>
-                                Available: {fmtBal(bal)}
+                              <span style={{ fontSize: 11, color: over ? '#dc2626' : showRemaining ? '#0f172a' : '#64748b', fontWeight: 600 }}>
+                                {rightLabel}
                               </span>
                             </div>
                             <input type="number" min="0" step="0.01" value={sendForm.methodAmounts[m.key]}
@@ -768,11 +776,6 @@ const HQDeposits = () => {
                                 border: `1px solid ${over ? '#dc2626' : '#cbd5e1'}`, borderRadius: 6,
                                 background: over ? '#fef2f2' : '#fff', color: '#0f172a',
                               }} />
-                            {over && (
-                              <div style={{ marginTop: 4, fontSize: 11, color: '#b91c1c', fontWeight: 600 }}>
-                                Exceeds drawer balance by {fmtBal(amt - bal)}.
-                              </div>
-                            )}
                           </div>
                         );
                       })}
