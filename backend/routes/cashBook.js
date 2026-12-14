@@ -563,16 +563,26 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
       } catch (e) { /* non-fatal */ }
     }
 
-    // 2026-12-14 — chronological within the day. Sort by business date,
-    // then by created_at timestamp (when the row was actually written),
-    // then by reference as a final tiebreaker. Before this all rows on
-    // the same day were grouped by reference alphabetically, so CR-… rows
-    // bunched together, then DEP-…, then PV-… — not the order the day
-    // actually happened in.
+    // 2026-12-14 — within a business day, show money-IN rows (sales
+    // receipts, incoming deposits, loan disbursements, capital injections)
+    // before money-OUT rows (payment vouchers, supplier payments, outgoing
+    // deposits), so the PV that spent sale money lands after the CR that
+    // brought it in, matching how the cashier actually walked through the
+    // day. Inside each group, order by created_at (the actual time the row
+    // was written), with reference as a final tiebreaker.
+    const flowRank = (r) => {
+      const inAmt  = parseFloat(r.receipt_amount || 0) + parseFloat(r.usd_in  || 0) + parseFloat(r.fra_in  || 0) + parseFloat(r.k_in  || 0);
+      const outAmt = parseFloat(r.payment_amount || 0) + parseFloat(r.usd_out || 0) + parseFloat(r.fra_out || 0) + parseFloat(r.k_out || 0);
+      if (inAmt > 0 && outAmt === 0) return 0; // pure money in
+      if (inAmt === 0 && outAmt > 0) return 1; // pure money out
+      return 2;                                 // transfers / exchanges
+    };
     const merged = [...entries, ...depEntries].sort((a, b) => {
       const aDate = String(a.date || '');
       const bDate = String(b.date || '');
       if (aDate !== bDate) return aDate < bDate ? -1 : 1;
+      const aR = flowRank(a), bR = flowRank(b);
+      if (aR !== bR) return aR - bR;
       const aT = String(a.created_at || '');
       const bT = String(b.created_at || '');
       if (aT !== bT) return aT < bT ? -1 : 1;
