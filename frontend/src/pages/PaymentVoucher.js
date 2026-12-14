@@ -66,6 +66,12 @@ const PaymentVoucher = () => {
 
   // Tabs: vouchers (default) | types (manage PV types)
   const [tab, setTab] = useState('vouchers');
+  // Salary PVs (50+ per payroll run) are collapsed into one group row per
+  // month by default; clicking it expands the individual vouchers.
+  const [expandedSalaryMonths, setExpandedSalaryMonths] = useState(new Set());
+  const toggleSalaryMonth = (ym) => setExpandedSalaryMonths(prev => {
+    const next = new Set(prev); next.has(ym) ? next.delete(ym) : next.add(ym); return next;
+  });
   const [pvTypes, setPvTypes] = useState([]);
   const [editingType, setEditingType] = useState(null); // { id, name, color } when editing
   const [newType, setNewType] = useState({ name: '', color: '#64748b' });
@@ -928,7 +934,18 @@ const PaymentVoucher = () => {
           <select value={filterType} onChange={e => setFilterType(e.target.value)}
             style={{ padding: '6px 10px', borderRadius: 7, border: '1px solid #cbd5e1', fontSize: 13, background: '#fff', color: '#334155', cursor: 'pointer' }}>
             <option value="All">All</option>
-            {pvTypes.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
+            {(() => {
+              const names = new Set(pvTypes.map(t => t.name));
+              const extras = [];
+              for (const v of vouchers) {
+                const c = v.category;
+                if (c && !names.has(c)) { names.add(c); extras.push(c); }
+              }
+              return [
+                ...pvTypes.map(t => <option key={`t-${t.id}`} value={t.name}>{t.name}</option>),
+                ...extras.sort().map(c => <option key={`c-${c}`} value={c}>{c}</option>),
+              ];
+            })()}
           </select>
         </div>
 
@@ -985,27 +1002,79 @@ const PaymentVoucher = () => {
               </tr>
             </thead>
             <tbody>
-              {filteredVouchers.map(v => {
-                // v1.10.93 — Liquor stores Cash in usd_amount, MoMo in
-                // fra_amount, Bank in k_amount (see PaymentVoucherFormModal
-                // "storage columns stay the same to avoid a DB migration").
-                // v1.10.91 mistakenly read cash/momo/bank on Liquor, which
-                // are always 0 under the current write path, hence the
-                // dashes. Now: read the actual storage columns with a
-                // legacy fallback for pre-v1.8.5 rows.
-                const va = isLiquorStyle ? parseFloat(v.usd_amount || v.cash_amount || 0)
-                                         : (parseFloat(v.usd_amount) > 0 ? parseFloat(v.usd_amount) : parseFloat(v.cash_amount || 0));
-                const vb = isLiquorStyle ? parseFloat(v.fra_amount || v.momo_amount || 0)
-                                         : (parseFloat(v.fra_amount) > 0 ? parseFloat(v.fra_amount) : parseFloat(v.bank_amount || 0));
-                const vc = isLiquorStyle ? parseFloat(v.k_amount   || v.bank_amount || 0)
-                                         : (parseFloat(v.k_amount)   > 0 ? parseFloat(v.k_amount)   : parseFloat(v.momo_amount || 0));
-                const dash = <span style={{ color: '#cbd5e1' }}>—</span>;
-                const fmtA = (n) => isLiquorStyle ? `K${fmt2(n)}` : `$${fmt2(n)}`;
-                const fmtB = (n) => isLiquorStyle ? `K${fmt2(n)}` : Math.round(n).toLocaleString('en-US');
-                const fmtC = (n) => isLiquorStyle ? `K${fmt2(n)}` : Math.round(n).toLocaleString('en-US');
-                return (
-                <tr key={v.id}>
-                  <td style={{ fontWeight: 500 }}>{v.voucher_number}</td>
+              {(() => {
+                // Salary PVs (one per staff per month) are collapsed into a
+                // group header row per YYYY-MM; click to expand.
+                const bucketA = (v) => isLiquorStyle ? parseFloat(v.usd_amount || v.cash_amount || 0)
+                                                     : (parseFloat(v.usd_amount) > 0 ? parseFloat(v.usd_amount) : parseFloat(v.cash_amount || 0));
+                const bucketB = (v) => isLiquorStyle ? parseFloat(v.fra_amount || v.momo_amount || 0)
+                                                     : (parseFloat(v.fra_amount) > 0 ? parseFloat(v.fra_amount) : parseFloat(v.bank_amount || 0));
+                const bucketC = (v) => isLiquorStyle ? parseFloat(v.k_amount || v.bank_amount || 0)
+                                                     : (parseFloat(v.k_amount) > 0 ? parseFloat(v.k_amount) : parseFloat(v.momo_amount || 0));
+                const salaryByMonth = new Map();
+                for (const v of filteredVouchers) {
+                  if ((v.category || '') !== 'Salaries') continue;
+                  const ym = (v.date || '').slice(0, 7);
+                  if (!salaryByMonth.has(ym)) salaryByMonth.set(ym, []);
+                  salaryByMonth.get(ym).push(v);
+                }
+                const emittedMonths = new Set();
+                const items = [];
+                for (const v of filteredVouchers) {
+                  const ym = (v.date || '').slice(0, 7);
+                  if ((v.category || '') === 'Salaries' && (salaryByMonth.get(ym)?.length || 0) >= 2) {
+                    if (emittedMonths.has(ym)) {
+                      if (expandedSalaryMonths.has(ym)) items.push({ kind: 'row', v, grouped: true });
+                      continue;
+                    }
+                    emittedMonths.add(ym);
+                    items.push({ kind: 'group', ym, rows: salaryByMonth.get(ym) });
+                    if (expandedSalaryMonths.has(ym)) items.push({ kind: 'row', v, grouped: true });
+                  } else {
+                    items.push({ kind: 'row', v });
+                  }
+                }
+                return items.map((it, idx) => {
+                  if (it.kind === 'group') {
+                    const open = expandedSalaryMonths.has(it.ym);
+                    const ta = it.rows.reduce((s, r) => s + bucketA(r), 0);
+                    const tb = it.rows.reduce((s, r) => s + bucketB(r), 0);
+                    const tc = it.rows.reduce((s, r) => s + bucketC(r), 0);
+                    const fmtA = (n) => isLiquorStyle ? `K${fmt2(n)}` : `$${fmt2(n)}`;
+                    const fmtB = (n) => isLiquorStyle ? `K${fmt2(n)}` : Math.round(n).toLocaleString('en-US');
+                    const fmtC = (n) => isLiquorStyle ? `K${fmt2(n)}` : Math.round(n).toLocaleString('en-US');
+                    const dash = <span style={{ color: '#cbd5e1' }}>—</span>;
+                    const monthLabel = (() => {
+                      const [y, m] = it.ym.split('-').map(Number);
+                      const M = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+                      return `${M[m-1] || ''} ${y || ''}`.trim();
+                    })();
+                    return (
+                      <tr key={`g-${it.ym}`}
+                          onClick={() => toggleSalaryMonth(it.ym)}
+                          style={{ cursor: 'pointer', background: open ? '#eef2ff' : '#f8fafc', fontWeight: 600 }}>
+                        <td colSpan={6} style={{ padding: '10px 14px', color: '#1e293b' }}>
+                          <span style={{ display: 'inline-block', width: 14 }}>{open ? '▾' : '▸'}</span>
+                          Salaries — {monthLabel} <span style={{ color: '#64748b', fontWeight: 400 }}>· {it.rows.length} vouchers {open ? '(click to collapse)' : '(click to expand)'}</span>
+                        </td>
+                        <td style={{ textAlign: 'right', color: ta > 0 ? '#15803d' : '', fontWeight: 700 }}>{ta > 0 ? fmtA(ta) : dash}</td>
+                        <td style={{ textAlign: 'right', color: tb > 0 ? '#7c3aed' : '', fontWeight: 700 }}>{tb > 0 ? fmtB(tb) : dash}</td>
+                        <td style={{ textAlign: 'right', color: tc > 0 ? '#c2410c' : '', fontWeight: 700 }}>{tc > 0 ? fmtC(tc) : dash}</td>
+                        <td></td>
+                      </tr>
+                    );
+                  }
+                  const v = it.v;
+                  const va = bucketA(v);
+                  const vb = bucketB(v);
+                  const vc = bucketC(v);
+                  const dash = <span style={{ color: '#cbd5e1' }}>—</span>;
+                  const fmtA = (n) => isLiquorStyle ? `K${fmt2(n)}` : `$${fmt2(n)}`;
+                  const fmtB = (n) => isLiquorStyle ? `K${fmt2(n)}` : Math.round(n).toLocaleString('en-US');
+                  const fmtC = (n) => isLiquorStyle ? `K${fmt2(n)}` : Math.round(n).toLocaleString('en-US');
+                  return (
+                <tr key={v.id} style={it.grouped ? { background: '#f8fafc' } : undefined}>
+                  <td style={{ fontWeight: 500, paddingLeft: it.grouped ? 28 : undefined }}>{v.voucher_number}</td>
                   <td>{formatDate(v.date)}</td>
                   <td>
                     <span style={{
@@ -1070,7 +1139,8 @@ const PaymentVoucher = () => {
                   </td>
                 </tr>
                 );
-              })}
+                });
+              })()}
             </tbody>
             <tfoot>
               {/* v1.8.25 — per-currency footer totals. */}

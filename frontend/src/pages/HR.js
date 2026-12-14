@@ -373,7 +373,7 @@ export default function HR() {
     if (!(await ui.confirm({ title: `Remove ${what}?`, okLabel: 'Remove' }))) return;
     try { await fn(); await load(); } catch (e) { await ui.alert({ title: 'Not removed', text: errText(e, 'It could not be removed.') }); }
   };
-  const printSlips = (lines) => printHtml(payslipsHtml(lines, { business, period, final: final || (lines.length > 0 && lines.every((l) => l.paid)) }));
+  const printSlips = (lines) => printHtml(payslipsHtml(lines, { business, period, staff, final: final || (lines.length > 0 && lines.every((l) => l.paid)) }));
 
   const activeStaff = staff.filter((s) => s.status === 'Active');
   const tabs = [['payroll', 'Payroll'], ['staff', `Staff (${activeStaff.length})`], ['advances', 'Advances & loans'], ['leave', 'Leave']];
@@ -751,7 +751,14 @@ export default function HR() {
               <div className="is-net"><span>Each month (all together)</span><b>{kwacha(perMonth)}</b></div>
             </div>
             <label>Pay back over (months)<input type="number" min="1" max="60" value={form.instalments} onChange={set('instalments')} /></label>
-            <label>First month<input type="month" min={period} value={form.start_period} onChange={set('start_period')} />
+            <label>First month<input type="month" min={period} value={form.start_period || period}
+              onChange={(e) => {
+                // The browser's Clear button sets this to '' — treat that and
+                // any earlier month as "snap back to the current month", so
+                // the field is never empty and never points at history.
+                const v = e.target.value;
+                setForm((f) => ({ ...f, start_period: (!v || v < period) ? period : v }));
+              }} />
               <small style={{ color: '#64748b', fontSize: 11 }}>A plan starts from this month or later — past months are history.</small>
             </label>
             <label>Note (applied to every plan)<input type="text" value={form.note || ''} onChange={set('note')} placeholder="e.g. agreed with manager" /></label>
@@ -779,7 +786,11 @@ export default function HR() {
               <div className="is-net"><span>Each month</span><b>{kwacha(perMonth)}</b></div>
             </div>
             <label>Pay back over (months)<input type="number" min="1" max="60" value={form.instalments} onChange={set('instalments')} /></label>
-            <label>First month<input type="month" min={period} value={form.start_period} onChange={set('start_period')} /></label>
+            <label>First month<input type="month" min={period} value={form.start_period || period}
+              onChange={(e) => {
+                const v = e.target.value;
+                setForm((f) => ({ ...f, start_period: (!v || v < period) ? period : v }));
+              }} /></label>
             <label>Note<input type="text" value={form.note || ''} onChange={set('note')} placeholder="e.g. agreed with manager 2026-12-15" /></label>
             <p className="k-sup-sub">
               {kwacha(perMonth)} comes off each month from {periodLabel(form.start_period || period)} through {periodLabel(endPeriod)}. Until then the full shortage is <b>not</b> deducted. Remove the plan from the shortage list to bring it back.
