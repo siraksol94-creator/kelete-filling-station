@@ -49,13 +49,18 @@ function checkNrc(raw) {
   return { ok: false, preview: 'NRC must be exactly 9 digits.' };
 }
 
-// A phone without the +260 prefix: the 9 subscriber digits the input shows.
-// Backend stores "+260XXXXXXXXX"; accept old rows that lack +260 or have a
-// leading 0 and surface just the 9 digits at the end.
+// The 10 digits the input shows (0 + 9 subscriber digits) — the way people
+// actually write Zambian numbers. Chip is +26, so the saved value is
+// "+26" + the 10 digits = "+260XXXXXXXXX" which the backend accepts.
+// Older rows stored without the leading 0 fall back to "0<9 digits>".
 function phoneSuffix(stored) {
   const clean = String(stored || '').replace(/[\s\-.()]/g, '');
-  const m = clean.match(/(\d{9})$/);
-  return m ? m[1] : clean.replace(/\D/g, '').slice(-9);
+  const ten = clean.match(/(0\d{9})$/);
+  if (ten) return ten[1];
+  const nine = clean.match(/(\d{9})$/);
+  if (nine) return `0${nine[1]}`;
+  const d = clean.replace(/\D/g, '');
+  return d.slice(-10);
 }
 // Insert NRC slashes while typing: "12345678" → "123456/78", "123456781" →
 // "123456/78/1". Caps at 9 digits so further keystrokes don't register.
@@ -253,11 +258,11 @@ function PhotoCropper({ file, saving, onCancel, onSave }) {
   );
 }
 
-function Modal({ title, onClose, children, onSave, saving, saveLabel = 'Save' }) {
+function Modal({ title, onClose, children, onSave, saving, saveLabel = 'Save', wide }) {
   return (
     <Portal>
       <div className="k-sup-overlay" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="k-sup-modal">
+        <div className="k-sup-modal" style={wide ? { maxWidth: 'min(960px, 95vw)', width: 'min(960px, 95vw)' } : undefined}>
           <header className="k-sup-modal-head"><h3>{title}</h3><button type="button" onClick={onClose} aria-label="Close"><FiX /></button></header>
           <div className="k-sup-modal-body k-hr-form">{children}</div>
           <footer className="k-hr-modal-foot">
@@ -645,57 +650,105 @@ export default function HR() {
           {error && <p className="k-hr-error" role="alert">{error}</p>}
         </Modal>
       )}
-      {modal?.kind === 'shortages' && (
-        <Modal title={`Shortages · ${form.name} · ${periodLabel(form.period || period)}`} onClose={() => setModal(null)} saving={false} saveLabel="Close" onSave={() => setModal(null)}>
-          <p className="k-sup-sub" style={{ marginTop: 0 }}>
-            Every cash report with a shortage on {form.name}'s name. A waiver removes it from pay; a plan spreads it over several months.
-          </p>
-          <div className="table-container" style={{ maxHeight: 360, overflow: 'auto' }}>
-            <table className="data-table">
-              <thead><tr><th>Date</th><th>Where</th><th className="r">Amount</th><th className="r">Waived</th><th className="r">Plan</th><th className="r">Deducted</th><th className="r">Actions</th></tr></thead>
-              <tbody>
-                {(form.shortages || []).map((x) => {
-                  const planLine = (form.plans || []).find((p) => p.source_key === x.source_key) || x.plan || null;
-                  const stillOwed = (Number(x.amount) || 0) - (Number(x.waived) || 0);
-                  return (
-                    <tr key={x.source_key}>
-                      <td>{x.date}</td>
-                      <td>{x.kind}</td>
-                      <td className="r k-num">{kwacha(x.amount)}</td>
-                      <td className="r k-num">{x.waived > 0 ? kwacha(x.waived) : '—'}</td>
-                      <td className="r k-num">{planLine ? `${planLine.instalments} × ${kwacha(planLine.total / planLine.instalments)}` : '—'}</td>
-                      <td className={`r k-num${x.deducted > 0 ? ' k-hr-neg' : ''}`}>{x.deducted > 0 ? `−${kwacha(x.deducted)}` : '—'}</td>
-                      <td className="r">
-                        <div className="k-sup-actions">
-                          {!form.locked && stillOwed > 0.004 && !planLine && (
-                            <button type="button" onClick={() => openModal('waive', { staff_sync_id: form.staff_sync_id, name: form.name, options: [x], source_key: x.source_key, amount: String(stillOwed), reason: '' })} title="Waive this shortage"><FiShield /> Waive</button>
-                          )}
-                          {!form.locked && stillOwed > 0.004 && !planLine && (
-                            <button type="button" onClick={() => openModal('plan', { staff_sync_id: form.staff_sync_id, name: form.name, source_key: x.source_key, date: x.date, kind: x.kind, total: String(stillOwed), instalments: '4', start_period: form.period || period, note: '' })} title="Pay this shortage over several months">Spread</button>
-                          )}
-                          {!form.locked && planLine && planLine.plan_sync_id && (
-                            <button type="button" onClick={async () => {
-                              const ok = await ui.confirm({ title: 'Remove this plan?', text: 'The full shortage comes back on pay.', okLabel: 'Remove' });
-                              if (!ok) return;
-                              try { await hrDeleteShortagePlan(planLine.plan_sync_id); setModal(null); await load(); }
-                              catch (e) { await ui.alert({ title: 'Not removed', text: errText(e, 'It could not be removed.') }); }
-                            }} title="Remove the plan" aria-label="Remove plan"><FiTrash2 /></button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {(form.plans || []).length > 0 && (
-            <p className="k-sup-sub">
-              This month's plan instalments are listed in the Deductions column. A plan freezes into pay once that month is approved — undo the approval to change it.
+      {modal?.kind === 'shortages' && (() => {
+        const unplanned = (form.shortages || []).filter((x) => {
+          const planLine = (form.plans || []).find((p) => p.source_key === x.source_key) || x.plan;
+          return !planLine && ((Number(x.amount) || 0) - (Number(x.waived) || 0)) > 0.004;
+        });
+        const spreadAllTotal = unplanned.reduce((t, x) => t + ((Number(x.amount) || 0) - (Number(x.waived) || 0)), 0);
+        return (
+          <Modal wide title={`Shortages · ${form.name} · ${periodLabel(form.period || period)}`} onClose={() => setModal(null)} saving={false} saveLabel="Close" onSave={() => setModal(null)}>
+            <p className="k-sup-sub" style={{ marginTop: 0 }}>
+              Every cash report with a shortage on {form.name}'s name. A waiver removes it from pay; a plan spreads it over several months.
             </p>
-          )}
-        </Modal>
-      )}
+            {!form.locked && unplanned.length > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+                <button type="button" className="btn btn-primary"
+                  onClick={() => openModal('plan_all', { staff_sync_id: form.staff_sync_id, name: form.name,
+                    sources: unplanned.map((x) => ({ source_key: x.source_key, amount: (Number(x.amount) || 0) - (Number(x.waived) || 0) })),
+                    total: spreadAllTotal, instalments: '4', start_period: form.period || period, note: '' })}>
+                  Spread {unplanned.length === 1 ? 'this shortage' : `all ${unplanned.length} shortages`} ({kwacha(spreadAllTotal)}) over months
+                </button>
+              </div>
+            )}
+            <div className="table-container" style={{ maxHeight: 420, overflow: 'auto' }}>
+              <table className="data-table">
+                <thead><tr><th>Date</th><th>Where</th><th className="r">Amount</th><th className="r">Waived</th><th className="r">Plan</th><th className="r">Deducted</th><th className="r">Actions</th></tr></thead>
+                <tbody>
+                  {(form.shortages || []).map((x) => {
+                    const planLine = (form.plans || []).find((p) => p.source_key === x.source_key) || x.plan || null;
+                    const stillOwed = (Number(x.amount) || 0) - (Number(x.waived) || 0);
+                    return (
+                      <tr key={x.source_key}>
+                        <td>{x.date}</td>
+                        <td>{x.kind}</td>
+                        <td className="r k-num">{kwacha(x.amount)}</td>
+                        <td className="r k-num">{x.waived > 0 ? kwacha(x.waived) : '—'}</td>
+                        <td className="r k-num">{planLine ? `${planLine.instalments} × ${kwacha(planLine.total / planLine.instalments)}` : '—'}</td>
+                        <td className={`r k-num${x.deducted > 0 ? ' k-hr-neg' : ''}`}>{x.deducted > 0 ? `−${kwacha(x.deducted)}` : '—'}</td>
+                        <td className="r">
+                          <div className="k-sup-actions">
+                            {!form.locked && stillOwed > 0.004 && !planLine && (
+                              <button type="button" onClick={() => openModal('waive', { staff_sync_id: form.staff_sync_id, name: form.name, options: [x], source_key: x.source_key, amount: String(stillOwed), reason: '' })} title="Waive this shortage"><FiShield /> Waive</button>
+                            )}
+                            {!form.locked && planLine && planLine.plan_sync_id && (
+                              <button type="button" onClick={async () => {
+                                const ok = await ui.confirm({ title: 'Remove this plan?', text: 'The full shortage comes back on pay.', okLabel: 'Remove' });
+                                if (!ok) return;
+                                try { await hrDeleteShortagePlan(planLine.plan_sync_id); setModal(null); await load(); }
+                                catch (e) { await ui.alert({ title: 'Not removed', text: errText(e, 'It could not be removed.') }); }
+                              }} title="Remove the plan"><FiTrash2 /> Remove plan</button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {(form.plans || []).length > 0 && (
+              <p className="k-sup-sub">
+                This month's plan instalments are listed in the Deductions column. A plan freezes into pay once that month is approved — undo the approval to change it. To remove a plan, use the <b>Remove plan</b> button on that row.
+              </p>
+            )}
+          </Modal>
+        );
+      })()}
+      {modal?.kind === 'plan_all' && (() => {
+        const n = Math.max(1, parseInt(form.instalments, 10) || 1);
+        const total = (form.sources || []).reduce((t, s) => t + (Number(s.amount) || 0), 0);
+        const perMonth = total / n;
+        const endPeriod = shiftYm(form.start_period || period, n - 1);
+        const count = (form.sources || []).length;
+        return (
+          <Modal title={`Spread ${count} shortages over months · ${form.name}`} onClose={() => setModal(null)} saving={saving} saveLabel={`Create ${count} plans`}
+            onSave={() => save(
+              async () => {
+                // One plan row per shortage — the server rejects a second
+                // plan on the same source_key, so a half-way failure can be
+                // re-tried without duplicates.
+                for (const s of (form.sources || [])) {
+                  await hrAddShortagePlan({ staff_sync_id: form.staff_sync_id, source_key: s.source_key, total: s.amount, instalments: form.instalments, start_period: form.start_period, note: form.note });
+                }
+              },
+              `${form.name}'s ${count} shortages are now spread over ${n} month${n === 1 ? '' : 's'} — ${kwacha(perMonth)} comes off each month in total.`
+            )}>
+            <div className="k-hr-sum">
+              <div><span>Shortages combined</span><b>{count}</b></div>
+              <div><span>Total to recover</span><b>{kwacha(total)}</b></div>
+              <div className="is-net"><span>Each month (all together)</span><b>{kwacha(perMonth)}</b></div>
+            </div>
+            <label>Pay back over (months)<input type="number" min="1" max="60" value={form.instalments} onChange={set('instalments')} /></label>
+            <label>First month<input type="month" value={form.start_period} onChange={set('start_period')} /></label>
+            <label>Note (applied to every plan)<input type="text" value={form.note || ''} onChange={set('note')} placeholder="e.g. agreed with manager" /></label>
+            <p className="k-sup-sub">
+              Each shortage becomes its own plan with the same months. {kwacha(perMonth)} total comes off each month from {periodLabel(form.start_period || period)} through {periodLabel(endPeriod)}. The full shortages are <b>not</b> deducted until the plans are removed from the shortage list.
+            </p>
+            {error && <p className="k-hr-error" role="alert">{error}</p>}
+          </Modal>
+        );
+      })()}
       {modal?.kind === 'plan' && (() => {
         const n = Math.max(1, parseInt(form.instalments, 10) || 1);
         const total = Math.max(0, Number(form.total) || 0);
@@ -778,14 +831,14 @@ export default function HR() {
             <label>Annual leave days per year<input type="number" min="0" step="0.5" value={form.annual_leave_days || ''} onChange={set('annual_leave_days')} /></label>
             <label>Phone
               <div style={{ display: 'flex', alignItems: 'stretch', border: '1px solid #cbd5e1', borderRadius: 6, overflow: 'hidden', background: '#fff' }}>
-                <span style={{ padding: '0 10px', display: 'flex', alignItems: 'center', background: '#f1f5f9', color: '#334155', fontFamily: 'var(--k-font-mono, monospace)', fontSize: 13, borderRight: '1px solid #e2e8f0' }}>+260</span>
-                <input type="tel" inputMode="numeric" maxLength={9}
+                <span style={{ padding: '0 10px', display: 'flex', alignItems: 'center', background: '#f1f5f9', color: '#334155', fontFamily: 'var(--k-font-mono, monospace)', fontSize: 13, borderRight: '1px solid #e2e8f0' }}>+26</span>
+                <input type="tel" inputMode="numeric" maxLength={10}
                   value={phoneSuffix(form.phone)}
                   onChange={(e) => {
-                    const digits = e.target.value.replace(/\D/g, '').slice(0, 9);
-                    setForm((f) => ({ ...f, phone: digits ? `+260${digits}` : '' }));
+                    const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
+                    setForm((f) => ({ ...f, phone: digits ? `+26${digits}` : '' }));
                   }}
-                  placeholder="971234567"
+                  placeholder="0971234567"
                   style={{ border: 'none', outline: 'none', flex: 1, padding: '6px 10px', fontFamily: 'var(--k-font-mono, monospace)' }} />
               </div>
             </label>
@@ -818,14 +871,14 @@ export default function HR() {
             <label>Next of kin<input type="text" value={form.next_of_kin || ''} onChange={set('next_of_kin')} /></label>
             <label>Next of kin phone
               <div style={{ display: 'flex', alignItems: 'stretch', border: '1px solid #cbd5e1', borderRadius: 6, overflow: 'hidden', background: '#fff' }}>
-                <span style={{ padding: '0 10px', display: 'flex', alignItems: 'center', background: '#f1f5f9', color: '#334155', fontFamily: 'var(--k-font-mono, monospace)', fontSize: 13, borderRight: '1px solid #e2e8f0' }}>+260</span>
-                <input type="tel" inputMode="numeric" maxLength={9}
+                <span style={{ padding: '0 10px', display: 'flex', alignItems: 'center', background: '#f1f5f9', color: '#334155', fontFamily: 'var(--k-font-mono, monospace)', fontSize: 13, borderRight: '1px solid #e2e8f0' }}>+26</span>
+                <input type="tel" inputMode="numeric" maxLength={10}
                   value={phoneSuffix(form.next_of_kin_phone)}
                   onChange={(e) => {
-                    const digits = e.target.value.replace(/\D/g, '').slice(0, 9);
-                    setForm((f) => ({ ...f, next_of_kin_phone: digits ? `+260${digits}` : '' }));
+                    const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
+                    setForm((f) => ({ ...f, next_of_kin_phone: digits ? `+26${digits}` : '' }));
                   }}
-                  placeholder="971234567"
+                  placeholder="0971234567"
                   style={{ border: 'none', outline: 'none', flex: 1, padding: '6px 10px', fontFamily: 'var(--k-font-mono, monospace)' }} />
               </div>
             </label>

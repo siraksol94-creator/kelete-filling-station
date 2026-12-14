@@ -18,11 +18,25 @@ const { extFor, checkStoredFile } = require('../utils/uploadSafety');
 const { ZAMBIAN_BANKS } = require('../services/zambiaBanks');
 
 // Staff photo upload (mirrors products: dedicated folder, image-only, 5 MB cap).
-const STAFF_PHOTO_DIR = path.join(__dirname, '..', 'uploads', 'staff');
+// On the tenant server (server-tenant.js) /uploads is served from
+// TENANTS_DIR/<slug>/uploads, so the file must land there, not in
+// backend/uploads. We compute the dir per request from the hostname slug;
+// on the single-tenant server (no tenant subdomain) we fall back to
+// backend/uploads/staff. Delete uses the same logic.
+const { hostSlug } = require('../middleware/hqHost');
+const SINGLE_TENANT_DIR = path.join(__dirname, '..', 'uploads', 'staff');
+const TENANTS_BASE = process.env.TENANTS_DIR || path.join(__dirname, '..', '..', 'tenants');
+const SKIP_SLUGS = new Set(['www', 'kelete', 'keletezm', 'keletedistributionzm', 'localhost', 'api', '127', 'sidanitsolutions']);
+function staffPhotoDir(req) {
+  const slug = (hostSlug && hostSlug(req)) || '';
+  if (!slug || SKIP_SLUGS.has(slug)) return SINGLE_TENANT_DIR;
+  return path.join(TENANTS_BASE, slug, 'uploads', 'staff');
+}
 const photoStorage = multer.diskStorage({
   destination: (req, file, cb) => {
-    if (!fs.existsSync(STAFF_PHOTO_DIR)) fs.mkdirSync(STAFF_PHOTO_DIR, { recursive: true });
-    cb(null, STAFF_PHOTO_DIR);
+    const dir = staffPhotoDir(req);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    cb(null, dir);
   },
   filename: (req, file, cb) => {
     const ext = extFor(file.mimetype) || '.bin';
@@ -37,10 +51,15 @@ const photoUpload = multer({
     else cb(new Error('Only image files are allowed'));
   },
 });
-function removeStaffPhotoFile(url) {
+function removeStaffPhotoFile(req, url) {
   if (!url) return;
-  const abs = path.resolve(STAFF_PHOTO_DIR, '..', '.' + path.sep + String(url).replace(/^[\/]+/, ''));
-  if (!abs.startsWith(STAFF_PHOTO_DIR + path.sep)) return;
+  const dir = staffPhotoDir(req);
+  // url like "/uploads/staff/foo.jpg" — keep only the trailing filename and
+  // resolve inside dir, refuse anything that escapes it.
+  const name = path.basename(String(url));
+  if (!name || name === '.' || name === '..') return;
+  const abs = path.join(dir, name);
+  if (!abs.startsWith(dir + path.sep)) return;
   try { if (fs.existsSync(abs)) fs.unlinkSync(abs); } catch (_) { /* already gone */ }
 }
 
@@ -240,7 +259,7 @@ router.post('/staff/:sync/photo', (req, res, next) => photoUpload.single('photo'
   if (!s) { if (req.file) try { fs.unlinkSync(req.file.path); } catch (_) {} return fail(res, 404, 'Not found.'); }
   if (!req.file) return fail(res, 400, 'Pick a photo to upload.');
   if (!checkStoredFile(req.file)) { try { fs.unlinkSync(req.file.path); } catch (_) {} return fail(res, 400, 'Only image files are allowed.'); }
-  removeStaffPhotoFile(s.photo_url);
+  removeStaffPhotoFile(req, s.photo_url);
   const url = `/uploads/staff/${req.file.filename}`;
   db.prepare(`UPDATE hr_staff SET photo_url = ?, updated_at = datetime('now'), synced = 0 WHERE id = ?`).run(url, s.id);
   res.json(staffBySync(req.params.sync));
@@ -248,7 +267,7 @@ router.post('/staff/:sync/photo', (req, res, next) => photoUpload.single('photo'
 router.delete('/staff/:sync/photo', wrap((req, res) => {
   const s = staffBySync(req.params.sync);
   if (!s) return fail(res, 404, 'Not found.');
-  removeStaffPhotoFile(s.photo_url);
+  removeStaffPhotoFile(req, s.photo_url);
   db.prepare(`UPDATE hr_staff SET photo_url = NULL, updated_at = datetime('now'), synced = 0 WHERE id = ?`).run(s.id);
   res.json(staffBySync(req.params.sync));
 }));
