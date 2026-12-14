@@ -97,6 +97,37 @@ router.post('/', hqAuth, (req, res) => {
     const VALID_METHODS = new Set(['Cash', 'Mobile Money', 'Bank']);
     const method = VALID_METHODS.has(from_method) ? from_method : null;
 
+    // 2026-12-14 — defense in depth: a method-tagged deposit can never
+    // exceed the live drawer balance for that method. Mirrors the
+    // frontend block in HQDeposits so a bypassed UI can't over-draw.
+    // Only applies when a method is tagged (Kelete/Liquor-style);
+    // currency-anchored deposits (USD/FRA) go through unchecked here
+    // as they're policed by Cash Report.
+    if (method) {
+      try {
+        const stats = require('./cashBook').computeCashBookStats({
+          tenantId: req.user.tenantId,
+          slug: from_slug,
+        });
+        const methodKey = method === 'Cash' ? 'cash' : method === 'Mobile Money' ? 'momo' : 'bank';
+        const methodBal = Number(stats?.currentByMethod?.[methodKey] || 0);
+        if (amt > methodBal + 0.005) {
+          const kFmt = (n) => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          return res.status(400).json({
+            error: `${method} drawer only has K${kFmt(methodBal)} — cannot deposit K${kFmt(amt)}.`,
+            code: 'DRAWER_OVER_DRAW',
+            method,
+            available: methodBal,
+            requested: amt,
+          });
+        }
+      } catch (_) {
+        // If balance can't be computed, keep the historic behaviour so a
+        // drive-registry / schema hiccup doesn't lock up deposits. The
+        // frontend still shows the live balance and blocks there.
+      }
+    }
+
     // v1.8.59 — no FX rate stored. Physical deposit is just raw currency;
     // any conversion at HQ is a separate Currency Exchange concern.
     // v1.8.60 — accept optional deposit_date (defaults to today) and

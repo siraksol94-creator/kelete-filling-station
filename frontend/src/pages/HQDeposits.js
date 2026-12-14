@@ -23,6 +23,7 @@ import {
   getCashDepositTarget,
   editCashDepositDate,
   uploadInvoiceAttachment,
+  getCashBookStats,
   isHqHost, getBranchSlug,
 } from '../services/api';
 import { useCurrency } from '../context/CurrencyContext';
@@ -74,9 +75,25 @@ const HQDeposits = () => {
 
   // Send Deposit modal (branch only)
   const [showSend, setShowSend] = useState(false);
-  const [sendForm, setSendForm] = useState({ currency: defaultDepositCcy, amount: '', from_method: 'Cash', notes: '', deposit_date: todayStr(), attachments: [] });
+  // 2026-12-14 — on method-anchored branches (Kelete, Liquor) the user can
+  // put money from Cash AND Mobile Money AND Bank on a single deposit slip.
+  // sendForm.methodAmounts.{cash,momo,bank} carries each leg; the single
+  // `amount` + `from_method` fields are still used on currency-anchored
+  // branches (USD/FRA — the From Drawer picker doesn't apply there).
+  const [sendForm, setSendForm] = useState({
+    currency: defaultDepositCcy,
+    amount: '',
+    from_method: 'Cash',
+    methodAmounts: { cash: '', momo: '', bank: '' },
+    notes: '',
+    deposit_date: todayStr(),
+    attachments: [],
+  });
   const [sending, setSending]   = useState(false);
   const [sendError, setSendError] = useState('');
+  // 2026-12-14 — current drawer balances per method, read from
+  // /cash-book/stats. Used to block a deposit that would over-draw a drawer.
+  const [methodBalances, setMethodBalances] = useState({ cash: 0, momo: 0, bank: 0 });
   // v1.8.61 — multi-file upload state for the deposit slips.
   const fileInputRef = useRef(null);
   const camInputRef  = useRef(null);
@@ -146,8 +163,24 @@ const HQDeposits = () => {
   const openSendModal = () => {
     setSendError('');
     setAttError('');
-    setSendForm({ currency: defaultDepositCcy, amount: '', from_method: 'Cash', notes: '', deposit_date: todayStr(), attachments: [] });
+    setSendForm({
+      currency: defaultDepositCcy, amount: '', from_method: 'Cash',
+      methodAmounts: { cash: '', momo: '', bank: '' },
+      notes: '', deposit_date: todayStr(), attachments: [],
+    });
     setShowSend(true);
+    // 2026-12-14 — refresh drawer balances so the modal shows live
+    // "available" numbers and can block an over-draw at send time.
+    if (isLiquorStyle) {
+      getCashBookStats({}).then(r => {
+        const m = r.data?.currentByMethod || {};
+        setMethodBalances({
+          cash: Number(m.cash || 0),
+          momo: Number(m.momo || 0),
+          bank: Number(m.bank || 0),
+        });
+      }).catch(() => {});
+    }
   };
 
   // v1.8.61 — upload one or more files (file picker is multi-select).
@@ -179,28 +212,71 @@ const HQDeposits = () => {
 
   const handleSend = async () => {
     setSendError('');
-    const amt = parseFloat(sendForm.amount || 0);
-    if (!(amt > 0)) { setSendError('Amount must be > 0'); return; }
     const slug = getBranchSlug() || (window.location.hostname.split('.')[0] || '');
     if (!slug) { setSendError('Branch not detected — cannot send deposit'); return; }
+    // Multi-attachment serialised as JSON array. Backend stores the
+    // string verbatim in the legacy `attachment` column — parseAttachments()
+    // on read tolerates both shapes (single string or JSON array).
+    const atts = sendForm.attachments || [];
+    const attachmentPayload = atts.length === 0 ? null
+      : atts.length === 1 ? atts[0]
+      : JSON.stringify(atts);
+
+    // 2026-12-14 — method-anchored branches (Kelete): one slip, up to three
+    // method legs (Cash / Mobile Money / Bank). Each non-zero leg is posted
+    // as its own cash_deposits row so the Cash Book draws down the right
+    // drawer. Every leg shares notes / date / attachment so the slip reads
+    // as one bundle in the deposits list.
+    if (isLiquorStyle) {
+      const legs = [
+        { key: 'cash', method: 'Cash',         amount: parseFloat(sendForm.methodAmounts.cash || 0) || 0 },
+        { key: 'momo', method: 'Mobile Money', amount: parseFloat(sendForm.methodAmounts.momo || 0) || 0 },
+        { key: 'bank', method: 'Bank',         amount: parseFloat(sendForm.methodAmounts.bank || 0) || 0 },
+      ].filter(leg => leg.amount > 0);
+      if (legs.length === 0) { setSendError('Enter at least one amount (Cash, Mobile Money or Bank).'); return; }
+      // Block over-draw before hitting the server. Compare each leg to its
+      // current drawer balance and refuse the whole slip if any leg would
+      // take its drawer negative — the cashier should split or correct.
+      for (const leg of legs) {
+        const bal = Number(methodBalances[leg.key] || 0);
+        if (leg.amount > bal + 0.005) {
+          setSendError(`${leg.method}: deposit K${leg.amount.toLocaleString()} exceeds available K${bal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`);
+          return;
+        }
+      }
+      setSending(true);
+      try {
+        for (const leg of legs) {
+          // eslint-disable-next-line no-await-in-loop
+          await createCashDeposit({
+            from_slug:    slug,
+            currency:     sendForm.currency,
+            amount:       leg.amount,
+            from_method:  leg.method,
+            notes:        sendForm.notes || null,
+            deposit_date: sendForm.deposit_date,
+            attachment:   attachmentPayload,
+          });
+        }
+        setShowSend(false);
+        await fetchDeposits();
+      } catch (err) {
+        setSendError(err?.response?.data?.error || 'Failed to send deposit');
+      }
+      setSending(false);
+      return;
+    }
+
+    // Currency-anchored branches (USD / FRA tri-currency): single amount,
+    // no drawer picker (deposit is currency-tagged, not method-tagged).
+    const amt = parseFloat(sendForm.amount || 0);
+    if (!(amt > 0)) { setSendError('Amount must be > 0'); return; }
     setSending(true);
     try {
-      // Multi-attachment serialised as JSON array. Backend stores the
-      // string verbatim in the legacy `attachment` column — parseAttachments()
-      // on read tolerates both shapes (single string or JSON array).
-      const atts = sendForm.attachments || [];
-      const attachmentPayload = atts.length === 0 ? null
-        : atts.length === 1 ? atts[0]
-        : JSON.stringify(atts);
       await createCashDeposit({
         from_slug:    slug,
         currency:     sendForm.currency,
         amount:       amt,
-        // v1.10.48 — send `from_method` only on Liquor branches so backend
-        // tags the deposit to the physical drawer (Cash/MoMo/Bank). Kelete
-        // omits it → stored as NULL → doesn't affect the per-currency
-        // deposit split logic.
-        ...(isLiquorStyle ? { from_method: sendForm.from_method } : {}),
         notes:        sendForm.notes || null,
         deposit_date: sendForm.deposit_date,
         attachment:   attachmentPayload,
@@ -646,52 +722,79 @@ const HQDeposits = () => {
               <p style={{ fontSize: 13, color: '#64748b', marginTop: 0, marginBottom: 14 }}>
                 Record cash physically leaving this branch and going to {targetName}. No exchange happens — just enter the raw currency and amount. {targetName} marks it confirmed when they receive it.
               </p>
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Currency</label>
-                  <select value={sendForm.currency}
-                    onChange={e => setSendForm({ ...sendForm, currency: e.target.value })}>
-                    {depositCcyOptions.map(opt => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>Amount ({sendForm.currency})</label>
-                  <input type="number" min="0" step="0.01" value={sendForm.amount}
-                    onChange={e => setSendForm({ ...sendForm, amount: e.target.value })}
-                    placeholder="0.00" autoFocus />
-                </div>
-              </div>
-              {/* v1.10.48 — From Drawer picker on Liquor branches so the
-                  Cash Book tiles know which physical bucket shrank. Hidden
-                  on Kelete tri-currency where deposits are currency-anchored
-                  (USD/FRA/K), not method-anchored. */}
-              {isLiquorStyle && (
-                <div className="form-group">
-                  <label>From Drawer</label>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    {[
-                      { value: 'Cash',         label: 'Cash on Hand',  color: '#15803d' },
-                      { value: 'Mobile Money', label: 'Mobile Money',  color: '#c2410c' },
-                      { value: 'Bank',         label: 'Bank',          color: '#2563eb' },
-                    // 2026-09-11 — MoMo / Bank follow System Settings → Payment methods shown.
-                    ].filter(opt => methodShown(opt.value) || sendForm.from_method === opt.value).map(opt => {
-                      const active = sendForm.from_method === opt.value;
-                      return (
-                        <button key={opt.value} type="button"
-                          onClick={() => setSendForm({ ...sendForm, from_method: opt.value })}
-                          style={{
-                            flex: '1 1 130px', padding: '10px 12px', borderRadius: 8,
-                            border: `2px solid ${active ? opt.color : '#e2e8f0'}`,
-                            background: active ? `${opt.color}15` : '#fff',
-                            color: active ? opt.color : '#334155',
-                            fontWeight: active ? 700 : 500, fontSize: 13, cursor: 'pointer',
+              {/* 2026-12-14 — on Kelete/Liquor (method-anchored) the slip can
+                  carry up to three legs on one go: Cash, Mobile Money, Bank.
+                  Each shows its live drawer balance and blocks an over-draw.
+                  Currency picker is hidden (K only). */}
+              {isLiquorStyle ? (() => {
+                const methods = [
+                  { key: 'cash', label: 'Cash on Hand',  color: '#15803d', name: 'Cash' },
+                  { key: 'momo', label: 'Mobile Money',  color: '#c2410c', name: 'Mobile Money' },
+                  { key: 'bank', label: 'Bank',          color: '#2563eb', name: 'Bank' },
+                ].filter(m => methodShown(m.name) || Number(sendForm.methodAmounts[m.key] || 0) > 0);
+                const total = methods.reduce((s, m) => s + (parseFloat(sendForm.methodAmounts[m.key] || 0) || 0), 0);
+                const fmtBal = (n) => `${curSym}${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                return (
+                  <div className="form-group">
+                    <label>Amount per drawer</label>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {methods.map(m => {
+                        const bal = Number(methodBalances[m.key] || 0);
+                        const amt = parseFloat(sendForm.methodAmounts[m.key] || 0) || 0;
+                        const over = amt > bal + 0.005;
+                        return (
+                          <div key={m.key} style={{
+                            border: `2px solid ${over ? '#dc2626' : amt > 0 ? m.color : '#e2e8f0'}`,
+                            borderRadius: 10, padding: 10, background: '#fff',
                           }}>
-                          {opt.label}
-                        </button>
-                      );
-                    })}
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                              <span style={{ fontWeight: 700, color: m.color, fontSize: 13 }}>{m.label}</span>
+                              <span style={{ fontSize: 11, color: over ? '#dc2626' : '#64748b', fontWeight: 600 }}>
+                                Available: {fmtBal(bal)}
+                              </span>
+                            </div>
+                            <input type="number" min="0" step="0.01" value={sendForm.methodAmounts[m.key]}
+                              onChange={e => setSendForm({
+                                ...sendForm,
+                                methodAmounts: { ...sendForm.methodAmounts, [m.key]: e.target.value },
+                              })}
+                              placeholder="0.00"
+                              style={{
+                                width: '100%', padding: '8px 10px', fontSize: 14, fontWeight: 600,
+                                border: `1px solid ${over ? '#dc2626' : '#cbd5e1'}`, borderRadius: 6,
+                                background: over ? '#fef2f2' : '#fff', color: '#0f172a',
+                              }} />
+                            {over && (
+                              <div style={{ marginTop: 4, fontSize: 11, color: '#b91c1c', fontWeight: 600 }}>
+                                Exceeds drawer balance by {fmtBal(amt - bal)}.
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: '#f1f5f9', borderRadius: 6, fontWeight: 700 }}>
+                        <span>Total deposit</span>
+                        <span>{fmtBal(total)}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })() : (
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Currency</label>
+                    <select value={sendForm.currency}
+                      onChange={e => setSendForm({ ...sendForm, currency: e.target.value })}>
+                      {depositCcyOptions.map(opt => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label>Amount ({sendForm.currency})</label>
+                    <input type="number" min="0" step="0.01" value={sendForm.amount}
+                      onChange={e => setSendForm({ ...sendForm, amount: e.target.value })}
+                      placeholder="0.00" autoFocus />
                   </div>
                 </div>
               )}
