@@ -49,18 +49,19 @@ function checkNrc(raw) {
   return { ok: false, preview: 'NRC must be exactly 9 digits.' };
 }
 
-// The 10 digits the input shows (0 + 9 subscriber digits) — the way people
-// actually write Zambian numbers. Chip is +26, so the saved value is
-// "+26" + the 10 digits = "+260XXXXXXXXX" which the backend accepts.
-// Older rows stored without the leading 0 fall back to "0<9 digits>".
+// The digits the input shows beside the +26 chip. The chip IS +26, so the
+// stored value is always "+26" + whatever the user typed. We return exactly
+// what follows +26 — no re-derivation, no silent padding, so deletes don't
+// grow phantom zeros.
 function phoneSuffix(stored) {
-  const clean = String(stored || '').replace(/[\s\-.()]/g, '');
-  const ten = clean.match(/(0\d{9})$/);
-  if (ten) return ten[1];
-  const nine = clean.match(/(\d{9})$/);
-  if (nine) return `0${nine[1]}`;
-  const d = clean.replace(/\D/g, '');
-  return d.slice(-10);
+  const s = String(stored || '');
+  if (s.startsWith('+26')) return s.slice(3).replace(/\D/g, '').slice(0, 10);
+  // Legacy rows without the +26 prefix: surface digits in local form so the
+  // user sees them, but never invent a leading 0.
+  const clean = s.replace(/\D/g, '');
+  if (clean.startsWith('260')) return clean.slice(2, 12);       // 260971234567 → 0971234567
+  if (clean.length === 9) return `0${clean}`;                   // 971234567 → 0971234567
+  return clean.slice(0, 10);
 }
 // Insert NRC slashes while typing: "12345678" → "123456/78", "123456781" →
 // "123456/78/1". Caps at 9 digits so further keystrokes don't register.
@@ -258,7 +259,7 @@ function PhotoCropper({ file, saving, onCancel, onSave }) {
   );
 }
 
-function Modal({ title, onClose, children, onSave, saving, saveLabel = 'Save', wide }) {
+function Modal({ title, onClose, children, onSave, saving, saveLabel = 'Save', wide, hideCancel }) {
   return (
     <Portal>
       <div className="k-sup-overlay" role="dialog" aria-modal="true" aria-label={title}>
@@ -266,7 +267,7 @@ function Modal({ title, onClose, children, onSave, saving, saveLabel = 'Save', w
           <header className="k-sup-modal-head"><h3>{title}</h3><button type="button" onClick={onClose} aria-label="Close"><FiX /></button></header>
           <div className="k-sup-modal-body k-hr-form">{children}</div>
           <footer className="k-hr-modal-foot">
-            <button type="button" className="btn" onClick={onClose}>Cancel</button>
+            {!hideCancel && <button type="button" className="btn" onClick={onClose}>Cancel</button>}
             <button type="button" className="btn btn-primary" onClick={onSave} disabled={saving}>{saving ? 'Saving…' : saveLabel}</button>
           </footer>
         </div>
@@ -657,7 +658,7 @@ export default function HR() {
         });
         const spreadAllTotal = unplanned.reduce((t, x) => t + ((Number(x.amount) || 0) - (Number(x.waived) || 0)), 0);
         return (
-          <Modal wide title={`Shortages · ${form.name} · ${periodLabel(form.period || period)}`} onClose={() => setModal(null)} saving={false} saveLabel="Close" onSave={() => setModal(null)}>
+          <Modal wide hideCancel title={`Shortages · ${form.name} · ${periodLabel(form.period || period)}`} onClose={() => setModal(null)} saving={false} saveLabel="Close" onSave={() => setModal(null)}>
             <p className="k-sup-sub" style={{ marginTop: 0 }}>
               Every cash report with a shortage on {form.name}'s name. A waiver removes it from pay; a plan spreads it over several months.
             </p>
@@ -690,6 +691,16 @@ export default function HR() {
                           <div className="k-sup-actions">
                             {!form.locked && stillOwed > 0.004 && !planLine && (
                               <button type="button" onClick={() => openModal('waive', { staff_sync_id: form.staff_sync_id, name: form.name, options: [x], source_key: x.source_key, amount: String(stillOwed), reason: '' })} title="Waive this shortage"><FiShield /> Waive</button>
+                            )}
+                            {!form.locked && (x.waiver_sync_ids || []).length > 0 && (
+                              <button type="button" onClick={async () => {
+                                const ok = await ui.confirm({ title: 'Remove the waiver?', text: `The ${kwacha(x.waived)} waiver on this shortage is undone — the full amount comes back on pay.`, okLabel: 'Remove waiver' });
+                                if (!ok) return;
+                                try {
+                                  for (const sid of (x.waiver_sync_ids || [])) await hrDeleteWaiver(sid);
+                                  setModal(null); await load();
+                                } catch (e) { await ui.alert({ title: 'Not removed', text: errText(e, 'It could not be removed.') }); }
+                              }} title="Remove the waiver"><FiTrash2 /> Remove waiver</button>
                             )}
                             {!form.locked && planLine && planLine.plan_sync_id && (
                               <button type="button" onClick={async () => {
@@ -740,7 +751,9 @@ export default function HR() {
               <div className="is-net"><span>Each month (all together)</span><b>{kwacha(perMonth)}</b></div>
             </div>
             <label>Pay back over (months)<input type="number" min="1" max="60" value={form.instalments} onChange={set('instalments')} /></label>
-            <label>First month<input type="month" value={form.start_period} onChange={set('start_period')} /></label>
+            <label>First month<input type="month" min={period} value={form.start_period} onChange={set('start_period')} />
+              <small style={{ color: '#64748b', fontSize: 11 }}>A plan starts from this month or later — past months are history.</small>
+            </label>
             <label>Note (applied to every plan)<input type="text" value={form.note || ''} onChange={set('note')} placeholder="e.g. agreed with manager" /></label>
             <p className="k-sup-sub">
               Each shortage becomes its own plan with the same months. {kwacha(perMonth)} total comes off each month from {periodLabel(form.start_period || period)} through {periodLabel(endPeriod)}. The full shortages are <b>not</b> deducted until the plans are removed from the shortage list.
@@ -766,7 +779,7 @@ export default function HR() {
               <div className="is-net"><span>Each month</span><b>{kwacha(perMonth)}</b></div>
             </div>
             <label>Pay back over (months)<input type="number" min="1" max="60" value={form.instalments} onChange={set('instalments')} /></label>
-            <label>First month<input type="month" value={form.start_period} onChange={set('start_period')} /></label>
+            <label>First month<input type="month" min={period} value={form.start_period} onChange={set('start_period')} /></label>
             <label>Note<input type="text" value={form.note || ''} onChange={set('note')} placeholder="e.g. agreed with manager 2026-12-15" /></label>
             <p className="k-sup-sub">
               {kwacha(perMonth)} comes off each month from {periodLabel(form.start_period || period)} through {periodLabel(endPeriod)}. Until then the full shortage is <b>not</b> deducted. Remove the plan from the shortage list to bring it back.

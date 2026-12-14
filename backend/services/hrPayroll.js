@@ -189,8 +189,12 @@ function lineFor(db, s, period, byUser) {
   const additions = adj.filter((a) => ADDITION_KINDS.includes(a.kind));
   const otherDed = adj.filter((a) => DEDUCTION_KINDS.includes(a.kind));
   const waivers = new Map();
-  for (const w of db.prepare(`SELECT * FROM hr_shortage_waivers WHERE staff_sync_id = ? AND deleted_at IS NULL`).all(s.sync_id)) {
-    waivers.set(w.source_key, { amount: r2((waivers.get(w.source_key)?.amount || 0) + w.amount), reason: w.reason, sync_id: w.sync_id });
+  for (const w of db.prepare(`SELECT * FROM hr_shortage_waivers WHERE staff_sync_id = ? AND deleted_at IS NULL ORDER BY id`).all(s.sync_id)) {
+    const existing = waivers.get(w.source_key) || { amount: 0, reasons: [], sync_ids: [] };
+    existing.amount = r2(existing.amount + w.amount);
+    existing.reasons.push(w.reason);
+    existing.sync_ids.push(w.sync_id);
+    waivers.set(w.source_key, existing);
   }
   const plans = shortagePlansFor(db, s.sync_id, period);
   const shortages = (s.user_sync_id ? byUser.get(s.user_sync_id) || [] : []).map((x) => {
@@ -200,7 +204,10 @@ function lineFor(db, s, period, byUser) {
     // While a plan exists for a shortage, the full amount is NOT deducted this
     // month: the plan's monthly instalment comes off instead (listed below).
     const deducted = plan ? 0 : r2(x.amount - waived);
-    return { ...x, waived, waiver_reason: w ? w.reason : null, plan, deducted };
+    return { ...x, waived,
+      waiver_reason: w ? w.reasons.filter(Boolean).join(' · ') : null,
+      waiver_sync_ids: w ? w.sync_ids : [],
+      plan, deducted };
   });
   // Monthly plan instalments for this person this month (one per active plan).
   const planLines = [];

@@ -427,6 +427,11 @@ router.post('/shortage-plans', wrap((req, res) => {
   if (!staffBySync(staff_sync_id)) return fail(res, 400, 'Pick a person.');
   if (!/^(cash_report|shift):[\w-]+$/.test(String(source_key || ''))) return fail(res, 400, 'Which shortage?');
   if (!ym(start_period)) return fail(res, 400, 'First month must look like 2026-12.');
+  // A plan starts from the current month or later — payroll for past months
+  // is history, you can't retroactively replace what's already been shown.
+  if (start_period < businessDate().slice(0, 7)) {
+    return fail(res, 400, 'A plan starts from the current month or a future month.');
+  }
   if (isFinal(start_period) || paidLine(staff_sync_id, start_period)) {
     return fail(res, 409, `${start_period} is already approved for this person. Start the plan from a later month.`);
   }
