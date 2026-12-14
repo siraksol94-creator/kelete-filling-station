@@ -10,7 +10,7 @@ const syncConfig = require('../config/syncConfig');
 const { randomUUID } = require('crypto');
 const { businessDate } = require('../config/businessTime');
 const { payroll, approvedLines, monthBounds, ADDITION_KINDS, DEDUCTION_KINDS, r2 } = require('../services/hrPayroll');
-const { postVoucher, cancelVoucher, salaryDescription, method } = require('../services/hrCashBook');
+const { postVoucher, cancelVoucher, salaryDescription, remittanceDescription, method } = require('../services/hrCashBook');
 
 router.use(auth, requirePagePerm('HR'));
 
@@ -342,6 +342,76 @@ router.post('/leave', wrap((req, res) => {
 router.delete('/leave/:sync', wrap((req, res) => {
   if (!softDelete('hr_leave', req.params.sync)) return fail(res, 404, 'Not found.');
   res.json({ ok: true });
+}));
+
+// ── Statutory remittances (NAPSA / NHIMA / PAYE paid across) ─────────────────
+// NAPSA  : employee 5% + employer-match 5% → total = employee × 2
+// NHIMA  : employee 1% + employer-match 1% → total = employee × 2
+// PAYE   : employee only → total = employee
+const KINDS = ['NAPSA', 'NHIMA', 'PAYE'];
+const EMPLOYER_MATCH = { NAPSA: 1, NHIMA: 1, PAYE: 0 };
+
+function remittanceSummary(period) {
+  // Only lines that have been approved (frozen) count — a draft can still change.
+  const row = db.prepare(`SELECT COALESCE(SUM(napsa), 0) AS napsa, COALESCE(SUM(nhima), 0) AS nhima, COALESCE(SUM(paye), 0) AS paye,
+    COUNT(*) AS lines FROM hr_payroll_lines WHERE period = ? AND deleted_at IS NULL AND approved_at IS NOT NULL`).get(period);
+  const paid = db.prepare(`SELECT kind, employee_portion, employer_portion, total, paid_at, paid_from, pv_number, reference, sync_id
+    FROM hr_remittances WHERE period = ? AND deleted_at IS NULL ORDER BY id`).all(period);
+  const paidBy = new Map(paid.map((p) => [p.kind, p]));
+  const employeeFor = { NAPSA: r2(row.napsa), NHIMA: r2(row.nhima), PAYE: r2(row.paye) };
+  const kinds = KINDS.map((k) => {
+    const employee = employeeFor[k];
+    const employer = r2(employee * EMPLOYER_MATCH[k]);
+    const total = r2(employee + employer);
+    const already = paidBy.get(k) || null;
+    return { kind: k, employee, employer, total, paid: already };
+  });
+  return { period, approved_lines: row.lines, kinds };
+}
+
+router.get('/remittances/:period', wrap((req, res) => {
+  const period = req.params.period;
+  monthBounds(period);
+  res.json(remittanceSummary(period));
+}));
+
+router.post('/remittances/:period/pay', wrap((req, res) => {
+  const period = req.params.period;
+  monthBounds(period);
+  const { kind, paid_from, date, reference } = req.body || {};
+  if (!KINDS.includes(kind)) return fail(res, 400, 'Pick NAPSA, NHIMA or PAYE.');
+  const d = date || businessDate();
+  if (!ymd(d)) return fail(res, 400, 'Dates look like 2026-12-31.');
+  const already = db.prepare(`SELECT sync_id FROM hr_remittances WHERE period = ? AND kind = ? AND deleted_at IS NULL`).get(period, kind);
+  if (already) return fail(res, 409, `${kind} for ${period} is already remitted. Undo it first.`);
+  const sum = remittanceSummary(period);
+  const row = sum.kinds.find((k) => k.kind === kind);
+  if (!row || row.total <= 0.004) return fail(res, 400, `Nothing to remit for ${kind} in ${period}. Approve some pay first.`);
+  const monthL = monthLabel(period);
+  const out = db.transaction(() => {
+    const pv = postVoucher(db, req, {
+      paidTo: kind === 'PAYE' ? 'Zambia Revenue Authority' : kind,
+      description: remittanceDescription(kind, monthL, row.employee, row.employer, reference),
+      category: kind, amount: row.total, date: d, paidFrom: paid_from,
+    });
+    const saved = insert('hr_remittances', { ...stamp(req), period, kind,
+      employee_portion: row.employee, employer_portion: row.employer, total: row.total,
+      paid_at: d, paid_from: pv.paid_from, reference: reference ? String(reference).trim() : null,
+      pv_sync_id: pv.pv_sync_id, pv_number: pv.pv_number, remitted_by: who(req) });
+    return { ...saved, pv };
+  })();
+  res.status(201).json({ remitted: out, ...remittanceSummary(period) });
+}));
+
+router.post('/remittances/:sync/undo', wrap((req, res) => {
+  if (req.user.role !== 'Administrator') return fail(res, 403, 'Only an Administrator can undo a remittance.');
+  const r = db.prepare(`SELECT * FROM hr_remittances WHERE sync_id = ? AND deleted_at IS NULL`).get(req.params.sync);
+  if (!r) return fail(res, 404, 'Not found.');
+  db.transaction(() => {
+    cancelVoucher(db, req, r.pv_sync_id, `HR: ${r.kind} remittance for ${r.period} undone`);
+    softDelete('hr_remittances', r.sync_id);
+  })();
+  res.json(remittanceSummary(r.period));
 }));
 
 module.exports = router;

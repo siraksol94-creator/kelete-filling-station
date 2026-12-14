@@ -172,6 +172,54 @@ test('HR tables travel with sync', () => {
   }
 });
 
+test('statutory remittances: what is owed, pay across, undo', async () => {
+  // Set up a fresh person for a new month so we don't collide with earlier tests.
+  const PERIOD2 = nextMonth(PERIOD, 2);
+  const p2 = ok(await hr('POST', '/staff', { name: 'Remit Target', job_title: 'Clerk', basic_salary: 8000 }), 'person');
+  // Approve this person's pay for PERIOD2 so the remittance screen has
+  // numbers to work with. Gross 8000 → NAPSA 400, NHIMA 80, PAYE 550.
+  ok(await hr('POST', `/payroll/${PERIOD2}/approve`, { staff_sync_ids: [p2.sync_id], paid_from: 'Bank' }), 'approve');
+
+  const owed = ok(await hr('GET', `/remittances/${PERIOD2}`), 'owed');
+  const napsa = owed.kinds.find((k) => k.kind === 'NAPSA');
+  const nhima = owed.kinds.find((k) => k.kind === 'NHIMA');
+  const paye = owed.kinds.find((k) => k.kind === 'PAYE');
+  assert.equal(napsa.employee, 400);
+  assert.equal(napsa.employer, 400);       // matched
+  assert.equal(napsa.total, 800);
+  assert.equal(nhima.employee, 80);
+  assert.equal(nhima.employer, 80);
+  assert.equal(nhima.total, 160);
+  assert.equal(paye.employee, 550);
+  assert.equal(paye.employer, 0);          // PAYE has no employer match
+  assert.equal(paye.total, 550);
+  assert.equal(napsa.paid, null);          // not remitted yet
+
+  // Remit NAPSA — should post one voucher, category NAPSA.
+  const r = ok(await hr('POST', `/remittances/${PERIOD2}/pay`, { kind: 'NAPSA', paid_from: 'Bank', reference: 'ACK-001' }), 'remit');
+  assert.ok(r.remitted.pv_number, 'has a voucher');
+  const napsaPv = vouchers('NAPSA').find((v) => v.sync_id === r.remitted.pv_sync_id);
+  assert.equal(napsaPv.amount, 800);
+  assert.match(napsaPv.description, /employee K400\.00 \+ employer K400\.00/);
+  assert.match(napsaPv.description, /Ref ACK-001/);
+
+  // A second remit for the same kind + period is refused.
+  assert.equal((await hr('POST', `/remittances/${PERIOD2}/pay`, { kind: 'NAPSA', paid_from: 'Bank' })).status, 409);
+
+  // Owed view now reports NAPSA as remitted.
+  const after = ok(await hr('GET', `/remittances/${PERIOD2}`), 'after');
+  const napsa2 = after.kinds.find((k) => k.kind === 'NAPSA');
+  assert.ok(napsa2.paid);
+  assert.equal(napsa2.paid.pv_number, r.remitted.pv_number);
+
+  // Undo (Administrator only) cancels the voucher and clears the row.
+  const undone = ok(await hr('POST', `/remittances/${r.remitted.sync_id}/undo`), 'undo');
+  const napsa3 = undone.kinds.find((k) => k.kind === 'NAPSA');
+  assert.equal(napsa3.paid, null);
+  const cancelled = app.db.prepare('SELECT deleted_at FROM payment_vouchers WHERE sync_id = ?').get(r.remitted.pv_sync_id);
+  assert.ok(cancelled && cancelled.deleted_at, 'voucher soft-deleted');
+});
+
 test('Zambia statutory deductions (NAPSA / NHIMA / PAYE) are computed per band', () => {
   const { statutoryFor, paye } = require('../services/hrPayroll');
   const none = { napsa_exempt: 0, nhima_exempt: 0, paye_exempt: 0 };

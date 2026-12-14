@@ -12,7 +12,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   hrStaff, hrAddStaff, hrUpdateStaff, hrPayroll, hrReopen, hrApprove, hrUndoApproval, hrAddAdjustment, hrDeleteAdjustment,
   hrWaive, hrDeleteWaiver, hrAdvances, hrAddAdvance, hrDeleteAdvance, hrLeave, hrAddLeave, hrDeleteLeave, getSettings,
-  hrUsersAvailable,
+  hrUsersAvailable, hrRemittances, hrRemit, hrUndoRemit,
 } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { PageHero, useDialog } from '../ux/ForecourtKit';
@@ -57,12 +57,13 @@ export default function HR() {
   const [saving, setSaving] = useState(false);
   const [business, setBusiness] = useState('Kelete');
   const [availableUsers, setAvailableUsers] = useState([]);
+  const [remittances, setRemittances] = useState(null);
   const year = period.slice(0, 4);
 
   const load = useCallback(async () => {
     try {
-      const [p, s, a, l] = await Promise.all([hrPayroll(period), hrStaff(year), hrAdvances(), hrLeave(year)]);
-      setPay(p.data); setStaff(s.data || []); setAdvances(a.data || []); setLeave(l.data || []);
+      const [p, s, a, l, r] = await Promise.all([hrPayroll(period), hrStaff(year), hrAdvances(), hrLeave(year), hrRemittances(period).catch(() => ({ data: null }))]);
+      setPay(p.data); setStaff(s.data || []); setAdvances(a.data || []); setLeave(l.data || []); setRemittances(r.data || null);
     } catch (e) {
       setPay({ error: errText(e, 'HR could not be loaded.') });
     }
@@ -231,6 +232,54 @@ export default function HR() {
               </table>
               <p className="k-hr-note k-hr-formula"><b>Net pay</b> = Basic salary <b>+</b> Extra pay (allowance, overtime, bonus) <b>−</b> Shortages (short cash reports and pump shifts) <b>−</b> Advance repaid (this month's part of an advance or loan, with what is still owed) <b>−</b> Other deductions (added with Add → Deduction).</p>
             </div>
+          )}
+
+          {/* Statutory remittances — pay NAPSA / NHIMA / PAYE across. Each
+              tile shows what's owed from the month's approved payslips and
+              whether it has been remitted yet. */}
+          {remittances && remittances.kinds && remittances.kinds.some((k) => k.total > 0 || k.paid) && (
+            <section className="k-hr-remit" aria-label="Statutory remittances">
+              <h3 className="k-section-title" style={{ margin: '14px 0 8px' }}>Remit to the authority · {periodLabel(period)}</h3>
+              <div className="k-sup-kpis" style={{ marginTop: 0 }}>
+                {remittances.kinds.map((k) => {
+                  const remitted = !!k.paid;
+                  const hasWork = k.total > 0.004;
+                  return (
+                    <div key={k.kind} className={`k-sup-kpi${remitted ? ' is-net' : hasWork ? ' is-late' : ''}`}>
+                      <span>{k.kind}{k.kind !== 'PAYE' ? ' (employee + employer)' : ' (employee only)'}</span>
+                      <strong>{kwacha(k.total)}</strong>
+                      <em>
+                        employee {kwacha(k.employee)}
+                        {k.employer > 0 && <> · employer {kwacha(k.employer)}</>}
+                      </em>
+                      <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {remitted ? (
+                          <>
+                            <span style={{ fontSize: 11, color: '#166534' }}>
+                              Remitted {k.paid.paid_at || ''} · {k.paid.pv_number || 'no voucher'} · from {k.paid.paid_from || 'Cash'}
+                              {k.paid.reference && <> · Ref {k.paid.reference}</>}
+                            </span>
+                            {isAdmin && (
+                              <button type="button" className="btn btn-sm" onClick={() => save(() => hrUndoRemit(k.paid.sync_id), `${k.kind} remittance undone.`)}>
+                                <FiRotateCcw /> Undo
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <button type="button" className="btn btn-primary btn-sm" disabled={!hasWork}
+                            onClick={() => openModal('remit', { kind: k.kind, employee: k.employee, employer: k.employer, total: k.total, paid_from: 'Bank', date: businessToday(), reference: '' })}>
+                            <FiCheckCircle /> Remit {kwacha(k.total)}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="k-hr-note" style={{ marginTop: 6 }}>
+                Only pay that has been approved counts. Remitting NAPSA / NHIMA / PAYE posts a Cash Book payment voucher (category NAPSA / NHIMA / PAYE) for the full amount. NAPSA and NHIMA include the employer-match; PAYE is employee only.
+              </p>
+            </section>
           )}
         </>
       )}
@@ -451,6 +500,22 @@ export default function HR() {
           <label>Paid from<select value={form.paid_from} onChange={set('paid_from')}>{['Cash', 'Bank', 'Mobile money'].map((m) => <option key={m}>{m}</option>)}</select></label>
           <label>Date paid<input type="date" value={form.date} onChange={set('date')} /></label>
           <p className="k-sup-sub">Each person's net pay is recorded in the Cash Book as a payment (Salaries), and their figures for {periodLabel(period)} can no longer change. An Administrator can undo it.</p>
+          {error && <p className="k-hr-error" role="alert">{error}</p>}
+        </Modal>
+      )}
+      {modal?.kind === 'remit' && (
+        <Modal title={`Remit ${form.kind} · ${periodLabel(period)}`} onClose={() => setModal(null)} saving={saving}
+          saveLabel={`Pay ${kwacha(form.total)}`}
+          onSave={() => save(() => hrRemit(period, { kind: form.kind, paid_from: form.paid_from, date: form.date, reference: form.reference || null }), `${form.kind} remittance recorded in the Cash Book.`)}>
+          <div className="k-hr-sum">
+            <div><span>Employee portion</span><b>{kwacha(form.employee)}</b></div>
+            {form.employer > 0 && <div><span>Employer portion (match)</span><b>+{kwacha(form.employer)}</b></div>}
+            <div className="is-net"><span>Total to remit</span><b>{kwacha(form.total)}</b></div>
+          </div>
+          <label>Paid from<select value={form.paid_from} onChange={set('paid_from')}>{['Cash', 'Bank', 'Mobile money'].map((m) => <option key={m}>{m}</option>)}</select></label>
+          <label>Date paid<input type="date" value={form.date} onChange={set('date')} /></label>
+          <label>Reference (optional)<input type="text" value={form.reference || ''} onChange={set('reference')} placeholder="Bank receipt / ZRA ack / NAPSA ref" /></label>
+          <p className="k-sup-sub">Recorded in the Cash Book as a payment (category {form.kind}). Only an Administrator can undo it.</p>
           {error && <p className="k-hr-error" role="alert">{error}</p>}
         </Modal>
       )}

@@ -936,6 +936,9 @@ export const hrStaff = (year) => api.get('/hr/staff', { params: year ? { year } 
 export const hrAddStaff = (data) => api.post('/hr/staff', data);
 export const hrUpdateStaff = (syncId, data) => api.put(`/hr/staff/${encodeURIComponent(syncId)}`, data);
 export const hrUsersAvailable = (excludeStaffSync) => api.get('/hr/users/available', { params: excludeStaffSync ? { exclude_staff_sync: excludeStaffSync } : {} });
+export const hrRemittances = (period) => api.get(`/hr/remittances/${encodeURIComponent(period)}`);
+export const hrRemit = (period, data) => api.post(`/hr/remittances/${encodeURIComponent(period)}/pay`, data);
+export const hrUndoRemit = (syncId) => api.post(`/hr/remittances/${encodeURIComponent(syncId)}/undo`);
 export const hrPayroll = (period) => api.get(`/hr/payroll/${period}`);
 export const hrFinalise = (period) => api.post(`/hr/payroll/${period}/finalise`);
 export const hrReopen = (period) => api.post(`/hr/payroll/${period}/reopen`);

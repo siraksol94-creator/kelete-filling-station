@@ -523,5 +523,33 @@ module.exports = [
       ]);
     },
   },
+  {
+    version: 25,
+    name: 'hr_statutory_remittances',
+    // Pay NAPSA / NHIMA / PAYE collected from the month across to the
+    // authorities. One row per (period, kind). Each row is linked to a
+    // payment voucher in the Cash Book (category NAPSA / NHIMA / PAYE).
+    //   NAPSA remitted = employee 5% + employer-match 5%  → gross × 10%
+    //   NHIMA remitted = employee 1% + employer-match 1%  → gross × 2%
+    //   PAYE  remitted = employee only                    → PAYE total
+    up(db) {
+      const sync = `sync_id TEXT, tenant_id TEXT, branch_id TEXT, device_id TEXT, synced INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')), deleted_at TEXT`;
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS hr_remittances (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          period TEXT NOT NULL, kind TEXT NOT NULL,
+          employee_portion REAL NOT NULL DEFAULT 0,
+          employer_portion REAL NOT NULL DEFAULT 0,
+          total REAL NOT NULL DEFAULT 0,
+          paid_at TEXT, paid_from TEXT, reference TEXT,
+          pv_sync_id TEXT, pv_number TEXT,
+          remitted_by TEXT,
+          ${sync});
+        CREATE INDEX IF NOT EXISTS idx_hr_remittances_period ON hr_remittances (period, kind);
+        CREATE INDEX IF NOT EXISTS idx_hr_remittances_sync_id ON hr_remittances (sync_id);
+      `);
+    },
+  },
 ];
 

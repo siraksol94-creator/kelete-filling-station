@@ -187,7 +187,7 @@ const SYNC_TABLES = [
   // HR & Payroll (migration 21, routes/hr.js). Parents first. KEEP IN SYNC
   // between routes/sync.js and services/syncService.js.
   'hr_staff', 'hr_adjustments', 'hr_shortage_waivers', 'hr_advances', 'hr_advance_repayments',
-  'hr_leave', 'hr_payroll_runs', 'hr_payroll_lines',
+  'hr_leave', 'hr_payroll_runs', 'hr_payroll_lines', 'hr_remittances',
 ];
 // F1 — the fuel tables, parents first, deletion log last (config/fuelSync.js).
 // KEEP IN SYNC with syncService.js (both use fuelSync.syncTables()).
