@@ -1057,9 +1057,9 @@ const PaymentVoucher = () => {
                           <span style={{ display: 'inline-block', width: 14 }}>{open ? '▾' : '▸'}</span>
                           Salaries — {monthLabel} <span style={{ color: '#64748b', fontWeight: 400 }}>· {it.rows.length} vouchers {open ? '(click to collapse)' : '(click to expand)'}</span>
                         </td>
-                        <td style={{ textAlign: 'right', color: ta > 0 ? '#15803d' : '', fontWeight: 700 }}>{ta > 0 ? fmtA(ta) : dash}</td>
-                        <td style={{ textAlign: 'right', color: tb > 0 ? '#7c3aed' : '', fontWeight: 700 }}>{tb > 0 ? fmtB(tb) : dash}</td>
-                        <td style={{ textAlign: 'right', color: tc > 0 ? '#c2410c' : '', fontWeight: 700 }}>{tc > 0 ? fmtC(tc) : dash}</td>
+                        <td style={{ textAlign: 'right', color: open ? '#94a3b8' : (ta > 0 ? '#15803d' : ''), fontWeight: open ? 400 : 700 }}>{open ? dash : (ta > 0 ? fmtA(ta) : dash)}</td>
+                        <td style={{ textAlign: 'right', color: open ? '#94a3b8' : (tb > 0 ? '#7c3aed' : ''), fontWeight: open ? 400 : 700 }}>{open ? dash : (tb > 0 ? fmtB(tb) : dash)}</td>
+                        <td style={{ textAlign: 'right', color: open ? '#94a3b8' : (tc > 0 ? '#c2410c' : ''), fontWeight: open ? 400 : 700 }}>{open ? dash : (tc > 0 ? fmtC(tc) : dash)}</td>
                         <td></td>
                       </tr>
                     );

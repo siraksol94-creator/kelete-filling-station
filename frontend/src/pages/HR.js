@@ -63,6 +63,23 @@ function phoneSuffix(stored) {
   if (clean.length === 9) return `0${clean}`;                   // 971234567 → 0971234567
   return clean.slice(0, 10);
 }
+// Keystroke sanitizer for the Zambia phone input: digits only, must start
+// with 0, caps at 10 digits. Anything typed before a leading 0 is dropped.
+function sanitizePhoneDigits(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  const i = digits.indexOf('0');
+  if (i < 0) return '';
+  return digits.slice(i).slice(0, 10);
+}
+// Live check: valid only when empty OR exactly 10 digits starting with 0.
+// The message rejects partial / wrong-prefix input as the user types.
+function phoneError(digits) {
+  if (!digits) return '';
+  if (digits[0] !== '0') return 'Phone must start with 0 (e.g. 0971234567).';
+  if (digits.length < 10) return `${10 - digits.length} more digit${10 - digits.length === 1 ? '' : 's'} to go.`;
+  return '';
+}
 // Insert NRC slashes while typing: "12345678" → "123456/78", "123456781" →
 // "123456/78/1". Caps at 9 digits so further keystrokes don't register.
 function formatNrcLive(raw) {
@@ -854,17 +871,25 @@ export default function HR() {
             <label>Basic salary per month (K)<input type="number" min="0" step="0.01" value={form.basic_salary || ''} onChange={set('basic_salary')} /></label>
             <label>Annual leave days per year<input type="number" min="0" step="0.5" value={form.annual_leave_days || ''} onChange={set('annual_leave_days')} /></label>
             <label>Phone
-              <div style={{ display: 'flex', alignItems: 'stretch', border: '1px solid #cbd5e1', borderRadius: 6, overflow: 'hidden', background: '#fff' }}>
-                <span style={{ padding: '0 10px', display: 'flex', alignItems: 'center', background: '#f1f5f9', color: '#334155', fontFamily: 'var(--k-font-mono, monospace)', fontSize: 13, borderRight: '1px solid #e2e8f0' }}>+26</span>
-                <input type="tel" inputMode="numeric" maxLength={10}
-                  value={phoneSuffix(form.phone)}
-                  onChange={(e) => {
-                    const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
-                    setForm((f) => ({ ...f, phone: digits ? `+26${digits}` : '' }));
-                  }}
-                  placeholder="0971234567"
-                  style={{ border: 'none', outline: 'none', flex: 1, padding: '6px 10px', fontFamily: 'var(--k-font-mono, monospace)' }} />
-              </div>
+              {(() => {
+                const digits = phoneSuffix(form.phone);
+                const err = phoneError(digits);
+                const bad = !!err && digits.length > 0 && digits[0] !== '0';
+                return <>
+                <div style={{ display: 'flex', alignItems: 'stretch', border: `1px solid ${bad ? '#dc2626' : '#cbd5e1'}`, borderRadius: 6, overflow: 'hidden', background: '#fff' }}>
+                  <span style={{ padding: '0 10px', display: 'flex', alignItems: 'center', background: '#f1f5f9', color: '#334155', fontFamily: 'var(--k-font-mono, monospace)', fontSize: 13, borderRight: '1px solid #e2e8f0' }}>+26</span>
+                  <input type="tel" inputMode="numeric" maxLength={10}
+                    value={digits}
+                    onChange={(e) => {
+                      const d = sanitizePhoneDigits(e.target.value);
+                      setForm((f) => ({ ...f, phone: d ? `+26${d}` : '' }));
+                    }}
+                    placeholder="0971234567"
+                    style={{ border: 'none', outline: 'none', flex: 1, padding: '6px 10px', fontFamily: 'var(--k-font-mono, monospace)' }} />
+                </div>
+                {err && <small style={{ color: bad ? '#dc2626' : '#b45309', fontSize: 11 }}>{err}</small>}
+                </>;
+              })()}
             </label>
             <label>NRC
               <input type="text" inputMode="numeric"
@@ -894,17 +919,25 @@ export default function HR() {
             <label>Account number<input type="text" value={form.bank_account || ''} onChange={set('bank_account')} /></label>
             <label>Next of kin<input type="text" value={form.next_of_kin || ''} onChange={set('next_of_kin')} /></label>
             <label>Next of kin phone
-              <div style={{ display: 'flex', alignItems: 'stretch', border: '1px solid #cbd5e1', borderRadius: 6, overflow: 'hidden', background: '#fff' }}>
-                <span style={{ padding: '0 10px', display: 'flex', alignItems: 'center', background: '#f1f5f9', color: '#334155', fontFamily: 'var(--k-font-mono, monospace)', fontSize: 13, borderRight: '1px solid #e2e8f0' }}>+26</span>
-                <input type="tel" inputMode="numeric" maxLength={10}
-                  value={phoneSuffix(form.next_of_kin_phone)}
-                  onChange={(e) => {
-                    const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
-                    setForm((f) => ({ ...f, next_of_kin_phone: digits ? `+26${digits}` : '' }));
-                  }}
-                  placeholder="0971234567"
-                  style={{ border: 'none', outline: 'none', flex: 1, padding: '6px 10px', fontFamily: 'var(--k-font-mono, monospace)' }} />
-              </div>
+              {(() => {
+                const digits = phoneSuffix(form.next_of_kin_phone);
+                const err = phoneError(digits);
+                const bad = !!err && digits.length > 0 && digits[0] !== '0';
+                return <>
+                <div style={{ display: 'flex', alignItems: 'stretch', border: `1px solid ${bad ? '#dc2626' : '#cbd5e1'}`, borderRadius: 6, overflow: 'hidden', background: '#fff' }}>
+                  <span style={{ padding: '0 10px', display: 'flex', alignItems: 'center', background: '#f1f5f9', color: '#334155', fontFamily: 'var(--k-font-mono, monospace)', fontSize: 13, borderRight: '1px solid #e2e8f0' }}>+26</span>
+                  <input type="tel" inputMode="numeric" maxLength={10}
+                    value={digits}
+                    onChange={(e) => {
+                      const d = sanitizePhoneDigits(e.target.value);
+                      setForm((f) => ({ ...f, next_of_kin_phone: d ? `+26${d}` : '' }));
+                    }}
+                    placeholder="0971234567"
+                    style={{ border: 'none', outline: 'none', flex: 1, padding: '6px 10px', fontFamily: 'var(--k-font-mono, monospace)' }} />
+                </div>
+                {err && <small style={{ color: bad ? '#dc2626' : '#b45309', fontSize: 11 }}>{err}</small>}
+                </>;
+              })()}
             </label>
             <label>Status<select value={form.status || 'Active'} onChange={set('status')}><option value="Active">Active</option><option value="Left">Left</option></select></label>
             <label>Notes<input type="text" value={form.notes || ''} onChange={set('notes')} /></label>
