@@ -6,7 +6,7 @@
 // and pay is approved per person (or all at once): approving freezes that
 // person's month and pays the net through the Cash Book as a payment voucher
 // (category Salaries). Advances leave the Cash Book when they are given.
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { FiUsers, FiPrinter, FiPlus, FiX, FiCheckCircle, FiRotateCcw, FiTrash2, FiEdit2, FiShield, FiBookOpen } from 'react-icons/fi';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -49,6 +49,23 @@ function checkNrc(raw) {
   return { ok: false, preview: 'NRC must be exactly 9 digits.' };
 }
 
+// A phone without the +260 prefix: the 9 subscriber digits the input shows.
+// Backend stores "+260XXXXXXXXX"; accept old rows that lack +260 or have a
+// leading 0 and surface just the 9 digits at the end.
+function phoneSuffix(stored) {
+  const clean = String(stored || '').replace(/[\s\-.()]/g, '');
+  const m = clean.match(/(\d{9})$/);
+  return m ? m[1] : clean.replace(/\D/g, '').slice(-9);
+}
+// Insert NRC slashes while typing: "12345678" → "123456/78", "123456781" →
+// "123456/78/1". Caps at 9 digits so further keystrokes don't register.
+function formatNrcLive(raw) {
+  const digits = String(raw || '').replace(/\D/g, '').slice(0, 9);
+  if (digits.length <= 6) return digits;
+  if (digits.length <= 8) return `${digits.slice(0, 6)}/${digits.slice(6)}`;
+  return `${digits.slice(0, 6)}/${digits.slice(6, 8)}/${digits.slice(8)}`;
+}
+
 // Months between two YYYY-MM strings (b − a). shiftYm('2026-01', 3) = '2026-04'.
 function shiftYm(ym, delta) {
   const [y, m] = String(ym).split('-').map(Number);
@@ -56,34 +73,184 @@ function shiftYm(ym, delta) {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
-// Read a File, crop to a centred square and resize to 512×512 JPEG so every
-// staff photo on the page has the same frame. Returns a File the server
-// accepts like any upload.
-async function squareCropFile(file) {
+// Read a File into an Image for the cropper.
+async function readImage(file) {
   const dataUrl = await new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(r.result);
     r.onerror = () => reject(r.error || new Error('Could not read the image.'));
     r.readAsDataURL(file);
   });
-  const img = await new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     const i = new Image();
     i.onload = () => resolve(i);
     i.onerror = () => reject(new Error('That file is not an image.'));
     i.src = dataUrl;
   });
-  const SIZE = 512;
-  const src = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
-  const sx = ((img.naturalWidth || img.width) - src) / 2;
-  const sy = ((img.naturalHeight || img.height) - src) / 2;
-  const canvas = document.createElement('canvas');
-  canvas.width = SIZE; canvas.height = SIZE;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, SIZE, SIZE);
-  ctx.drawImage(img, sx, sy, src, src, 0, 0, SIZE, SIZE);
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
-  if (!blob) throw new Error('Could not crop the image.');
-  return new File([blob], 'photo.jpg', { type: 'image/jpeg' });
+}
+
+// Strict combobox: shows up to 7 banks at a time with a scroll, filters live
+// as you type, but refuses to save a name that isn't on the list. Blurring
+// with a non-match reverts to the last valid value (empty is valid).
+function BankPicker({ value, onChange, banks }) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState(null);     // null = showing the committed value
+  const [hover, setHover] = useState(0);
+  const boxRef = useRef(null);
+  const shown = typed !== null ? typed : (value || '');
+  const q = shown.toLowerCase();
+  const list = !q ? banks : banks.filter((b) => b.toLowerCase().includes(q));
+
+  const commit = (bank) => { onChange(bank); setTyped(null); setOpen(false); };
+
+  const onBlur = () => {
+    // Give an item's mousedown a chance to fire first.
+    setTimeout(() => {
+      if (typed === null) { setOpen(false); return; }
+      const exact = banks.find((b) => b.toLowerCase() === typed.toLowerCase());
+      if (exact) onChange(exact);
+      else if (typed === '') onChange('');
+      // else: non-match, revert by discarding typed state
+      setTyped(null);
+      setOpen(false);
+    }, 150);
+  };
+
+  const onKey = (e) => {
+    if (!open) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHover((h) => Math.min(list.length - 1, h + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHover((h) => Math.max(0, h - 1)); }
+    else if (e.key === 'Enter' && list[hover]) { e.preventDefault(); commit(list[hover]); }
+    else if (e.key === 'Escape') { setTyped(null); setOpen(false); }
+  };
+
+  return (
+    <div style={{ position: 'relative' }} ref={boxRef}>
+      <input type="text" value={shown} autoComplete="off" placeholder="Type or pick…"
+        onFocus={() => { setOpen(true); setHover(0); }}
+        onBlur={onBlur}
+        onChange={(e) => { setTyped(e.target.value); setOpen(true); setHover(0); }}
+        onKeyDown={onKey}
+        style={{ width: '100%' }} />
+      {open && list.length > 0 && (
+        <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: '#fff',
+          border: '1px solid #cbd5e1', borderTop: 'none', borderRadius: '0 0 6px 6px',
+          maxHeight: 7 * 34, overflowY: 'auto', zIndex: 20, boxShadow: '0 8px 24px rgba(15, 23, 42, 0.12)' }}>
+          {list.map((b, i) => (
+            <div key={b} role="option" aria-selected={i === hover}
+              onMouseDown={(e) => { e.preventDefault(); commit(b); }}
+              onMouseEnter={() => setHover(i)}
+              style={{ padding: '7px 10px', cursor: 'pointer', fontSize: 13,
+                background: i === hover ? '#f1f5f9' : '#fff', color: '#0f172a' }}>
+              {b}
+            </div>
+          ))}
+        </div>
+      )}
+      {open && list.length === 0 && (
+        <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: '#fff',
+          border: '1px solid #cbd5e1', borderTop: 'none', borderRadius: '0 0 6px 6px',
+          zIndex: 20, padding: '7px 10px', fontSize: 12, color: '#64748b' }}>
+          No match. Pick a listed bank.
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Square photo adjuster: drag the picture inside the frame, zoom with the
+// slider, then Save. Output is a 512×512 JPEG blob the upload endpoint takes
+// like any other file.
+function PhotoCropper({ file, saving, onCancel, onSave }) {
+  const FRAME = 300;         // viewport size in the modal
+  const OUT = 512;           // final uploaded size
+  const canvasRef = useRef(null);
+  const [img, setImg] = useState(null);
+  const [scale, setScale] = useState(1);
+  const [minScale, setMinScale] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [drag, setDrag] = useState(null);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    readImage(file).then((i) => {
+      if (cancelled) return;
+      const fit = FRAME / Math.min(i.naturalWidth, i.naturalHeight);
+      setImg(i); setMinScale(fit); setScale(fit);
+      setOffset({ x: (FRAME - i.naturalWidth * fit) / 2, y: (FRAME - i.naturalHeight * fit) / 2 });
+    }).catch((e) => setErr(e.message));
+    return () => { cancelled = true; };
+  }, [file]);
+
+  // Keep the image covering the frame so there's no empty border.
+  const clamp = useCallback((o, s) => {
+    const w = img.naturalWidth * s, h = img.naturalHeight * s;
+    return {
+      x: Math.min(0, Math.max(FRAME - w, o.x)),
+      y: Math.min(0, Math.max(FRAME - h, o.y)),
+    };
+  }, [img]);
+
+  useEffect(() => {
+    if (!img || !canvasRef.current) return;
+    const ctx = canvasRef.current.getContext('2d');
+    ctx.fillStyle = '#f1f5f9'; ctx.fillRect(0, 0, FRAME, FRAME);
+    ctx.drawImage(img, offset.x, offset.y, img.naturalWidth * scale, img.naturalHeight * scale);
+  }, [img, scale, offset]);
+
+  const startDrag = (clientX, clientY) => setDrag({ x: clientX, y: clientY, ox: offset.x, oy: offset.y });
+  const moveDrag = (clientX, clientY) => {
+    if (!drag || !img) return;
+    setOffset(clamp({ x: drag.ox + (clientX - drag.x), y: drag.oy + (clientY - drag.y) }, scale));
+  };
+  const endDrag = () => setDrag(null);
+  const onWheel = (e) => {
+    if (!img) return;
+    e.preventDefault();
+    const next = Math.max(minScale, Math.min(minScale * 5, scale * (e.deltaY < 0 ? 1.07 : 0.93)));
+    setScale(next);
+    setOffset((o) => clamp(o, next));
+  };
+
+  const confirm = () => {
+    if (!img) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = OUT; canvas.height = OUT;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, OUT, OUT);
+    const k = OUT / FRAME;
+    ctx.drawImage(img, offset.x * k, offset.y * k, img.naturalWidth * scale * k, img.naturalHeight * scale * k);
+    canvas.toBlob((blob) => {
+      if (!blob) { setErr('Could not crop the image.'); return; }
+      onSave(new File([blob], 'photo.jpg', { type: 'image/jpeg' }));
+    }, 'image/jpeg', 0.9);
+  };
+
+  return (
+    <Modal title="Adjust photo" onClose={onCancel} saving={saving} saveLabel="Save photo" onSave={confirm}>
+      {err && <p className="k-hr-error" role="alert">{err}</p>}
+      <div style={{ display: 'flex', justifyContent: 'center', margin: '4px 0 10px' }}>
+        <canvas ref={canvasRef} width={FRAME} height={FRAME}
+          onMouseDown={(e) => startDrag(e.clientX, e.clientY)}
+          onMouseMove={(e) => moveDrag(e.clientX, e.clientY)}
+          onMouseUp={endDrag} onMouseLeave={endDrag}
+          onTouchStart={(e) => startDrag(e.touches[0].clientX, e.touches[0].clientY)}
+          onTouchMove={(e) => moveDrag(e.touches[0].clientX, e.touches[0].clientY)}
+          onTouchEnd={endDrag}
+          onWheel={onWheel}
+          style={{ border: '2px solid #cbd5e1', borderRadius: 8, cursor: drag ? 'grabbing' : 'grab',
+            background: '#f1f5f9', touchAction: 'none' }} />
+      </div>
+      <label>
+        Zoom
+        <input type="range" min={minScale} max={minScale * 5} step={0.01} value={scale}
+          onChange={(e) => { const s = Number(e.target.value); setScale(s); setOffset((o) => clamp(o, s)); }}
+          style={{ width: '100%' }} />
+      </label>
+      <p className="k-sup-sub" style={{ margin: '4px 0 0' }}>Drag the picture to position the face inside the square. Scroll or use the slider to zoom. Then save.</p>
+    </Modal>
+  );
 }
 
 function Modal({ title, onClose, children, onSave, saving, saveLabel = 'Save' }) {
@@ -122,6 +289,8 @@ export default function HR() {
   const [availableUsers, setAvailableUsers] = useState([]);
   const [banks, setBanks] = useState([]);
   const [remittances, setRemittances] = useState(null);
+  const [photoFile, setPhotoFile] = useState(null);     // picked file waiting for the cropper
+  const [photoSaving, setPhotoSaving] = useState(false);
   const year = period.slice(0, 4);
 
   const load = useCallback(async () => {
@@ -569,8 +738,13 @@ export default function HR() {
           <div className="k-hr-grid">
             {/* Photo + Employee ID row */}
             <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 16, alignItems: 'center', padding: '8px 10px', borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-              <div style={{ width: 84, height: 84, borderRadius: 8, overflow: 'hidden', border: '1px solid #cbd5e1', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', fontSize: 11, textAlign: 'center', flexShrink: 0 }}>
-                {form.photo_url ? <img src={form.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : 'No photo'}
+              <div style={{ width: 84, height: 84, borderRadius: 8, overflow: 'hidden', border: '1px solid #cbd5e1', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', fontSize: 11, textAlign: 'center', flexShrink: 0, position: 'relative' }}>
+                <span>No photo</span>
+                {form.photo_url && (
+                  <img src={form.photo_url} alt=""
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                    style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
+                )}
               </div>
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.4 }}>Employee ID</div>
@@ -580,19 +754,10 @@ export default function HR() {
                     <label className="btn btn-sm" style={{ cursor: 'pointer', marginBottom: 0 }}>
                       {form.photo_url ? 'Change photo' : 'Upload photo'}
                       <input type="file" accept="image/*" style={{ display: 'none' }}
-                        onChange={async (e) => {
-                          const picked = e.target.files && e.target.files[0]; if (!picked) return;
-                          try {
-                            // Centre-crop to a square and shrink before upload,
-                            // so every photo frames the same way in the staff
-                            // list and the payslip.
-                            const squared = await squareCropFile(picked);
-                            const res = await hrUploadStaffPhoto(form.sync_id, squared);
-                            setForm((x) => ({ ...x, photo_url: res.data?.photo_url || x.photo_url }));
-                            await load();
-                          }
-                          catch (err) { setError(errText(err, err?.message || 'Could not upload the photo.')); }
-                          finally { e.target.value = ''; }
+                        onChange={(e) => {
+                          const picked = e.target.files && e.target.files[0];
+                          e.target.value = '';
+                          if (picked) setPhotoFile(picked);     // opens the cropper
                         }} />
                     </label>
                     {form.photo_url && (
@@ -601,7 +766,7 @@ export default function HR() {
                         catch (err) { setError(errText(err, 'Could not remove the photo.')); }
                       }}>Remove</button>
                     )}
-                    <small style={{ color: '#64748b', fontSize: 11 }}>Centre-cropped to a square.</small>
+                    <small style={{ color: '#64748b', fontSize: 11 }}>Drag and zoom to frame.</small>
                   </div>
                 )}
                 {!form.sync_id && <small style={{ color: '#64748b', fontSize: 11 }}>Save first — you can upload a photo once the person exists.</small>}
@@ -611,25 +776,26 @@ export default function HR() {
             <label>Job title<input type="text" value={form.job_title || ''} onChange={set('job_title')} placeholder="Cashier, Attendant, Guard…" /></label>
             <label>Basic salary per month (K)<input type="number" min="0" step="0.01" value={form.basic_salary || ''} onChange={set('basic_salary')} /></label>
             <label>Annual leave days per year<input type="number" min="0" step="0.5" value={form.annual_leave_days || ''} onChange={set('annual_leave_days')} /></label>
-            {(() => {
-              const ph = checkPhone(form.phone);
-              const nrc = checkNrc(form.nrc);
-              const hintColor = (c) => (c.ok === false ? '#b91c1c' : c.ok === true ? '#166534' : '#64748b');
-              return (
-                <>
-                  <label>Phone
-                    <input type="tel" value={form.phone || ''} onChange={set('phone')} placeholder="+260971234567"
-                      style={ph.ok === false ? { borderColor: '#b91c1c' } : undefined} />
-                    {ph.preview && <small style={{ color: hintColor(ph), fontSize: 11 }}>{ph.preview}</small>}
-                  </label>
-                  <label>NRC
-                    <input type="text" value={form.nrc || ''} onChange={set('nrc')} placeholder="123456/78/1"
-                      style={nrc.ok === false ? { borderColor: '#b91c1c' } : undefined} />
-                    {nrc.preview && <small style={{ color: hintColor(nrc), fontSize: 11 }}>{nrc.preview}</small>}
-                  </label>
-                </>
-              );
-            })()}
+            <label>Phone
+              <div style={{ display: 'flex', alignItems: 'stretch', border: '1px solid #cbd5e1', borderRadius: 6, overflow: 'hidden', background: '#fff' }}>
+                <span style={{ padding: '0 10px', display: 'flex', alignItems: 'center', background: '#f1f5f9', color: '#334155', fontFamily: 'var(--k-font-mono, monospace)', fontSize: 13, borderRight: '1px solid #e2e8f0' }}>+260</span>
+                <input type="tel" inputMode="numeric" maxLength={9}
+                  value={phoneSuffix(form.phone)}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '').slice(0, 9);
+                    setForm((f) => ({ ...f, phone: digits ? `+260${digits}` : '' }));
+                  }}
+                  placeholder="971234567"
+                  style={{ border: 'none', outline: 'none', flex: 1, padding: '6px 10px', fontFamily: 'var(--k-font-mono, monospace)' }} />
+              </div>
+            </label>
+            <label>NRC
+              <input type="text" inputMode="numeric"
+                value={form.nrc || ''}
+                onChange={(e) => setForm((f) => ({ ...f, nrc: formatNrcLive(e.target.value) }))}
+                placeholder="123456/78/1"
+                style={{ fontFamily: 'var(--k-font-mono, monospace)' }} />
+            </label>
             <label style={{ gridColumn: '1 / -1' }}>Linked login
               <select value={form.user_sync_id || ''} onChange={set('user_sync_id')}>
                 <option value="">— none (hand-added person, no login) —</option>
@@ -646,25 +812,23 @@ export default function HR() {
             <label>TPIN<input type="text" value={form.tpin || ''} onChange={set('tpin')} placeholder="For PAYE" /></label>
             <label>Start date<input type="date" value={form.start_date || ''} onChange={set('start_date')} /></label>
             <label>Bank
-              <input type="text" list="k-hr-banks" value={form.bank_name || ''} onChange={set('bank_name')} placeholder="Type or pick…" autoComplete="off" />
-              <datalist id="k-hr-banks">
-                {banks.map((b) => <option key={b} value={b} />)}
-              </datalist>
-              <small style={{ color: '#64748b', fontSize: 11 }}>Zambian banks. Type a new one if it isn't listed — it'll appear for everyone next time.</small>
+              <BankPicker value={form.bank_name || ''} onChange={(v) => setForm((f) => ({ ...f, bank_name: v }))} banks={banks} />
             </label>
             <label>Account number<input type="text" value={form.bank_account || ''} onChange={set('bank_account')} /></label>
             <label>Next of kin<input type="text" value={form.next_of_kin || ''} onChange={set('next_of_kin')} /></label>
-            {(() => {
-              const ph = checkPhone(form.next_of_kin_phone);
-              const hintColor = (c) => (c.ok === false ? '#b91c1c' : c.ok === true ? '#166534' : '#64748b');
-              return (
-                <label>Next of kin phone
-                  <input type="tel" value={form.next_of_kin_phone || ''} onChange={set('next_of_kin_phone')} placeholder="+260971234567"
-                    style={ph.ok === false ? { borderColor: '#b91c1c' } : undefined} />
-                  {ph.preview && <small style={{ color: hintColor(ph), fontSize: 11 }}>{ph.preview}</small>}
-                </label>
-              );
-            })()}
+            <label>Next of kin phone
+              <div style={{ display: 'flex', alignItems: 'stretch', border: '1px solid #cbd5e1', borderRadius: 6, overflow: 'hidden', background: '#fff' }}>
+                <span style={{ padding: '0 10px', display: 'flex', alignItems: 'center', background: '#f1f5f9', color: '#334155', fontFamily: 'var(--k-font-mono, monospace)', fontSize: 13, borderRight: '1px solid #e2e8f0' }}>+260</span>
+                <input type="tel" inputMode="numeric" maxLength={9}
+                  value={phoneSuffix(form.next_of_kin_phone)}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '').slice(0, 9);
+                    setForm((f) => ({ ...f, next_of_kin_phone: digits ? `+260${digits}` : '' }));
+                  }}
+                  placeholder="971234567"
+                  style={{ border: 'none', outline: 'none', flex: 1, padding: '6px 10px', fontFamily: 'var(--k-font-mono, monospace)' }} />
+              </div>
+            </label>
             <label>Status<select value={form.status || 'Active'} onChange={set('status')}><option value="Active">Active</option><option value="Left">Left</option></select></label>
             <label>Notes<input type="text" value={form.notes || ''} onChange={set('notes')} /></label>
             <div style={{ gridColumn: '1 / -1', padding: '8px 10px', borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
@@ -759,6 +923,23 @@ export default function HR() {
           <label>Note<input type="text" value={form.note || ''} onChange={set('note')} /></label>
           {error && <p className="k-hr-error" role="alert">{error}</p>}
         </Modal>
+      )}
+      {photoFile && (
+        <PhotoCropper file={photoFile} saving={photoSaving}
+          onCancel={() => setPhotoFile(null)}
+          onSave={async (croppedFile) => {
+            setPhotoSaving(true); setError('');
+            try {
+              const res = await hrUploadStaffPhoto(form.sync_id, croppedFile);
+              setForm((x) => ({ ...x, photo_url: res.data?.photo_url || x.photo_url }));
+              setPhotoFile(null);
+              await load();
+            } catch (err) {
+              setError(errText(err, err?.message || 'Could not upload the photo.'));
+            } finally {
+              setPhotoSaving(false);
+            }
+          }} />
       )}
     </div>
   );
