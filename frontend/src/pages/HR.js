@@ -13,6 +13,7 @@ import {
   hrStaff, hrAddStaff, hrUpdateStaff, hrPayroll, hrReopen, hrApprove, hrUndoApproval, hrAddAdjustment, hrDeleteAdjustment,
   hrWaive, hrDeleteWaiver, hrAdvances, hrAddAdvance, hrDeleteAdvance, hrLeave, hrAddLeave, hrDeleteLeave, getSettings,
   hrUsersAvailable, hrRemittances, hrRemit, hrUndoRemit,
+  hrUploadStaffPhoto, hrDeleteStaffPhoto,
 } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { PageHero, useDialog } from '../ux/ForecourtKit';
@@ -293,9 +294,15 @@ export default function HR() {
           </div>
           <div className="table-container">
             <table className="data-table k-hr-table">
-              <thead><tr><th>Name</th><th>Job</th><th>Phone</th><th>NRC</th><th>Login</th><th className="r">Basic salary</th><th className="r">Annual leave left</th><th>Status</th><th className="r">Edit</th></tr></thead>
+              <thead><tr><th></th><th>Employee ID</th><th>Name</th><th>Job</th><th>Phone</th><th>NRC</th><th>Login</th><th className="r">Basic salary</th><th className="r">Annual leave left</th><th>Status</th><th className="r">Edit</th></tr></thead>
               <tbody>{staff.map((s) => (
                 <tr key={s.sync_id} className={s.status === 'Active' ? '' : 'is-inactive'}>
+                  <td style={{ width: 44 }}>
+                    <div style={{ width: 36, height: 36, borderRadius: '50%', overflow: 'hidden', background: '#f1f5f9', color: '#64748b', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, border: '1px solid #e2e8f0' }}>
+                      {s.photo_url ? <img src={s.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (s.name || '?').split(/\s+/).map((w) => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase()}
+                    </div>
+                  </td>
+                  <td style={{ fontFamily: 'var(--k-font-mono, monospace)', fontWeight: 700, color: '#0f172a' }}>{s.employee_code || '—'}</td>
                   <td><b>{s.name}</b></td>
                   <td>{s.job_title || '—'}</td>
                   <td>{s.phone || '—'}</td>
@@ -401,7 +408,7 @@ export default function HR() {
         <Modal title={form.sync_id ? `Edit ${form.name}` : 'Add a person'} onClose={() => setModal(null)} saving={saving}
           onSave={() => save(() => {
             const body = {};
-            for (const k of ['name', 'job_title', 'phone', 'nrc', 'napsa_no', 'nhima_no', 'tpin', 'bank_name', 'bank_account',
+            for (const k of ['employee_code', 'name', 'job_title', 'phone', 'nrc', 'napsa_no', 'nhima_no', 'tpin', 'bank_name', 'bank_account',
               'next_of_kin', 'next_of_kin_phone', 'start_date', 'status', 'basic_salary', 'annual_leave_days', 'notes',
               'napsa_exempt', 'nhima_exempt', 'paye_exempt', 'user_sync_id']) {
               if (form[k] !== undefined) body[k] = form[k];
@@ -411,12 +418,47 @@ export default function HR() {
             return form.sync_id ? hrUpdateStaff(form.sync_id, body) : hrAddStaff(body);
           })}>
           <div className="k-hr-grid">
+            {/* Photo + Employee ID row */}
+            <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 16, alignItems: 'center', padding: '8px 10px', borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+              <div style={{ width: 72, height: 72, borderRadius: '50%', overflow: 'hidden', border: '1px solid #cbd5e1', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', fontSize: 11, textAlign: 'center' }}>
+                {form.photo_url ? <img src={form.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : 'No photo'}
+              </div>
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.4 }}>Employee ID</div>
+                <input type="text" value={form.employee_code || ''} onChange={set('employee_code')} placeholder={form.sync_id ? '' : '(leave blank for auto: EMP0004, EMP0005…)'} style={{ fontFamily: 'var(--k-font-mono, monospace)', textTransform: 'uppercase' }} />
+                {form.sync_id && (
+                  <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                    <label className="btn btn-sm" style={{ cursor: 'pointer', marginBottom: 0 }}>
+                      {form.photo_url ? 'Change photo' : 'Upload photo'}
+                      <input type="file" accept="image/*" style={{ display: 'none' }}
+                        onChange={async (e) => {
+                          const f = e.target.files && e.target.files[0]; if (!f) return;
+                          try { const res = await hrUploadStaffPhoto(form.sync_id, f); setForm((x) => ({ ...x, photo_url: res.data?.photo_url || x.photo_url })); await load(); }
+                          catch (err) { setError(errText(err, 'Could not upload the photo.')); }
+                          finally { e.target.value = ''; }
+                        }} />
+                    </label>
+                    {form.photo_url && (
+                      <button type="button" className="btn btn-sm" onClick={async () => {
+                        try { await hrDeleteStaffPhoto(form.sync_id); setForm((x) => ({ ...x, photo_url: null })); await load(); }
+                        catch (err) { setError(errText(err, 'Could not remove the photo.')); }
+                      }}>Remove</button>
+                    )}
+                  </div>
+                )}
+                {!form.sync_id && <small style={{ color: '#64748b', fontSize: 11 }}>Save first — you can upload a photo once the person exists.</small>}
+              </div>
+            </div>
             <label>Name<input type="text" value={form.name || ''} onChange={set('name')} disabled={!!form.user_sync_id} title={form.user_sync_id ? 'Change the name in Users' : undefined} /></label>
             <label>Job title<input type="text" value={form.job_title || ''} onChange={set('job_title')} placeholder="Cashier, Attendant, Guard…" /></label>
             <label>Basic salary per month (K)<input type="number" min="0" step="0.01" value={form.basic_salary || ''} onChange={set('basic_salary')} /></label>
             <label>Annual leave days per year<input type="number" min="0" step="0.5" value={form.annual_leave_days || ''} onChange={set('annual_leave_days')} /></label>
-            <label>Phone<input type="tel" value={form.phone || ''} onChange={set('phone')} /></label>
-            <label>NRC<input type="text" value={form.nrc || ''} onChange={set('nrc')} /></label>
+            <label>Phone<input type="tel" value={form.phone || ''} onChange={set('phone')} placeholder="+2609…" />
+              <small style={{ color: '#64748b', fontSize: 11 }}>Zambia number. 0971234567 will be saved as +260971234567.</small>
+            </label>
+            <label>NRC<input type="text" value={form.nrc || ''} onChange={set('nrc')} placeholder="123456/78/1" />
+              <small style={{ color: '#64748b', fontSize: 11 }}>9 digits. Slashes added for you (123456781 → 123456/78/1).</small>
+            </label>
             <label style={{ gridColumn: '1 / -1' }}>Linked login
               <select value={form.user_sync_id || ''} onChange={set('user_sync_id')}>
                 <option value="">— none (hand-added person, no login) —</option>
@@ -435,7 +477,7 @@ export default function HR() {
             <label>Bank<input type="text" value={form.bank_name || ''} onChange={set('bank_name')} /></label>
             <label>Account number<input type="text" value={form.bank_account || ''} onChange={set('bank_account')} /></label>
             <label>Next of kin<input type="text" value={form.next_of_kin || ''} onChange={set('next_of_kin')} /></label>
-            <label>Next of kin phone<input type="tel" value={form.next_of_kin_phone || ''} onChange={set('next_of_kin_phone')} /></label>
+            <label>Next of kin phone<input type="tel" value={form.next_of_kin_phone || ''} onChange={set('next_of_kin_phone')} placeholder="+2609…" /></label>
             <label>Status<select value={form.status || 'Active'} onChange={set('status')}><option value="Active">Active</option><option value="Left">Left</option></select></label>
             <label>Notes<input type="text" value={form.notes || ''} onChange={set('notes')} /></label>
             <div style={{ gridColumn: '1 / -1', padding: '8px 10px', borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' }}>

@@ -936,6 +936,11 @@ export const hrStaff = (year) => api.get('/hr/staff', { params: year ? { year } 
 export const hrAddStaff = (data) => api.post('/hr/staff', data);
 export const hrUpdateStaff = (syncId, data) => api.put(`/hr/staff/${encodeURIComponent(syncId)}`, data);
 export const hrUsersAvailable = (excludeStaffSync) => api.get('/hr/users/available', { params: excludeStaffSync ? { exclude_staff_sync: excludeStaffSync } : {} });
+export const hrUploadStaffPhoto = (syncId, file) => {
+  const fd = new FormData(); fd.append('photo', file);
+  return api.post(`/hr/staff/${encodeURIComponent(syncId)}/photo`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+};
+export const hrDeleteStaffPhoto = (syncId) => api.delete(`/hr/staff/${encodeURIComponent(syncId)}/photo`);
 export const hrRemittances = (period) => api.get(`/hr/remittances/${encodeURIComponent(period)}`);
 export const hrRemit = (period, data) => api.post(`/hr/remittances/${encodeURIComponent(period)}/pay`, data);
 export const hrUndoRemit = (syncId) => api.post(`/hr/remittances/${encodeURIComponent(syncId)}/undo`);

@@ -4,13 +4,51 @@
 // Rows refer to each other by sync_id (see migration 21). Payroll arithmetic
 // is in services/hrPayroll.js.
 const router = require('express').Router();
+const path = require('path');
+const fs = require('fs');
+const multer = require('multer');
+const { randomUUID, randomBytes } = require('crypto');
 const db = require('../config/database');
 const { auth, requirePagePerm } = require('../middleware/auth');
 const syncConfig = require('../config/syncConfig');
-const { randomUUID } = require('crypto');
 const { businessDate } = require('../config/businessTime');
 const { payroll, approvedLines, monthBounds, ADDITION_KINDS, DEDUCTION_KINDS, r2 } = require('../services/hrPayroll');
 const { postVoucher, cancelVoucher, salaryDescription, remittanceDescription, method } = require('../services/hrCashBook');
+const { extFor, checkStoredFile } = require('../utils/uploadSafety');
+
+// Staff photo upload (mirrors products: dedicated folder, image-only, 5 MB cap).
+const STAFF_PHOTO_DIR = path.join(__dirname, '..', 'uploads', 'staff');
+const photoStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    if (!fs.existsSync(STAFF_PHOTO_DIR)) fs.mkdirSync(STAFF_PHOTO_DIR, { recursive: true });
+    cb(null, STAFF_PHOTO_DIR);
+  },
+  filename: (req, file, cb) => {
+    const ext = extFor(file.mimetype) || '.bin';
+    cb(null, `staff_${String(req.params.sync).replace(/[^0-9a-z_-]/gi, '')}_${Date.now()}_${randomBytes(4).toString('hex')}${ext}`);
+  },
+});
+const photoUpload = multer({
+  storage: photoStorage,
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (extFor(file.mimetype) && file.mimetype.startsWith('image/')) cb(null, true);
+    else cb(new Error('Only image files are allowed'));
+  },
+});
+function removeStaffPhotoFile(url) {
+  if (!url) return;
+  const abs = path.resolve(STAFF_PHOTO_DIR, '..', '.' + path.sep + String(url).replace(/^[\/]+/, ''));
+  if (!abs.startsWith(STAFF_PHOTO_DIR + path.sep)) return;
+  try { if (fs.existsSync(abs)) fs.unlinkSync(abs); } catch (_) { /* already gone */ }
+}
+
+// Next free EMP#### code. Called when a new row has no employee_code.
+function nextEmployeeCode() {
+  const row = db.prepare(`SELECT MAX(CAST(SUBSTR(employee_code, 4) AS INTEGER)) AS n
+    FROM hr_staff WHERE employee_code GLOB 'EMP[0-9][0-9][0-9][0-9]*' AND deleted_at IS NULL`).get();
+  return `EMP${String((row?.n || 0) + 1).padStart(4, '0')}`;
+}
 
 router.use(auth, requirePagePerm('HR'));
 
@@ -48,9 +86,12 @@ function ensureStaffForUsers(req) {
   const users = db.prepare(`SELECT u.* FROM users u WHERE u.deleted_at IS NULL AND u.sync_id IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM hr_staff s WHERE s.user_sync_id = u.sync_id AND s.deleted_at IS NULL)`).all();
   for (const u of users) {
+    // Older user rows may have free-text phone/NRC — don't block the HR seed on validation.
+    let phone = null;
+    try { phone = normalizePhone(u.phone); } catch (_) { phone = null; }
     insert('hr_staff', {
-      ...stamp(req), user_sync_id: u.sync_id,
-      name: [u.first_name, u.last_name].filter(Boolean).join(' ') || u.email, job_title: u.role || null, phone: u.phone || null,
+      ...stamp(req), user_sync_id: u.sync_id, employee_code: nextEmployeeCode(),
+      name: [u.first_name, u.last_name].filter(Boolean).join(' ') || u.email, job_title: u.role || null, phone,
       status: String(u.status || 'Active') === 'Inactive' ? 'Left' : 'Active', basic_salary: 0,
     });
   }
@@ -68,9 +109,37 @@ router.get('/staff', wrap((req, res) => {
   res.json(rows.map((r) => ({ ...r, annual_left: r2((Number(r.annual_leave_days) || 0) - r.annual_taken) })));
 }));
 
-const STAFF_FIELDS = ['name', 'job_title', 'phone', 'nrc', 'napsa_no', 'nhima_no', 'tpin', 'bank_name', 'bank_account',
+const STAFF_FIELDS = ['employee_code', 'name', 'job_title', 'phone', 'nrc', 'napsa_no', 'nhima_no', 'tpin', 'bank_name', 'bank_account',
   'next_of_kin', 'next_of_kin_phone', 'start_date', 'end_date', 'status', 'basic_salary', 'annual_leave_days', 'notes',
   'napsa_exempt', 'nhima_exempt', 'paye_exempt', 'user_sync_id'];
+// Zambia phone: strip spaces/dashes/dots. 10 digits starting with 0 → +260 +
+// the last 9. 12 digits starting with 260 → +260 + last 9. Already-prefixed
+// (+260…) kept. Anything else is refused.
+function normalizePhone(raw) {
+  if (raw == null) return null;
+  const s = String(raw).trim();
+  if (!s) return null;
+  const clean = s.replace(/[\s\-.()]/g, '');
+  if (/^\+260\d{9}$/.test(clean)) return clean;
+  if (/^260\d{9}$/.test(clean)) return `+${clean}`;
+  if (/^0\d{9}$/.test(clean)) return `+260${clean.slice(1)}`;
+  if (/^\d{9}$/.test(clean)) return `+260${clean}`;
+  throw Object.assign(new Error('Phone must be a Zambia number: 0971234567, 260971234567 or +260971234567.'), { status: 400 });
+}
+
+// Zambia NRC: 6 digits / 2 digits / 1 digit, e.g. 123456/78/1. User may type
+// it without slashes or with any spaces/dashes — we add them back.
+function normalizeNrc(raw) {
+  if (raw == null) return null;
+  const s = String(raw).trim();
+  if (!s) return null;
+  const digits = s.replace(/[\s\-/]/g, '');
+  if (!/^\d{9}$/.test(digits)) {
+    throw Object.assign(new Error('NRC must be 9 digits — e.g. 123456/78/1 (or 123456781 without the slashes).'), { status: 400 });
+  }
+  return `${digits.slice(0, 6)}/${digits.slice(6, 8)}/${digits.slice(8, 9)}`;
+}
+
 function cleanStaff(body, partial) {
   const out = {};
   for (const k of STAFF_FIELDS) {
@@ -86,6 +155,12 @@ function cleanStaff(body, partial) {
       v = v === 'Left' ? 'Left' : 'Active';
     } else if (k === 'napsa_exempt' || k === 'nhima_exempt' || k === 'paye_exempt') {
       v = v ? 1 : 0;
+    } else if (k === 'phone' || k === 'next_of_kin_phone') {
+      v = normalizePhone(v);
+    } else if (k === 'nrc') {
+      v = normalizeNrc(v);
+    } else if (k === 'employee_code') {
+      v = v == null ? null : String(v).trim().toUpperCase().replace(/\s+/g, '') || null;
     } else {
       v = v == null ? null : String(v).trim() || null;
     }
@@ -113,7 +188,13 @@ router.get('/users/available', wrap((req, res) => {
 }));
 
 router.post('/staff', wrap((req, res) => {
-  const row = insert('hr_staff', { ...stamp(req), ...cleanStaff(req.body || {}, false) });
+  const clean = cleanStaff(req.body || {}, false);
+  // Autogenerate an employee ID when the user left it blank.
+  if (!clean.employee_code) clean.employee_code = nextEmployeeCode();
+  // Reject a user-typed code that clashes with an existing one.
+  const clash = db.prepare(`SELECT sync_id FROM hr_staff WHERE employee_code = ? AND deleted_at IS NULL`).get(clean.employee_code);
+  if (clash) return fail(res, 409, `Employee ID ${clean.employee_code} is already in use.`);
+  const row = insert('hr_staff', { ...stamp(req), ...clean });
   res.status(201).json(row);
 }));
 
@@ -127,8 +208,34 @@ router.put('/staff/:sync', wrap((req, res) => {
     const clash = db.prepare(`SELECT sync_id FROM hr_staff WHERE user_sync_id = ? AND sync_id <> ? AND deleted_at IS NULL`).get(patch.user_sync_id, s.sync_id);
     if (clash) return fail(res, 409, 'That login is already linked to another person.');
   }
+  if (patch.employee_code) {
+    const clash = db.prepare(`SELECT sync_id FROM hr_staff WHERE employee_code = ? AND sync_id <> ? AND deleted_at IS NULL`).get(patch.employee_code, s.sync_id);
+    if (clash) return fail(res, 409, `Employee ID ${patch.employee_code} is already in use.`);
+  }
   const keys = Object.keys(patch);
   if (keys.length) db.prepare(`UPDATE hr_staff SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = datetime('now'), synced = 0 WHERE id = ?`).run(...keys.map((k) => patch[k]), s.id);
+  res.json(staffBySync(req.params.sync));
+}));
+
+// Staff photo — upload replaces whatever's there; delete clears it.
+router.post('/staff/:sync/photo', (req, res, next) => photoUpload.single('photo')(req, res, (err) => {
+  if (err) return fail(res, 400, err.message || 'Upload failed.');
+  next();
+}), wrap((req, res) => {
+  const s = staffBySync(req.params.sync);
+  if (!s) { if (req.file) try { fs.unlinkSync(req.file.path); } catch (_) {} return fail(res, 404, 'Not found.'); }
+  if (!req.file) return fail(res, 400, 'Pick a photo to upload.');
+  if (!checkStoredFile(req.file)) { try { fs.unlinkSync(req.file.path); } catch (_) {} return fail(res, 400, 'Only image files are allowed.'); }
+  removeStaffPhotoFile(s.photo_url);
+  const url = `/uploads/staff/${req.file.filename}`;
+  db.prepare(`UPDATE hr_staff SET photo_url = ?, updated_at = datetime('now'), synced = 0 WHERE id = ?`).run(url, s.id);
+  res.json(staffBySync(req.params.sync));
+}));
+router.delete('/staff/:sync/photo', wrap((req, res) => {
+  const s = staffBySync(req.params.sync);
+  if (!s) return fail(res, 404, 'Not found.');
+  removeStaffPhotoFile(s.photo_url);
+  db.prepare(`UPDATE hr_staff SET photo_url = NULL, updated_at = datetime('now'), synced = 0 WHERE id = ?`).run(s.id);
   res.json(staffBySync(req.params.sync));
 }));
 

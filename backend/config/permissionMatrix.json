@@ -39,7 +39,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 478,
+ "endpoint_count": 480,
  "endpoints": [
   {
    "method": "GET",
@@ -3812,6 +3812,34 @@
   {
    "method": "GET",
    "path": "/hr/remittances/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/hr/staff/:p/photo",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/staff/:p/photo",
    "perms": [
     "HR",
     "HR:Add",

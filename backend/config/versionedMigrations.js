@@ -551,5 +551,29 @@ module.exports = [
       `);
     },
   },
+  {
+    version: 26,
+    name: 'hr_employee_code_and_photo',
+    // Give each staff row an employee ID (visible on the payslip, the ID
+    // card, the staff list) and a photo file. The code is auto-filled when
+    // left blank: EMP0001, EMP0002… over all existing active + left people.
+    up(db) {
+      const add = (table, cols) => {
+        const have = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+        if (!have.length) return;
+        for (const [name, type] of cols) if (!have.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+      };
+      add('hr_staff', [['employee_code', 'TEXT'], ['photo_url', 'TEXT']]);
+      try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_hr_staff_employee_code ON hr_staff (employee_code) WHERE employee_code IS NOT NULL AND deleted_at IS NULL'); } catch (_) { /* older SQLite */ }
+      // Back-fill a code for every existing row that has none.
+      const rows = db.prepare(`SELECT id FROM hr_staff WHERE (employee_code IS NULL OR employee_code = '') AND deleted_at IS NULL ORDER BY id`).all();
+      let n = 0;
+      for (const r of rows) {
+        n += 1;
+        const code = `EMP${String(n).padStart(4, '0')}`;
+        db.prepare(`UPDATE hr_staff SET employee_code = ?, updated_at = datetime('now'), synced = 0 WHERE id = ?`).run(code, r.id);
+      }
+    },
+  },
 ];
 

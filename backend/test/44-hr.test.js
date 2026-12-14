@@ -41,10 +41,20 @@ test('granting HR in Users lets that person in', async () => {
 test('staff: every login is on the list automatically; others are added by hand', async () => {
   const list = ok(await hr('GET', '/staff'), 'staff');
   for (const e of ['owner', 'cashier', 'att1']) assert.ok(list.some((s) => s.login_email === e), e);
-  const guard = ok(await hr('POST', '/staff', { name: 'Joseph Banda', job_title: 'Guard', basic_salary: 2500, nrc: '123456/10/1', napsa_exempt: 1, nhima_exempt: 1, paye_exempt: 1 }), 'guard');
+  // Phone/NRC get normalised: 0971234567 → +260971234567; 123456781 → 123456/78/1.
+  const guard = ok(await hr('POST', '/staff', { name: 'Joseph Banda', job_title: 'Guard', basic_salary: 2500,
+    nrc: '123456101', phone: '0971234567', napsa_exempt: 1, nhima_exempt: 1, paye_exempt: 1 }), 'guard');
   assert.equal(guard.user_sync_id, null);
+  assert.equal(guard.phone, '+260971234567', 'phone normalised with +260');
+  assert.equal(guard.nrc, '123456/10/1', 'NRC formatted with slashes');
+  assert.match(guard.employee_code || '', /^EMP\d{4}$/, 'auto-generated employee ID');
   assert.equal((await hr('POST', '/staff', { name: '' })).status, 400);
   assert.equal((await hr('POST', '/staff', { name: 'X', basic_salary: -1 })).status, 400);
+  // Validation: a 10-digit NRC and a 3-digit phone are refused with a clear message.
+  assert.equal((await hr('POST', '/staff', { name: 'Y', nrc: '12345' })).status, 400);
+  assert.equal((await hr('POST', '/staff', { name: 'Y', phone: '12345' })).status, 400);
+  // A duplicate custom employee code is refused.
+  assert.equal((await hr('POST', '/staff', { name: 'Z', employee_code: guard.employee_code })).status, 409);
   // Opening HR again does not duplicate anyone.
   const again = ok(await hr('GET', '/staff'), 'again');
   assert.equal(again.filter((s) => s.login_email === 'cashier').length, 1);
