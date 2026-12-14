@@ -328,7 +328,7 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
     // path for every tenant now, matching pre-v1.10.91 behaviour that
     // worked cleanly on both Kelete and Liquor.
     const entries = db.prepare(`
-      SELECT date, 'CR' AS type, receipt_number AS reference,
+      SELECT date, created_at, 'CR' AS type, receipt_number AS reference,
         -- v1.10.49 — no trailing " - " when description is empty.
         CASE
           WHEN COALESCE(description, '') != ''
@@ -343,7 +343,7 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
       FROM cash_receipts
       WHERE deleted_at IS NULL AND tenant_id = ?${dateFilter}
       UNION ALL
-      SELECT date, 'PV' AS type, voucher_number AS reference,
+      SELECT date, created_at, 'PV' AS type, voucher_number AS reference,
         -- v1.10.49 — PV description now folds in the Type (category)
         -- from the PV modal. Priority: description > category > (empty).
         -- Bare " - " suffix removed. Example results:
@@ -368,7 +368,7 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
       FROM payment_vouchers
       WHERE deleted_at IS NULL AND tenant_id = ?${dateFilter}
       UNION ALL
-      SELECT date, 'AP' AS type, payment_number AS reference,
+      SELECT date, created_at, 'AP' AS type, payment_number AS reference,
         -- v1.10.49 — same tidy-up for AP. "Supplier Payment" only kicks
         -- in when description is genuinely blank.
         CASE
@@ -400,7 +400,7 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
         AND COALESCE(paid_from, '') != 'Empty Return'
         AND COALESCE(description, '') NOT LIKE 'Empty container deposit credit%'
       UNION ALL
-      SELECT date, 'TRF' AS type, transfer_number AS reference,
+      SELECT date, created_at, 'TRF' AS type, transfer_number AS reference,
         'Transfer: ' || from_method || ' -> ' || to_method ||
           CASE WHEN description IS NOT NULL AND description != '' THEN ' (' || description || ')' ELSE '' END AS description,
         amount AS receipt_amount, amount AS payment_amount,
@@ -409,7 +409,7 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
       FROM cash_transfers
       WHERE deleted_at IS NULL AND tenant_id = ?${dateFilter}
       UNION ALL
-      SELECT date,
+      SELECT date, created_at,
         CASE WHEN type='Injection' THEN 'CAP-IN' ELSE 'CAP-OUT' END AS type,
         entry_number AS reference,
         COALESCE(owner_name, '') || ' - ' || COALESCE(description, type) AS description,
@@ -422,7 +422,7 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
       FROM capital_account
       WHERE deleted_at IS NULL AND tenant_id = ?${dateFilter}
       UNION ALL
-      SELECT date, 'DIV' AS type, entry_number AS reference,
+      SELECT date, created_at, 'DIV' AS type, entry_number AS reference,
         COALESCE(recipient, '') || ' - ' || COALESCE(description, 'Dividend') AS description,
         0 AS receipt_amount, amount AS payment_amount,
         0 AS usd_in, 0 AS fra_in, 0 AS k_in,
@@ -430,7 +430,7 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
       FROM dividend_account
       WHERE deleted_at IS NULL AND tenant_id = ?${dateFilter}
       UNION ALL
-      SELECT lt.date,
+      SELECT lt.date, lt.created_at,
         CASE lt.type
           WHEN 'Disbursement' THEN 'LOAN-IN'
           WHEN 'Principal'    THEN 'LOAN-PRIN'
@@ -455,7 +455,7 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
       -- the to_currency. Legacy USD-equivalent balance is left at 0 since
       -- an exchange is a swap (net zero in USD-equiv terms).
       -- Append-only table so no deleted_at filter.
-      SELECT date,
+      SELECT date, created_at,
         'EXCH' AS type,
         'EXCH-' || id AS reference,
         'Exchange ' || from_currency || ' ' || CAST(from_amount AS INTEGER) ||
@@ -497,6 +497,7 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
         const out = masterDb.prepare(`
           SELECT deposit_number, currency, amount, from_method,
                  COALESCE(deposit_date, date(COALESCE(confirmed_at, created_at))) AS date,
+                 COALESCE(confirmed_at, created_at) AS created_at,
                  from_name, to_name, notes
             FROM cash_deposits
            WHERE status = 'CONFIRMED' AND deleted_at IS NULL AND from_slug = ?${depDateFilter}
@@ -505,6 +506,7 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
           const amt = parseFloat(r.amount);
           depEntries.push({
             date: r.date,
+            created_at: r.created_at,
             type: 'DEP-OUT',
             reference: r.deposit_number,
             description: `Deposit to ${r.to_name || 'HQ'} — ${r.currency} ${Math.round(amt).toLocaleString()}${r.from_method ? ` from ${r.from_method}` : ''}${r.notes ? ` (${r.notes})` : ''}`,
@@ -528,6 +530,7 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
           const incoming = masterDb.prepare(`
             SELECT deposit_number, currency, amount,
                    COALESCE(deposit_date, date(COALESCE(confirmed_at, created_at))) AS date,
+                   COALESCE(confirmed_at, created_at) AS created_at,
                    from_slug, from_name, notes
               FROM cash_deposits
              WHERE status = 'CONFIRMED' AND deleted_at IS NULL
@@ -543,6 +546,7 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
               : (r.from_slug || r.from_name || 'branch');
             depEntries.push({
               date: r.date,
+              created_at: r.created_at,
               type: 'DEP-IN',
               reference: r.deposit_number,
               description: `Deposit from ${nameLbl} — ${r.currency} ${Math.round(amt).toLocaleString()}${r.notes ? ` (${r.notes})` : ''}`,
@@ -559,11 +563,19 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
       } catch (e) { /* non-fatal */ }
     }
 
-    // Merge + chronological sort.
+    // 2026-12-14 — chronological within the day. Sort by business date,
+    // then by created_at timestamp (when the row was actually written),
+    // then by reference as a final tiebreaker. Before this all rows on
+    // the same day were grouped by reference alphabetically, so CR-… rows
+    // bunched together, then DEP-…, then PV-… — not the order the day
+    // actually happened in.
     const merged = [...entries, ...depEntries].sort((a, b) => {
       const aDate = String(a.date || '');
       const bDate = String(b.date || '');
       if (aDate !== bDate) return aDate < bDate ? -1 : 1;
+      const aT = String(a.created_at || '');
+      const bT = String(b.created_at || '');
+      if (aT !== bT) return aT < bT ? -1 : 1;
       return String(a.reference || '').localeCompare(String(b.reference || ''));
     });
 
