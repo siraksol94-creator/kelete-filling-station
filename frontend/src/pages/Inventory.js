@@ -138,6 +138,7 @@ const Inventory = ({ viewLocation = 'store' }) => {
         <td class="r" style="color:#dc2626">${outDisp.qty.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${esc(outDisp.unit)}</td>
         <td class="r"${storeBalance < 0 ? ' style="color:#dc2626;font-weight:600"' : ''}>${balDisp.qty.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${esc(balDisp.unit)}</td>
         <td class="r">${minDisp.qty.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${esc(minDisp.unit)}</td>
+        <td class="r">${curSym}${parseFloat(item.avg_cost_price || item.cost_price || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
         <td class="r">${curSym}${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
         <td>${esc(stockStatus.label)}</td>
       </tr>`;
@@ -166,7 +167,7 @@ const Inventory = ({ viewLocation = 'store' }) => {
         <h1>${esc(titleText)}</h1>
         <div class="meta">${esc(subtitleText)} · ${esc(filterLine)} · ${filtered.length} item${filtered.length === 1 ? '' : 's'}</div>
         <table>
-          <thead><tr><th>${esc(t('code'))}</th><th>${esc(t('product'))}</th><th>${esc(t('category'))}</th><th class="r">${esc(t('openingBalance'))}</th><th class="r">${esc(t('totalIn'))}</th><th class="r">${esc(t('totalOut'))}</th><th class="r">${esc(t('storeBalance'))}</th><th class="r">${esc(t('minStock'))}</th><th class="r">${esc(t('balanceValue'))}</th><th>${esc(t('status'))}</th></tr></thead>
+          <thead><tr><th>${esc(t('code'))}</th><th>${esc(t('product'))}</th><th>${esc(t('category'))}</th><th class="r">${esc(t('openingBalance'))}</th><th class="r">${esc(t('totalIn'))}</th><th class="r">${esc(t('totalOut'))}</th><th class="r">${esc(t('storeBalance'))}</th><th class="r">${esc(t('minStock'))}</th><th class="r">Avg C.P.</th><th class="r">${esc(t('balanceValue'))}</th><th>${esc(t('status'))}</th></tr></thead>
           <tbody>${rows || '<tr><td colspan="10" style="text-align:center;padding:20px;color:#94a3b8">No items</td></tr>'}</tbody>
         </table>
         <div class="footer"><span>${esc(titleText)}</span><span>Printed: ${esc(printedAt)}</span></div>
@@ -274,12 +275,12 @@ const Inventory = ({ viewLocation = 'store' }) => {
               {isSalesView && (
                 <th style={{ color: '#0e7490' }} title="PENDING outgoing inter-branch transfers (base units). Already dispatched but receiver hasn't confirmed yet.">Transit</th>
               )}
-              <th>{isSalesView ? 'Stock Balance' : t('storeBalance')}</th><th>{t('minStock')}</th><th>{t('balanceValue')}</th><th>{t('status')}</th>
+              <th>{isSalesView ? 'Stock Balance' : t('storeBalance')}</th><th>{t('minStock')}</th><th title="Weighted-average cost per unit used for Balance Value">Avg C.P.</th><th>{t('balanceValue')}</th><th>{t('status')}</th>
             </tr>
           </thead>
           <tbody>
             {filtered.length === 0 ? (
-              <tr><td colSpan={isSalesView ? 11 : 10} style={{ textAlign: 'center', padding: 40, color: '#64748b' }}>{t('noData')}</td></tr>
+              <tr><td colSpan={isSalesView ? 12 : 11} style={{ textAlign: 'center', padding: 40, color: '#64748b' }}>{t('noData')}</td></tr>
             ) : filtered.map((item, row) => {
               const storeBalance = parseFloat(item.store_balance);
               const openingBalance = parseFloat(item.opening_balance || 0);
@@ -314,6 +315,7 @@ const Inventory = ({ viewLocation = 'store' }) => {
                     {balDisp.qty.toLocaleString(undefined, { maximumFractionDigits: 2 })} {balDisp.unit}
                   </td>
                   <td>{minDisp.qty.toLocaleString(undefined, { maximumFractionDigits: 2 })} {minDisp.unit}</td>
+                  <td>{curSym}{parseFloat(item.avg_cost_price || item.cost_price || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                   <td>{curSym}{value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                   <td><span className={stockStatus.class}>{stockStatus.label}</span></td>
                 </tr>
