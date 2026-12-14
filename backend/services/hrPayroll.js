@@ -1,7 +1,19 @@
 // HR & Payroll — one month's pay per person (decision 2026-12-07).
 //
-//   gross = basic salary + additions (allowance / overtime / bonus)
-//   net   = gross − shortages (after waivers) − advance instalments − other deductions
+//   gross    = basic salary + additions (allowance / overtime / bonus)
+//   statutory = NAPSA + NHIMA + PAYE (Zambia rates; 2026-12-14)
+//   net      = gross − statutory − shortages (after waivers)
+//              − advance instalments − other deductions
+//
+// Zambia statutory rates (2026):
+//   NAPSA  : 5% of gross, capped at K1,221.80/month per person.
+//   NHIMA  : 1% of gross.
+//   PAYE   : bands applied to (gross − NAPSA):
+//              0 – 5,100     → 0%
+//              5,101 – 7,100 → 20%
+//              7,101 – 9,200 → 30%
+//              > 9,200       → 37%
+// Each person can be flagged exempt from any of the three (hr_staff.*_exempt).
 //
 // Shortages are found automatically, for people who have a login:
 //   • shop: a cash report for that cashier with a negative difference
@@ -21,6 +33,38 @@ const hasCol = (db, t, c) => { try { return db.prepare(`PRAGMA table_info(${t})`
 
 const ADDITION_KINDS = ['Allowance', 'Overtime', 'Bonus'];
 const DEDUCTION_KINDS = ['Deduction'];
+
+// Zambia statutory rates — 2026-12.
+const NAPSA_RATE = 0.05;
+const NAPSA_CAP = 1221.80;
+const NHIMA_RATE = 0.01;
+const PAYE_BANDS = [
+  { upto: 5100, rate: 0 },
+  { upto: 7100, rate: 0.20 },
+  { upto: 9200, rate: 0.30 },
+  { upto: Infinity, rate: 0.37 },
+];
+
+function paye(taxable) {
+  let tax = 0, prev = 0, left = Math.max(0, Number(taxable) || 0);
+  for (const b of PAYE_BANDS) {
+    const slice = Math.min(left, b.upto - prev);
+    if (slice <= 0) break;
+    tax += slice * b.rate;
+    left -= slice; prev = b.upto;
+    if (left <= 0) break;
+  }
+  return r2(tax);
+}
+
+function statutoryFor(gross, staff) {
+  const g = Number(gross) || 0;
+  const napsa = staff.napsa_exempt ? 0 : r2(Math.min(g * NAPSA_RATE, NAPSA_CAP));
+  const nhima = staff.nhima_exempt ? 0 : r2(g * NHIMA_RATE);
+  const taxable = Math.max(0, g - napsa);
+  const payeAmt = staff.paye_exempt ? 0 : paye(taxable);
+  return { napsa, nhima, paye: payeAmt };
+}
 
 function monthBounds(period) {
   if (!/^\d{4}-\d{2}$/.test(String(period || ''))) throw Object.assign(new Error('Month must look like 2026-12.'), { status: 400 });
@@ -136,22 +180,31 @@ function lineFor(db, s, period, byUser) {
   const basic = r2(s.basic_salary);
   const add = r2(additions.reduce((t, a) => t + a.amount, 0));
   const gross = r2(basic + add);
+  const { napsa, nhima, paye: payeAmt } = statutoryFor(gross, s);
   const shortTotal = r2(shortages.reduce((t, x) => t + x.deducted, 0));
   const advTotal = r2(adv.reduce((t, a) => t + a.instalment, 0));
   const other = r2(otherDed.reduce((t, a) => t + a.amount, 0));
-  const net = r2(gross - shortTotal - advTotal - other);
+  const net = r2(gross - napsa - nhima - payeAmt - shortTotal - advTotal - other);
   return {
     staff_sync_id: s.sync_id, name: s.name, job_title: s.job_title, user_sync_id: s.user_sync_id,
-    basic, additions: add, gross, shortages: shortTotal, advance: advTotal, other_deductions: other, net,
+    basic, additions: add, gross,
+    napsa, nhima, paye: payeAmt,
+    shortages: shortTotal, advance: advTotal, other_deductions: other, net,
     details: { additions, other_deductions: otherDed, shortages, advances: adv, below_zero: net < 0 },
   };
 }
 
 function totalsOf(lines) {
   const sum = (k) => r2(lines.reduce((t, l) => t + (Number(l[k]) || 0), 0));
-  return { people: lines.length, gross: sum('gross'), shortages: sum('shortages'), advance: sum('advance'), other_deductions: sum('other_deductions'), net: sum('net') };
+  return {
+    people: lines.length,
+    gross: sum('gross'),
+    napsa: sum('napsa'), nhima: sum('nhima'), paye: sum('paye'),
+    shortages: sum('shortages'), advance: sum('advance'), other_deductions: sum('other_deductions'),
+    net: sum('net'),
+  };
 }
 
 function safeJson(s) { try { return s ? JSON.parse(s) : null; } catch (_) { return null; } }
 
-module.exports = { payroll, approvedLines, shortagesFor, advanceInstalments, monthBounds, ADDITION_KINDS, DEDUCTION_KINDS, r2 };
+module.exports = { payroll, approvedLines, shortagesFor, advanceInstalments, monthBounds, statutoryFor, paye, ADDITION_KINDS, DEDUCTION_KINDS, r2 };

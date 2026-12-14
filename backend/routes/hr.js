@@ -68,8 +68,9 @@ router.get('/staff', wrap((req, res) => {
   res.json(rows.map((r) => ({ ...r, annual_left: r2((Number(r.annual_leave_days) || 0) - r.annual_taken) })));
 }));
 
-const STAFF_FIELDS = ['name', 'job_title', 'phone', 'nrc', 'napsa_no', 'bank_name', 'bank_account', 'next_of_kin', 'next_of_kin_phone',
-  'start_date', 'end_date', 'status', 'basic_salary', 'annual_leave_days', 'notes'];
+const STAFF_FIELDS = ['name', 'job_title', 'phone', 'nrc', 'napsa_no', 'nhima_no', 'tpin', 'bank_name', 'bank_account',
+  'next_of_kin', 'next_of_kin_phone', 'start_date', 'end_date', 'status', 'basic_salary', 'annual_leave_days', 'notes',
+  'napsa_exempt', 'nhima_exempt', 'paye_exempt', 'user_sync_id'];
 function cleanStaff(body, partial) {
   const out = {};
   for (const k of STAFF_FIELDS) {
@@ -83,6 +84,8 @@ function cleanStaff(body, partial) {
       if (v && !ymd(v)) throw Object.assign(new Error('Dates look like 2026-12-31.'), { status: 400 });
     } else if (k === 'status') {
       v = v === 'Left' ? 'Left' : 'Active';
+    } else if (k === 'napsa_exempt' || k === 'nhima_exempt' || k === 'paye_exempt') {
+      v = v ? 1 : 0;
     } else {
       v = v == null ? null : String(v).trim() || null;
     }
@@ -92,6 +95,22 @@ function cleanStaff(body, partial) {
   if (out.name === null) throw Object.assign(new Error('Give the person a name.'), { status: 400 });
   return out;
 }
+
+// Users that can be linked to a staff record (no hr_staff row yet, active login).
+router.get('/users/available', wrap((req, res) => {
+  const excludeSync = req.query.exclude_staff_sync || null;
+  const rows = db.prepare(`
+    SELECT u.sync_id, u.email, u.first_name, u.last_name, u.role, u.phone
+      FROM users u
+     WHERE u.deleted_at IS NULL AND u.sync_id IS NOT NULL
+       AND (u.status IS NULL OR u.status <> 'Inactive')
+       AND NOT EXISTS (
+         SELECT 1 FROM hr_staff s
+          WHERE s.user_sync_id = u.sync_id AND s.deleted_at IS NULL AND (s.sync_id <> ? OR ? IS NULL)
+       )
+     ORDER BY u.first_name, u.last_name, u.email`).all(excludeSync, excludeSync);
+  res.json(rows.map((u) => ({ ...u, label: [u.first_name, u.last_name].filter(Boolean).join(' ') || u.email })));
+}));
 
 router.post('/staff', wrap((req, res) => {
   const row = insert('hr_staff', { ...stamp(req), ...cleanStaff(req.body || {}, false) });
@@ -103,6 +122,11 @@ router.put('/staff/:sync', wrap((req, res) => {
   if (!s) return fail(res, 404, 'Not found.');
   const patch = cleanStaff(req.body || {}, true);
   if (patch.status === 'Left' && !patch.end_date && !s.end_date) patch.end_date = businessDate();
+  // Don't let two staff rows claim the same user — guard before writing.
+  if (patch.user_sync_id) {
+    const clash = db.prepare(`SELECT sync_id FROM hr_staff WHERE user_sync_id = ? AND sync_id <> ? AND deleted_at IS NULL`).get(patch.user_sync_id, s.sync_id);
+    if (clash) return fail(res, 409, 'That login is already linked to another person.');
+  }
   const keys = Object.keys(patch);
   if (keys.length) db.prepare(`UPDATE hr_staff SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = datetime('now'), synced = 0 WHERE id = ?`).run(...keys.map((k) => patch[k]), s.id);
   res.json(staffBySync(req.params.sync));
@@ -119,10 +143,14 @@ router.post('/payroll/:period/finalise', wrap((req, res) => {
   if (!p.lines.length) return fail(res, 400, 'Nobody to pay this month.');
   const out = db.transaction(() => {
     const run = insert('hr_payroll_runs', { ...stamp(req), period, status: 'Final', finalised_by: who(req), finalised_at: new Date().toISOString(),
-      total_gross: p.totals.gross, total_deductions: r2(p.totals.shortages + p.totals.advance + p.totals.other_deductions), total_net: p.totals.net });
+      total_gross: p.totals.gross,
+      total_deductions: r2((p.totals.napsa || 0) + (p.totals.nhima || 0) + (p.totals.paye || 0) + p.totals.shortages + p.totals.advance + p.totals.other_deductions),
+      total_net: p.totals.net });
     for (const l of p.lines) {
       insert('hr_payroll_lines', { ...stamp(req), run_sync_id: run.sync_id, staff_sync_id: l.staff_sync_id, period, name: l.name, job_title: l.job_title,
-        basic: l.basic, additions: l.additions, gross: l.gross, shortages: l.shortages, advance: l.advance, other_deductions: l.other_deductions, net: l.net,
+        basic: l.basic, additions: l.additions, gross: l.gross,
+        napsa: l.napsa || 0, nhima: l.nhima || 0, paye: l.paye || 0,
+        shortages: l.shortages, advance: l.advance, other_deductions: l.other_deductions, net: l.net,
         details_json: JSON.stringify(l.details) });
       for (const a of l.details.advances) {
         if (a.instalment > 0) insert('hr_advance_repayments', { ...stamp(req), advance_sync_id: a.advance_sync_id, staff_sync_id: l.staff_sync_id, period, amount: a.instalment });
@@ -158,7 +186,9 @@ router.post('/payroll/:period/approve', wrap((req, res) => {
       ? postVoucher(db, req, { paidTo: l.name, description: salaryDescription(l, monthLabel(period)), category: 'Salaries', amount: l.net, date: d, paidFrom: paid_from })
       : null;
     insert('hr_payroll_lines', { ...stamp(req), run_sync_id: '', staff_sync_id: l.staff_sync_id, period, name: l.name, job_title: l.job_title,
-      basic: l.basic, additions: l.additions, gross: l.gross, shortages: l.shortages, advance: l.advance, other_deductions: l.other_deductions, net: l.net,
+      basic: l.basic, additions: l.additions, gross: l.gross,
+      napsa: l.napsa || 0, nhima: l.nhima || 0, paye: l.paye || 0,
+      shortages: l.shortages, advance: l.advance, other_deductions: l.other_deductions, net: l.net,
       details_json: JSON.stringify(l.details), pv_sync_id: pv ? pv.pv_sync_id : null, pv_number: pv ? pv.pv_number : null,
       paid_from: pv ? pv.paid_from : method(paid_from), pay_date: d, approved_by: by, approved_at: at });
     for (const a of (l.details.advances || [])) {

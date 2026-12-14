@@ -496,5 +496,32 @@ module.exports = [
       try { db.exec('CREATE INDEX IF NOT EXISTS idx_hr_lines_period ON hr_payroll_lines (period, staff_sync_id)'); } catch (_) { /* table missing */ }
     },
   },
+  {
+    version: 24,
+    name: 'hr_statutory_zambia',
+    // Zambia NAPSA/NHIMA/PAYE auto-deductions on payroll (2026-12-14).
+    //   • hr_staff gets nhima_no, tpin reference numbers, and three
+    //     exempt flags (default: everybody is in — rare to be out).
+    //   • hr_payroll_lines gets napsa, nhima, paye columns so the
+    //     payslip shows each line explicitly.
+    up(db) {
+      const add = (table, cols) => {
+        const have = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+        if (!have.length) return;
+        for (const [name, type] of cols) if (!have.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+      };
+      add('hr_staff', [
+        ['nhima_no', 'TEXT'], ['tpin', 'TEXT'],
+        ['napsa_exempt', 'INTEGER NOT NULL DEFAULT 0'],
+        ['nhima_exempt', 'INTEGER NOT NULL DEFAULT 0'],
+        ['paye_exempt', 'INTEGER NOT NULL DEFAULT 0'],
+      ]);
+      add('hr_payroll_lines', [
+        ['napsa', 'REAL NOT NULL DEFAULT 0'],
+        ['nhima', 'REAL NOT NULL DEFAULT 0'],
+        ['paye', 'REAL NOT NULL DEFAULT 0'],
+      ]);
+    },
+  },
 ];
 

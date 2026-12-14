@@ -39,7 +39,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 474,
+ "endpoint_count": 475,
  "endpoints": [
   {
    "method": "GET",
@@ -815,7 +815,8 @@
     "CashBook:View"
    ],
    "screens": [
-    "accounting/cash-book"
+    "accounting/cash-book",
+    "accounting/hq-deposits"
    ]
   },
   {
@@ -3811,6 +3812,20 @@
   {
    "method": "POST",
    "path": "/hr/staff",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hr/users/available",
    "perms": [
     "HR",
     "HR:Add",

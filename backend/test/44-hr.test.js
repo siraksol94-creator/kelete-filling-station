@@ -41,7 +41,7 @@ test('granting HR in Users lets that person in', async () => {
 test('staff: every login is on the list automatically; others are added by hand', async () => {
   const list = ok(await hr('GET', '/staff'), 'staff');
   for (const e of ['owner', 'cashier', 'att1']) assert.ok(list.some((s) => s.login_email === e), e);
-  const guard = ok(await hr('POST', '/staff', { name: 'Joseph Banda', job_title: 'Guard', basic_salary: 2500, nrc: '123456/10/1' }), 'guard');
+  const guard = ok(await hr('POST', '/staff', { name: 'Joseph Banda', job_title: 'Guard', basic_salary: 2500, nrc: '123456/10/1', napsa_exempt: 1, nhima_exempt: 1, paye_exempt: 1 }), 'guard');
   assert.equal(guard.user_sync_id, null);
   assert.equal((await hr('POST', '/staff', { name: '' })).status, 400);
   assert.equal((await hr('POST', '/staff', { name: 'X', basic_salary: -1 })).status, 400);
@@ -52,7 +52,7 @@ test('staff: every login is on the list automatically; others are added by hand'
 
 test('payroll: a shop cash-report shortage comes off the cashier\'s pay; an over is never paid; a waiver reduces it', async () => {
   const c = await person('cashier');
-  ok(await hr('PUT', `/staff/${c.sync_id}`, { basic_salary: 3000 }), 'salary');
+  ok(await hr('PUT', `/staff/${c.sync_id}`, { basic_salary: 3000, napsa_exempt: 1, nhima_exempt: 1, paye_exempt: 1 }), 'salary');
   const cr = (diff, cashier) => app.db.prepare(`INSERT INTO cash_reports (date, difference, cashier_id, status, sync_id, created_at, updated_at, total, expected)
     VALUES (?, ?, ?, 'Short', ?, datetime('now'), datetime('now'), 0, 0)`).run(TODAY.slice(0, 8) + '01', diff, cashier, randomUUID());
   cr(-120, staff.users.cashier.id);
@@ -77,7 +77,7 @@ test('payroll: a shop cash-report shortage comes off the cashier\'s pay; an over
 
 test('payroll: a fuel shift shortage comes off the attendant\'s pay', async () => {
   const a = await person('att1');
-  ok(await hr('PUT', `/staff/${a.sync_id}`, { basic_salary: 2800 }), 'salary');
+  ok(await hr('PUT', `/staff/${a.sync_id}`, { basic_salary: 2800, napsa_exempt: 1, nhima_exempt: 1, paye_exempt: 1 }), 'salary');
   app.db.prepare(`INSERT INTO attendant_shifts (attendant_user_id, status, opened_at, closed_at, shift_date, expected_cash, actual_cash, variance, sync_id, created_at, updated_at)
     VALUES (?, 'Closed', datetime('now'), datetime('now'), ?, 1000, 950, -50, ?, datetime('now'), datetime('now'))`).run(staff.users.att1.id, TODAY, randomUUID());
   const l = await line(a.sync_id);
@@ -170,4 +170,43 @@ test('HR tables travel with sync', () => {
   for (const t of ['hr_staff', 'hr_adjustments', 'hr_shortage_waivers', 'hr_advances', 'hr_advance_repayments', 'hr_leave', 'hr_payroll_runs', 'hr_payroll_lines']) {
     assert.ok(src.includes(`'${t}'`), t);
   }
+});
+
+test('Zambia statutory deductions (NAPSA / NHIMA / PAYE) are computed per band', () => {
+  const { statutoryFor, paye } = require('../services/hrPayroll');
+  const none = { napsa_exempt: 0, nhima_exempt: 0, paye_exempt: 0 };
+
+  // Low earner: PAYE 0 (gross − NAPSA below the K5,100 band).
+  const low = statutoryFor(3000, none);
+  assert.equal(low.napsa, 150);    // 5% of 3000
+  assert.equal(low.nhima, 30);     // 1% of 3000
+  assert.equal(low.paye, 0);
+
+  // Middle earner: PAYE hits the 20% band.
+  // Gross 8000 → NAPSA 400, NHIMA 80, taxable 7600.
+  //  First 5100 @ 0%  = 0; next 2000 @ 20% = 400; next 500 @ 30% = 150; total 550.
+  const mid = statutoryFor(8000, none);
+  assert.equal(mid.napsa, 400);
+  assert.equal(mid.nhima, 80);
+  assert.equal(mid.paye, 550);
+
+  // High earner: NAPSA caps at K1,221.80, PAYE spans every band.
+  // Gross 30000 → NAPSA 1221.80 (cap, not 1500), NHIMA 300, taxable 28778.20.
+  //  First 5100 @ 0%  = 0
+  //  next 2000 @ 20% = 400
+  //  next 2100 @ 30% = 630
+  //  rest 19578.20 @ 37% = 7243.934 → 7243.93
+  //  total 8273.93
+  const hi = statutoryFor(30000, none);
+  assert.equal(hi.napsa, 1221.80);
+  assert.equal(hi.nhima, 300);
+  assert.equal(hi.paye, 8273.93);
+
+  // Exemptions zero each line out.
+  const ex = statutoryFor(8000, { napsa_exempt: 1, nhima_exempt: 1, paye_exempt: 1 });
+  assert.deepEqual(ex, { napsa: 0, nhima: 0, paye: 0 });
+
+  // PAYE on exact band edges.
+  assert.equal(paye(5100), 0);           // exactly tax-free ceiling
+  assert.equal(paye(5101), 0.2);         // just over
 });

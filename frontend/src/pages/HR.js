@@ -12,6 +12,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   hrStaff, hrAddStaff, hrUpdateStaff, hrPayroll, hrReopen, hrApprove, hrUndoApproval, hrAddAdjustment, hrDeleteAdjustment,
   hrWaive, hrDeleteWaiver, hrAdvances, hrAddAdvance, hrDeleteAdvance, hrLeave, hrAddLeave, hrDeleteLeave, getSettings,
+  hrUsersAvailable,
 } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { PageHero, useDialog } from '../ux/ForecourtKit';
@@ -55,6 +56,7 @@ export default function HR() {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [business, setBusiness] = useState('Kelete');
+  const [availableUsers, setAvailableUsers] = useState([]);
   const year = period.slice(0, 4);
 
   const load = useCallback(async () => {
@@ -82,7 +84,14 @@ export default function HR() {
   const pickAll = () => setPicked(allPicked ? [] : unpaid.map((l) => l.staff_sync_id));
   const printBankList = (lines, paidFrom) => printHtml(bankListHtml(lines, staff, { business, period, paidFrom }));
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const openModal = (kind, initial = {}) => { setForm(initial); setError(''); setModal({ kind }); };
+  const openModal = (kind, initial = {}) => {
+    setForm(initial); setError(''); setModal({ kind });
+    if (kind === 'staff') {
+      hrUsersAvailable(initial.sync_id)
+        .then((res) => setAvailableUsers(Array.isArray(res.data) ? res.data : []))
+        .catch(() => setAvailableUsers([]));
+    }
+  };
   const save = async (fn, okText) => {
     setSaving(true); setError('');
     try { await fn(); setModal(null); await load(); if (okText) await ui.alert({ title: 'Done', text: okText }); }
@@ -160,6 +169,7 @@ export default function HR() {
           <section className="k-sup-kpis" aria-label="Month totals">
             <div className="k-sup-kpi"><span>People</span><strong>{pay.totals.people}</strong><em>{periodLabel(period)}</em></div>
             <div className="k-sup-kpi"><span>Gross pay</span><strong>{kwacha(pay.totals.gross)}</strong><em>salaries + allowances</em></div>
+            <div className="k-sup-kpi"><span>Statutory</span><strong>{kwacha((pay.totals.napsa || 0) + (pay.totals.nhima || 0) + (pay.totals.paye || 0))}</strong><em>NAPSA {kwacha(pay.totals.napsa || 0)} · NHIMA {kwacha(pay.totals.nhima || 0)} · PAYE {kwacha(pay.totals.paye || 0)}</em></div>
             <div className={`k-sup-kpi${pay.totals.shortages > 0 ? ' is-late' : ''}`}><span>Shortages deducted</span><strong>{kwacha(pay.totals.shortages)}</strong><em>advance repaid {kwacha(pay.totals.advance)} · other deductions {kwacha(pay.totals.other_deductions)}</em></div>
             <div className="k-sup-kpi is-net"><span>Net to pay</span><strong>{kwacha(pay.totals.net)}</strong><em>{final ? 'frozen' : pay.totals.paid_people ? `${kwacha(pay.totals.paid_net)} paid · ${kwacha(pay.totals.net - pay.totals.paid_net)} still to approve` : 'nothing approved yet'}</em></div>
           </section>
@@ -341,8 +351,14 @@ export default function HR() {
       {modal?.kind === 'staff' && (
         <Modal title={form.sync_id ? `Edit ${form.name}` : 'Add a person'} onClose={() => setModal(null)} saving={saving}
           onSave={() => save(() => {
-            const body = {}; for (const k of ['name', 'job_title', 'phone', 'nrc', 'napsa_no', 'bank_name', 'bank_account', 'next_of_kin', 'next_of_kin_phone', 'start_date', 'status', 'basic_salary', 'annual_leave_days', 'notes']) if (form[k] !== undefined) body[k] = form[k];
+            const body = {};
+            for (const k of ['name', 'job_title', 'phone', 'nrc', 'napsa_no', 'nhima_no', 'tpin', 'bank_name', 'bank_account',
+              'next_of_kin', 'next_of_kin_phone', 'start_date', 'status', 'basic_salary', 'annual_leave_days', 'notes',
+              'napsa_exempt', 'nhima_exempt', 'paye_exempt', 'user_sync_id']) {
+              if (form[k] !== undefined) body[k] = form[k];
+            }
             if (body.basic_salary === '') body.basic_salary = 0;
+            if (body.user_sync_id === '') body.user_sync_id = null;
             return form.sync_id ? hrUpdateStaff(form.sync_id, body) : hrAddStaff(body);
           })}>
           <div className="k-hr-grid">
@@ -352,7 +368,20 @@ export default function HR() {
             <label>Annual leave days per year<input type="number" min="0" step="0.5" value={form.annual_leave_days || ''} onChange={set('annual_leave_days')} /></label>
             <label>Phone<input type="tel" value={form.phone || ''} onChange={set('phone')} /></label>
             <label>NRC<input type="text" value={form.nrc || ''} onChange={set('nrc')} /></label>
+            <label style={{ gridColumn: '1 / -1' }}>Linked login
+              <select value={form.user_sync_id || ''} onChange={set('user_sync_id')}>
+                <option value="">— none (hand-added person, no login) —</option>
+                {availableUsers.map((u) => (
+                  <option key={u.sync_id} value={u.sync_id}>{u.label}{u.role ? ` · ${u.role}` : ''}{u.email ? ` · ${u.email}` : ''}</option>
+                ))}
+              </select>
+              <small style={{ display: 'block', color: '#64748b', marginTop: 4, fontSize: 11 }}>
+                Link to a Users login so shortages (cash reports / fuel shifts) come off their pay automatically.
+              </small>
+            </label>
             <label>NAPSA number<input type="text" value={form.napsa_no || ''} onChange={set('napsa_no')} /></label>
+            <label>NHIMA number<input type="text" value={form.nhima_no || ''} onChange={set('nhima_no')} /></label>
+            <label>TPIN<input type="text" value={form.tpin || ''} onChange={set('tpin')} placeholder="For PAYE" /></label>
             <label>Start date<input type="date" value={form.start_date || ''} onChange={set('start_date')} /></label>
             <label>Bank<input type="text" value={form.bank_name || ''} onChange={set('bank_name')} /></label>
             <label>Account number<input type="text" value={form.bank_account || ''} onChange={set('bank_account')} /></label>
@@ -360,6 +389,26 @@ export default function HR() {
             <label>Next of kin phone<input type="tel" value={form.next_of_kin_phone || ''} onChange={set('next_of_kin_phone')} /></label>
             <label>Status<select value={form.status || 'Active'} onChange={set('status')}><option value="Active">Active</option><option value="Left">Left</option></select></label>
             <label>Notes<input type="text" value={form.notes || ''} onChange={set('notes')} /></label>
+            <div style={{ gridColumn: '1 / -1', padding: '8px 10px', borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#0f172a', marginBottom: 6 }}>Statutory deductions</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                  <input type="checkbox" checked={!form.napsa_exempt} onChange={(e) => setForm((f) => ({ ...f, napsa_exempt: e.target.checked ? 0 : 1 }))} />
+                  Deduct NAPSA (5%, cap K1,221.80)
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                  <input type="checkbox" checked={!form.nhima_exempt} onChange={(e) => setForm((f) => ({ ...f, nhima_exempt: e.target.checked ? 0 : 1 }))} />
+                  Deduct NHIMA (1%)
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                  <input type="checkbox" checked={!form.paye_exempt} onChange={(e) => setForm((f) => ({ ...f, paye_exempt: e.target.checked ? 0 : 1 }))} />
+                  Deduct PAYE (0 / 20 / 30 / 37% bands)
+                </label>
+              </div>
+              <small style={{ display: 'block', color: '#64748b', marginTop: 6, fontSize: 11 }}>
+                Untick a box for anyone exempt. PAYE is on (gross − NAPSA). First K5,100 is tax-free.
+              </small>
+            </div>
           </div>
           {error && <p className="k-hr-error" role="alert">{error}</p>}
         </Modal>
@@ -385,6 +434,9 @@ export default function HR() {
             <div className="k-hr-sum">
               <div><span>Basic salary</span><b>{kwacha(form.line.basic)}</b></div>
               {form.line.additions > 0 && <div><span>Extra pay</span><b>+{kwacha(form.line.additions)}</b></div>}
+              {form.line.napsa > 0 && <div><span>NAPSA (5%)</span><b className="k-hr-neg">−{kwacha(form.line.napsa)}</b></div>}
+              {form.line.nhima > 0 && <div><span>NHIMA (1%)</span><b className="k-hr-neg">−{kwacha(form.line.nhima)}</b></div>}
+              {form.line.paye > 0 && <div><span>PAYE</span><b className="k-hr-neg">−{kwacha(form.line.paye)}</b></div>}
               {form.line.shortages > 0 && <div><span>Shortages</span><b className="k-hr-neg">−{kwacha(form.line.shortages)}</b></div>}
               {form.line.advance > 0 && <div><span>Advance repaid</span><b className="k-hr-neg">−{kwacha(form.line.advance)}</b></div>}
               {form.line.other_deductions > 0 && <div><span>Other deductions</span><b className="k-hr-neg">−{kwacha(form.line.other_deductions)}</b></div>}
