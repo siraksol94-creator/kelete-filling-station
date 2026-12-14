@@ -1250,9 +1250,9 @@ const Layout = () => {
                       <FiCheckCircle className="nav-icon" /> <span>AP Approvals</span>
                     </div>
                   )}
-                  {/* 2026-11-19 — shown at head office too (it was branch-only, so on
-                      localhost / keletezm.com the screen had no menu entry). */}
-                  {hasPageAccess('AccountReceivables') && (
+                  {/* Kelete: Account Receivables moved to the Customers
+                      group below (it's a customer view, not an accounting one). */}
+                  {false && hasPageAccess('AccountReceivables') && (
                     <div className={`nav-item ${isActive('/accounting/account-receivables') ? 'active' : ''}`} onClick={() => navigate('/accounting/account-receivables')}>
                       <FiFileText className="nav-icon" /> <span>Account Receivables</span>
                     </div>
@@ -1310,42 +1310,44 @@ const Layout = () => {
               inside it instead of as a flat top-level entry. Branch shows
               Customers (and legacy Suppliers when enabled); HQ shows HQ
               Suppliers. */}
-          {collapsed && ((hq && hasPageAccess('HQSuppliers', 'Customers')) || (!hq && hasPageAccess('Suppliers', 'Customers'))) && (
-            <div className={`nav-item ${isGroupActive(['/suppliers-customers', '/hq/suppliers']) ? 'active' : ''}`} onClick={() => openFromRail('suppliersCustomers')} title={t('suppliersCustomers')} data-k-label={t('suppliersCustomers')}>
+          {collapsed && hasPageAccess('Customers', 'AccountReceivables') && (
+            <div className={`nav-item ${isGroupActive(['/suppliers-customers', '/accounting/account-receivables']) ? 'active' : ''}`} onClick={() => openFromRail('suppliersCustomers')} title="Customers" data-k-label="Customers">
               <FiUsers className="nav-icon" />
             </div>
           )}
-          {!collapsed && ((hq && hasPageAccess('HQSuppliers', 'Customers')) || (!hq && hasPageAccess('Suppliers', 'Customers'))) && (
+          {!collapsed && hasPageAccess('Customers', 'AccountReceivables') && (
             <>
-              <div className={`nav-group-header ${isGroupActive(['/suppliers-customers', '/hq/suppliers']) ? 'active' : ''}`} onClick={() => toggleGroup('suppliersCustomers')}>
+              <div className={`nav-group-header ${isGroupActive(['/suppliers-customers', '/hq/suppliers', '/accounting/account-receivables']) ? 'active' : ''}`} onClick={() => toggleGroup('suppliersCustomers')}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   <FiUsers className="nav-icon" />
-                  <span>{t('suppliersCustomers')}</span>
+                  <span>Customers</span>
                 </div>
                 <FiChevronDown className={`chevron ${openGroups.suppliersCustomers ? 'open' : ''}`} />
               </div>
               {openGroups.suppliersCustomers && (
                 <div className="nav-children">
-                  {hq && hasPageAccess('HQSuppliers') && (
+                  {/* Kelete: Suppliers hidden from this group; it is now
+                      a customer-side group only. HQ Suppliers also hidden. */}
+                  {false && hq && hasPageAccess('HQSuppliers') && (
                     <div className={`nav-item ${isActive('/hq/suppliers') ? 'active' : ''}`} onClick={() => navigate('/hq/suppliers')}>
                       <FiUsers className="nav-icon" /> <span>HQ Suppliers</span>
                     </div>
                   )}
-                  {/* v1.8.29 — branch Suppliers hidden per user request
-                      (HQ owns the supplier master + AP). */}
-                  {/* 2026-12-09 — back at fuel stations: deliveries and 1Card tickets are
-                      recorded against the station's own suppliers, so the station keeps
-                      that list and each supplier's statement. HQ pays (HQ → Account Payables). */}
-                  {!hq && isFuelMode && hasPageAccess('Suppliers') && (
+                  {false && !hq && isFuelMode && hasPageAccess('Suppliers') && (
                     <div className={`nav-item ${isActive('/suppliers-customers/suppliers') ? 'active' : ''}`} onClick={() => navigate('/suppliers-customers/suppliers')}>
                       <FiUserPlus className="nav-icon" /> <span>{t('suppliers')}</span>
                     </div>
                   )}
-                  {/* 2026-12-09 — Customers at HQ too: every branch's customers at Head
-                      Office, a branch's own while viewing it (was branch-only). */}
                   {hasPageAccess('Customers') && (
                     <div className={`nav-item ${isActive('/suppliers-customers/customers') ? 'active' : ''}`} onClick={() => navigate('/suppliers-customers/customers')}>
                       <FiUser className="nav-icon" /> <span>{t('customers')}</span>
+                    </div>
+                  )}
+                  {/* Kelete: Account Receivables lives alongside Customers
+                      (moved from Accounting) since it is a customer view. */}
+                  {hasPageAccess('AccountReceivables') && (
+                    <div className={`nav-item ${isActive('/accounting/account-receivables') ? 'active' : ''}`} onClick={() => navigate('/accounting/account-receivables')}>
+                      <FiFileText className="nav-icon" /> <span>Account Receivables</span>
                     </div>
                   )}
                 </div>
@@ -1378,13 +1380,21 @@ const Layout = () => {
             </div>
           )}
 
-          {/* HR & Payroll — only for people with the HR permission. */}
-          {hasPageAccess('HR') && (
-            <div className={`nav-item ${isActive('/hr') ? 'active' : ''}`} onClick={() => navigate('/hr')} title={collapsed ? 'HR & Payroll' : undefined} data-k-label="HR & Payroll">
+          {/* HR & Payroll — rendered with the same top-level alignment as
+              Settings / Customers (nav-group-header styling, no chevron
+              because it has no children). */}
+          {hasPageAccess('HR') && (collapsed ? (
+            <div className={`nav-item ${isActive('/hr') ? 'active' : ''}`} onClick={() => navigate('/hr')} title="HR & Payroll" data-k-label="HR & Payroll">
               <FiUsers className="nav-icon" />
-              {!collapsed && <span>HR &amp; Payroll</span>}
             </div>
-          )}
+          ) : (
+            <div className={`nav-group-header ${isActive('/hr') ? 'active' : ''}`} onClick={() => navigate('/hr')} data-k-label="HR & Payroll">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <FiUsers className="nav-icon" />
+                <span>HR &amp; Payroll</span>
+              </div>
+            </div>
+          ))}
 
           {/* Settings Group — All Access users only */}
           {collapsed && isAllAccess() && (
