@@ -1,6 +1,8 @@
 import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { getOrders, getOrder, reverseOrder, reverseOrderItem, getSettings, getOrderProductSummary, getProductBreakdown, printReport, printReceipt, getSalesCashiers, getCategories, getMainCategories, createDebitNote, getOrderDebitNotes, retryOrderZra, markCnPrinted } from '../services/api';
+import { getOrders, getOrder, reverseOrder, reverseOrderItem, getSettings, getOrderProductSummary, getProductBreakdown, printReport, printReceipt, getSalesCashiers, getCategories, getMainCategories, createDebitNote, getOrderDebitNotes, retryOrderZra, markCnPrinted, isHqHost } from '../services/api';
+import { branchKind } from '../ux/branchType';
+import { soldAtFits } from '../ux/itemRules';
 import ExportButtons from '../components/ExportButtons';
 import CategoryFilter from '../components/CategoryFilter';
 import { FiFileText, FiShoppingCart, FiEye, FiRotateCcw, FiX, FiPrinter, FiDownload, FiRefreshCw, FiSearch } from 'react-icons/fi';
@@ -42,7 +44,12 @@ const PARTIAL_REVERSE_ENABLED = true;
 const SalesReport = () => {
   const { hasPermission, user: authUser } = useAuth();
   const isAdmin = authUser?.role === 'Administrator';
-  const { symbol: curSym, currencyMode, isLiquorStyle, methodShown } = useCurrency();
+  const { symbol: curSym, currencyMode, isLiquorStyle, methodShown, businessType } = useCurrency();
+  // 2026-12-15 — categories whose sold_at doesn't fit this branch's kind
+  // (Fuel items on a Shop, shop-only items on a Fuel station) don't
+  // belong in the By Item filter dropdowns. A main category is hidden
+  // when it has no visible children left after that check. HQ sees all.
+  const branchKindHere = branchKind({ hq: isHqHost(), businessType });
   const [dialog, ui] = useDialog();   // in-app boxes instead of browser pop-ups
   // v1.9.26 — gate the USD/FRA/K rows + columns on the branch's
   // currency_mode. Mansa/Lusaka run K-only and should see one column.
@@ -2269,13 +2276,23 @@ const SalesReport = () => {
 
         return (
           <div className="card">
-            <CategoryFilter
-              categories={allCats}
-              mainCategories={allMains}
-              selectedMainIds={selMainIds}
-              selectedCatIds={selCatIds}
-              onChange={({ mainIds, catIds }) => { setSelMainIds(mainIds); setSelCatIds(catIds); }}
-            />
+            {(() => {
+              // Hide categories whose sold_at doesn't fit this branch's
+              // kind, and the main categories that lose every child. HQ
+              // sees everything.
+              const cats  = branchKindHere === 'hq' ? allCats  : allCats.filter(c => soldAtFits(c.sold_at, branchKindHere));
+              const keep  = new Set(cats.map(c => String(c.main_category_id)).filter(Boolean));
+              const mains = branchKindHere === 'hq' ? allMains : allMains.filter(m => keep.has(String(m.id)));
+              return (
+                <CategoryFilter
+                  categories={cats}
+                  mainCategories={mains}
+                  selectedMainIds={selMainIds}
+                  selectedCatIds={selCatIds}
+                  onChange={({ mainIds, catIds }) => { setSelMainIds(mainIds); setSelCatIds(catIds); }}
+                />
+              );
+            })()}
             <div className="card-header">
               <h3>Sales by Item</h3>
               <span style={{ fontSize: 13, color: '#64748b' }}>{filteredItems.length} products</span>
