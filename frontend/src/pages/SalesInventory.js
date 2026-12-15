@@ -1,9 +1,10 @@
 import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect } from 'react';
 import { getSalesInventory, getSalesMonthlySummary, getSalesDailySummary, getSIVBreakdown, saveSalesActualBalance, getCategories, getMainCategories, getSettings, isHqHost } from '../services/api';
-import { tillItems, soldAtFits } from '../ux/itemRules';
+import { tillItems, soldAtFits, sellsHere } from '../ux/itemRules';
 import { branchKind } from '../ux/branchType';
 import CategoryFilter from '../components/CategoryFilter';
+import { PageHero } from '../ux/ForecourtKit';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import {
@@ -76,7 +77,12 @@ const SalesInventory = () => {
       setProfitSummary(profitRes.data || { revenue: 0, cogs: 0, diff_value: 0, cash_difference: 0, gross_profit: 0, pv_total: 0, stock_adj: 0, net_profit: 0 });
       // v1.6.3: hide inactive items from operational pages.
       // 2026-11-28: and the FUEL-… credit-ticket products, which are forecourt stock.
-      const data = tillItems(res.data).filter(p => (p.status || 'Active') !== 'Inactive');
+      // 2026-12-15: also hide items whose category's sold_at doesn't fit this
+      // branch (FUEL / LUBRICANT on a Shop, shop-only on a Fuel station).
+      // HQ keeps seeing everything.
+      const data = tillItems(res.data)
+        .filter(p => (p.status || 'Active') !== 'Inactive')
+        .filter(p => branchKindHere === 'hq' || sellsHere(p, branchKindHere));
       setProducts(data);
       const savedAB = {}, savedReasons = {}, newSavedRows = {};
       data.forEach(p => {
@@ -401,47 +407,26 @@ const SalesInventory = () => {
 
   return (
     <div className="page-content k-lg">
-      <div className="page-header">
-        <div>
-          <h1>Sales Inventory</h1>
-          <p>Daily stock tracking &mdash; transferred via SIV</p>
-        </div>
-        {hasPermission('SalesInventory:Add') && (
-          <button
-            onClick={handleSave}
-            disabled={saving || pendingCount === 0}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: 8,
-              padding: '10px 22px', borderRadius: 10, border: 'none',
-              cursor: pendingCount === 0 ? 'not-allowed' : 'pointer',
-              fontSize: 14, fontWeight: 600,
-              // the header's main action in the shared hero colours: amber when
-              // there is something to save, a quiet outline when there is not
-              background: pendingCount > 0 ? '#fbbf24' : 'rgba(255,255,255,0.06)',
-              color: pendingCount > 0 ? '#1c1917' : '#cbd5e1',
-              boxShadow: pendingCount > 0 ? '0 4px 14px rgba(251,191,36,0.35)' : 'inset 0 0 0 1px rgba(255,255,255,0.28)',
-              transition: 'all 0.25s', opacity: saving ? 0.75 : 1,
-            }}
-          >
-            <FiSave size={17} />
-            {saving ? 'Saving...' : 'Save Actual Balances'}
-            {pendingCount > 0 && !saving && (
-              <span style={{
-                background: 'rgba(28,25,23,0.14)', borderRadius: 12,
-                padding: '1px 9px', fontSize: 12, fontWeight: 700, marginLeft: 2
-              }}>
-                {pendingCount}
-              </span>
-            )}
+      {/* 2026-12-15 — Kelete-gold hero like the rest of the app. */}
+      <PageHero
+        icon={<FiPackage />}
+        title="Sales Inventory"
+        subtitle="Daily stock tracking — transferred via SIV"
+        actions={<>
+          {hasPermission('SalesInventory:Add') && (
+            <button type="button" className="k-fc-btn-hero" onClick={handleSave} disabled={saving || pendingCount === 0}>
+              <FiSave size={15} />
+              {saving ? 'Saving...' : 'Save Actual Balances'}
+              {pendingCount > 0 && !saving && (
+                <span style={{ background: 'rgba(120,53,15,0.14)', borderRadius: 12, padding: '1px 9px', fontSize: 12, fontWeight: 700, marginLeft: 2 }}>{pendingCount}</span>
+              )}
+            </button>
+          )}
+          <button type="button" className="k-fc-btn-ghost" onClick={handlePrintInventory}>
+            <FiPrinter size={15} /> Print
           </button>
-        )}
-        <button
-          onClick={handlePrintInventory}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 22px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.28)', cursor: 'pointer', fontSize: 14, fontWeight: 600, backgroundColor: 'rgba(255,255,255,0.06)', color: '#fff' }}
-        >
-          <FiPrinter size={17} /> Print
-        </button>
-      </div>
+        </>}
+      />
 
       {/* Summary Cards */}
       {(() => {

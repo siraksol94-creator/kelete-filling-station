@@ -13,6 +13,7 @@ import { matchTokens } from '../utils/tokenSearch';
 import { businessToday } from '../utils/businessDate';
 import { isFuelItem, soldAtFits } from '../ux/itemRules';
 import { branchKind } from '../ux/branchType';
+import { PageHero } from '../ux/ForecourtKit';
 
 const getCategoryClass = (cat) => {
   const map = { 'Beef': 'category-beef', 'Chicken': 'category-chicken', 'Pork': 'category-pork', 'Lamb': 'category-lamb', 'Processed': 'category-processed' };
@@ -187,16 +188,16 @@ const Inventory = ({ viewLocation = 'store' }) => {
 
   return (
     <div className="page-content k-lg">
-      <div className="page-header">
-        <div>
-          <h1>{isSalesView ? titleText : t('inventoryTitle')}</h1>
-          <p>{isSalesView ? subtitleText : t('inventorySubtitle')}</p>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn btn-secondary" onClick={handlePrint}><FiPrinter /> Print</button>
-          <button className="btn btn-primary"><FiDownload /> {t('exportReport')}</button>
-        </div>
-      </div>
+      {/* 2026-12-15 — Kelete-gold hero. */}
+      <PageHero
+        icon={<FiPackage />}
+        title={isSalesView ? titleText : t('inventoryTitle')}
+        subtitle={isSalesView ? subtitleText : t('inventorySubtitle')}
+        actions={<>
+          <button type="button" className="k-fc-btn-ghost" onClick={handlePrint}><FiPrinter size={15} /> Print</button>
+          <button type="button" className="k-fc-btn-hero"><FiDownload size={15} /> {t('exportReport')}</button>
+        </>}
+      />
 
       <div className="stat-cards">
         <div className="stat-card blue">

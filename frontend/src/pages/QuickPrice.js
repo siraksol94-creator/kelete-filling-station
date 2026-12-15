@@ -13,7 +13,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { getProducts, bulkUpdatePrices } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
-import { FiSearch, FiSave, FiRefreshCw } from 'react-icons/fi';
+import { FiSearch, FiSave, FiRefreshCw, FiDollarSign } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 import { matchTokens } from '../utils/tokenSearch';
 
 const fmt2 = (n) => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -229,24 +230,22 @@ const QuickPrice = () => {
 
   return (
     <div className="page-content">
-      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div>
-          <h1>Quick Price Update</h1>
-          <p>Editing the <strong>default</strong> unit cascades to the rest. Editing another unit stores a per-unit override. {dirtyIds.size > 0 && <strong style={{ color: '#d97706' }}>{dirtyIds.size} unsaved change{dirtyIds.size > 1 ? 's' : ''}</strong>}</p>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+      {/* 2026-12-15 — Kelete-gold hero. */}
+      <PageHero
+        icon={<FiDollarSign />}
+        title="Quick Price Update"
+        subtitle={<>Editing the <strong>default</strong> unit cascades to the rest. Editing another unit stores a per-unit override.{dirtyIds.size > 0 ? <> · <strong>{dirtyIds.size} unsaved change{dirtyIds.size > 1 ? 's' : ''}</strong></> : null}</>}
+        actions={<>
           {dirtyIds.size > 0 && (
-            <button onClick={handleDiscard} disabled={saving}
-              style={{ padding: '10px 18px', borderRadius: 10, border: '1px solid #e2e8f0', background: '#fff', color: '#64748b', cursor: 'pointer', fontSize: 13, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+            <button type="button" className="k-fc-btn-ghost" onClick={handleDiscard} disabled={saving}>
               <FiRefreshCw size={14} /> Discard
             </button>
           )}
-          <button onClick={handleSaveAll} disabled={saving || dirtyIds.size === 0}
-            style={{ padding: '10px 20px', borderRadius: 10, border: 'none', background: dirtyIds.size > 0 ? '#16a34a' : '#cbd5e1', color: '#fff', cursor: dirtyIds.size > 0 ? 'pointer' : 'not-allowed', fontSize: 13, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+          <button type="button" className="k-fc-btn-hero" onClick={handleSaveAll} disabled={saving || dirtyIds.size === 0}>
             <FiSave size={15} /> {saving ? 'Saving…' : `Save All Changes${dirtyIds.size > 0 ? ` (${dirtyIds.size})` : ''}`}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', margin: '12px 0 18px' }}>
         <div style={{ position: 'relative', flex: '0 0 360px' }}>

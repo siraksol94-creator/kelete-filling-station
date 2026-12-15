@@ -9,6 +9,7 @@
 // on bare keletezm.com, otherwise the host's first subdomain.
 import React, { useEffect, useState } from 'react';
 import { FiRefreshCw, FiCheckCircle, FiInbox, FiClock, FiXCircle } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 import {
   isHqHost, getHqBranch, getHqPurchaseIncoming, branchRejectPo, getProducts, getBranchSlug
 } from '../services/api';
@@ -112,7 +113,7 @@ export default function IncomingStock() {
   if (!slug) {
     return (
       <div className="page-content">
-        <div className="page-header"><div><h1>Incoming Stock</h1></div></div>
+        <PageHero icon={<FiInbox />} title="Incoming Stock" subtitle="No branch selected" />
         <p style={{ color: '#b91c1c' }}>No branch selected. Pick a branch in the HQ sidebar first.</p>
       </div>
     );
@@ -120,16 +121,17 @@ export default function IncomingStock() {
 
   return (
     <div className="page-content">
-      <div className="page-header">
-        <div>
-          <h1>Incoming Stock</h1>
-          <p>Submit GRN for what physically arrived. Stock becomes sellable only after HQ confirms · branch: <strong>{slug}</strong></p>
-        </div>
-        <button onClick={refresh}
-          style={{ padding: '8px 14px', background: '#0ea5e9', color: '#fff', border: 'none', borderRadius: 6, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <FiRefreshCw /> Refresh
-        </button>
-      </div>
+      {/* 2026-12-15 — Kelete-gold hero. */}
+      <PageHero
+        icon={<FiInbox />}
+        title="Incoming Stock"
+        subtitle={<>Submit GRN for what physically arrived. Stock becomes sellable only after HQ confirms · branch: <strong>{slug}</strong></>}
+        actions={
+          <button type="button" className="k-fc-btn-ghost" onClick={refresh}>
+            <FiRefreshCw size={15} /> Refresh
+          </button>
+        }
+      />
 
       {toast && (
         <div style={{

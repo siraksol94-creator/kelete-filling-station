@@ -4,7 +4,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isHqHost, getHqBranch, getAccountPayables, getAccountPayableStats, getSupplierBreakdown, updateApPayment, deleteApPayment, getSettings, getApPayments } from '../services/api';
 import ExportButtons from '../components/ExportButtons';
 import ApPaymentFormModal from '../components/ApPaymentFormModal';
-import { FiDollarSign, FiAlertCircle, FiUsers, FiTrendingDown, FiX, FiChevronRight, FiPrinter, FiEdit2, FiSave, FiTrash2 } from 'react-icons/fi';
+import { FiDollarSign, FiAlertCircle, FiUsers, FiTrendingDown, FiX, FiChevronRight, FiPrinter, FiEdit2, FiSave, FiTrash2, FiFileText } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 import Toast from '../components/Toast';
 import Portal from '../utils/Portal';
 import useModalScrollLock from '../utils/useModalScrollLock';
@@ -414,15 +415,17 @@ const AccountPayables = () => {
 
   return (
     <div className="page-content">
-      <div className="page-header">
-        <div>
-          <h1>{t('accountPayablesTitle')}</h1>
-          <p>{t('accountPayablesSubtitle')}</p>
-        </div>
-        <button onClick={handlePrint} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 20px', borderRadius: 10, border: 'none', backgroundColor: '#7c3aed', color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>
-          <FiPrinter size={15} /> {t('print')}
-        </button>
-      </div>
+      {/* 2026-12-15 — Kelete-gold hero. */}
+      <PageHero
+        icon={<FiFileText />}
+        title={t('accountPayablesTitle')}
+        subtitle={t('accountPayablesSubtitle')}
+        actions={
+          <button type="button" className="k-fc-btn-ghost" onClick={handlePrint}>
+            <FiPrinter size={15} /> {t('print')}
+          </button>
+        }
+      />
 
       {/* 2026-12-09 — HQ pays the stations' fuel suppliers: their debt is shown here first. */}
       {isHqHost() && !getHqBranch() && <StationPayables />}

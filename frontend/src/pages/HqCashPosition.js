@@ -10,6 +10,8 @@
 // Backend: GET /api/hq/cash-position.
 import React, { useEffect, useMemo, useState } from 'react';
 import { getHqCashPosition } from '../services/api';
+import { FiDollarSign } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 
 const NAVY = '#13306b';
 const NAVY_DEEP = '#0b1f4a';
@@ -81,29 +83,29 @@ export default function HqCashPosition() {
 
   return (
     <div className="page-content">
-      <div className="page-header">
-        <div className="desk-only">
-          <h1>HQ Cash Position</h1>
-          <p>Cash at each depot after everything deposited to HQ</p>
+      {/* 2026-12-15 — Kelete-gold hero. Date range sits in its own row below. */}
+      <PageHero
+        icon={<FiDollarSign />}
+        title="HQ Cash Position"
+        subtitle="Cash at each depot after everything deposited to HQ"
+      />
+      {/* 2026-09-13 — From / To. No refresh button: the page reloads every 60s
+          and whenever a date changes. */}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '0 0 14px' }}>
+        <div className="nowrap-row" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#fff', border: `1px solid ${LINE}`, borderRadius: 10, padding: '4px 8px' }}>
+          <span style={{ fontSize: 12.5, fontWeight: 600, color: MUTED }}>From</span>
+          <input type="date" value={from} max={to || localDay()} onChange={(e) => setFrom(e.target.value)}
+            style={{ padding: '4px 6px', border: from ? `1.5px solid ${NAVY}` : `1px solid ${LINE}`, borderRadius: 7, fontSize: 13, color: from ? INK : MUTED, maxWidth: 145 }} />
+          <span style={{ fontSize: 12.5, fontWeight: 600, color: MUTED }}>To</span>
+          <input type="date" value={to} min={from || undefined} max={localDay()} onChange={(e) => setTo(e.target.value)}
+            style={{ padding: '4px 6px', border: to ? `1.5px solid ${NAVY}` : `1px solid ${LINE}`, borderRadius: 7, fontSize: 13, color: to ? INK : MUTED, maxWidth: 145 }} />
         </div>
-        {/* 2026-09-13 — From / To. No refresh button: the page reloads every 60s
-            and whenever a date changes. */}
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <div className="nowrap-row" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#fff', border: `1px solid ${LINE}`, borderRadius: 10, padding: '4px 8px' }}>
-            <span style={{ fontSize: 12.5, fontWeight: 600, color: MUTED }}>From</span>
-            <input type="date" value={from} max={to || localDay()} onChange={(e) => setFrom(e.target.value)}
-              style={{ padding: '4px 6px', border: from ? `1.5px solid ${NAVY}` : `1px solid ${LINE}`, borderRadius: 7, fontSize: 13, color: from ? INK : MUTED, maxWidth: 145 }} />
-            <span style={{ fontSize: 12.5, fontWeight: 600, color: MUTED }}>To</span>
-            <input type="date" value={to} min={from || undefined} max={localDay()} onChange={(e) => setTo(e.target.value)}
-              style={{ padding: '4px 6px', border: to ? `1.5px solid ${NAVY}` : `1px solid ${LINE}`, borderRadius: 7, fontSize: 13, color: to ? INK : MUTED, maxWidth: 145 }} />
-          </div>
-          {(from || to) && (
-            <button type="button" onClick={() => { setFrom(''); setTo(''); }}
-              style={{ padding: '8px 12px', background: '#fff', color: NAVY, border: `1px solid ${LINE}`, borderRadius: 10, cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
-              All time
-            </button>
-          )}
-        </div>
+        {(from || to) && (
+          <button type="button" onClick={() => { setFrom(''); setTo(''); }}
+            style={{ padding: '8px 12px', background: '#fff', color: NAVY, border: `1px solid ${LINE}`, borderRadius: 10, cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+            All time
+          </button>
+        )}
       </div>
 
       {error && (

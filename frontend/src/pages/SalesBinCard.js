@@ -10,7 +10,7 @@ import Portal from '../utils/Portal';
 import useModalScrollLock from '../utils/useModalScrollLock';
 import fmtInvoiceNo from '../utils/fmtInvoiceNo';
 import { businessToday } from '../utils/businessDate';
-import { useDialog } from '../ux/ForecourtKit';
+import { useDialog, PageHero } from '../ux/ForecourtKit';
 
 // Map a document reference number to the page that hosts its detail view.
 // Returns { path, ref } for clickable references, or null for plain text
@@ -437,43 +437,33 @@ const SalesBinCard = () => {
         marginTop: pinned ? -8 : 0,
       }}>
 
-      {/* Header */}
-      <div style={{ marginBottom: 24 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <div style={{ width: 44, height: 44, borderRadius: 12, background: `linear-gradient(135deg,${ACCENT_DARK},${ACCENT})`, display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 12px rgba(185,28,28,0.25)' }}>
-              <FiShoppingCart size={22} color="#fff" />
-            </div>
-            <div>
-              <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: '#0f172a' }}>Sales Bin Card</h1>
-              <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>Sales counter stock movement history per product</p>
-            </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {/* Pinning only makes sense where there is room for it. */}
-            {!isPhone && <button onClick={() => setStickyLocked(v => !v)}
-              title={stickyLocked ? 'Unlock top section (scrolls away)' : 'Lock top section (stays pinned on scroll)'}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 14px', borderRadius: 8, border: `1.5px solid ${stickyLocked ? ACCENT : '#cbd5e1'}`, background: stickyLocked ? '#fef2f2' : '#fff', color: stickyLocked ? ACCENT : '#334155', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
+      {/* 2026-12-15 — Kelete-gold page header to match the rest of the app. */}
+      <PageHero
+        icon={<FiShoppingCart />}
+        title="Sales Bin Card"
+        subtitle="Sales counter stock movement history per product"
+        actions={<>
+          {!isPhone && (
+            <button type="button" className="k-fc-btn-ghost" onClick={() => setStickyLocked(v => !v)}
+              title={stickyLocked ? 'Unlock top section (scrolls away)' : 'Lock top section (stays pinned on scroll)'}>
               {stickyLocked ? <FiLock size={14} /> : <FiUnlock size={14} />}
               {stickyLocked ? 'Locked' : 'Unlocked'}
-            </button>}
-            {searched && (rows.length > 0 || openBal > 0) && (
-              <>
-                <button onClick={handleThermalPrint}
-                  title="Print on 80mm thermal receipt printer"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 14px', borderRadius: 8, border: `1.5px solid ${ACCENT}`, background: '#fff', color: ACCENT, cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>
-                  <FiSmartphone size={14} /> Thermal
-                </button>
-                <button onClick={handleA4Print}
-                  title="Print full page (A4)"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '9px 18px', borderRadius: 8, border: 'none', background: ACCENT, color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
-                  <FiPrinter size={15} /> Print
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
+            </button>
+          )}
+          {searched && (rows.length > 0 || openBal > 0) && (
+            <>
+              <button type="button" className="k-fc-btn-ghost" onClick={handleThermalPrint}
+                title="Print on 80mm thermal receipt printer">
+                <FiSmartphone size={14} /> Thermal
+              </button>
+              <button type="button" className="k-fc-btn-hero" onClick={handleA4Print}
+                title="Print full page (A4)">
+                <FiPrinter size={15} /> Print
+              </button>
+            </>
+          )}
+        </>}
+      />
 
       {/* Filter Bar */}
       <div style={{ background: '#fff', borderRadius: 12, border: '1px solid #e2e8f0', padding: '18px 20px', marginBottom: 24, display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'flex-end' }}>

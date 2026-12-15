@@ -10,7 +10,8 @@ import { useLanguage } from '../context/LanguageContext';
 import fmtInvoiceNo from '../utils/fmtInvoiceNo';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
-import { FiSearch, FiEdit2, FiTrash2, FiX, FiTrendingUp, FiPlus, FiFileText } from 'react-icons/fi';
+import { FiSearch, FiEdit2, FiTrash2, FiX, FiTrendingUp, FiPlus, FiFileText, FiUsers } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 import Portal from '../utils/Portal';
 import HqCustomers from '../ux/HqCustomers';
 import { matchTokens } from '../utils/tokenSearch';
@@ -263,30 +264,24 @@ const BranchCustomers = () => {
 
   return (
     <div className="page-content">
-      <div className="page-header">
-        <div>
-          <h1>{t('customersTitle') || 'Customers'}</h1>
-          <p>{t('customersSubtitle')}</p>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+      {/* 2026-12-15 — Kelete-gold hero. */}
+      <PageHero
+        icon={<FiUsers />}
+        title={t('customersTitle') || 'Customers'}
+        subtitle={t('customersSubtitle')}
+        actions={<>
           {hasPermission('Customers:View') !== false && (
-            <button
-              onClick={openAging}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 16px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#fff', color: '#334155', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}
-            >
+            <button type="button" className="k-fc-btn-ghost" onClick={openAging}>
               <FiFileText size={14} /> Aging Report
             </button>
           )}
           {hasPermission('Customers:Add') !== false && (
-            <button
-              onClick={openCreate}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 18px', borderRadius: 8, border: 'none', background: '#2563eb', color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 700, boxShadow: '0 2px 6px rgba(37,99,235,0.25)' }}
-            >
+            <button type="button" className="k-fc-btn-hero" onClick={openCreate}>
               <FiPlus size={15} /> New Customer
             </button>
           )}
-        </div>
-      </div>
+        </>}
+      />
 
       {toast && (
         <div style={{ position: 'fixed', top: 20, right: 20, padding: '10px 18px', borderRadius: 8, color: '#fff', fontWeight: 600, background: toast.type === 'error' ? '#dc2626' : '#16a34a', boxShadow: '0 4px 14px rgba(0,0,0,0.18)', zIndex: 1100 }}>

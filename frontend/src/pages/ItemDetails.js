@@ -8,7 +8,8 @@ import CostPrices from './CostPrices';
 import MirrorResultModal from '../components/MirrorResultModal';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
-import { FiSearch, FiPlus, FiEdit2, FiTrash2, FiCamera, FiX, FiPrinter, FiUpload, FiDownload, FiAlertTriangle, FiTruck, FiUploadCloud } from 'react-icons/fi';
+import { FiSearch, FiPlus, FiEdit2, FiTrash2, FiCamera, FiX, FiPrinter, FiUpload, FiDownload, FiAlertTriangle, FiTruck, FiUploadCloud, FiPackage } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 import { FaBarcode } from 'react-icons/fa';
 import { formatStock, formatStockForProduct } from '../utils/unitFormat';
 import { unitsForProduct, pickDisplayUnit, displayInDefaultUnit, displayPriceInDefaultUnit } from '../utils/productUnits';
@@ -800,61 +801,47 @@ const ItemDetails = () => {
       {/* ── Sticky Top Section ──────────────────────────────────── */}
       <div style={{ flexShrink: 0, background: '#fff', zIndex: 10 }}>
       {tabStrip}
-      {/* ── Page Header ──────────────────────────────────────────── */}
-      <div className="page-header desk-only">
-        <div>
-          <h1>{t('itemDetailsTitle')}</h1>
-          <p>{t('itemsSubtitle')}</p>
-        </div>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+      {/* 2026-12-15 — Kelete-gold hero. Every header button uses the shared
+          Fuel-kit ghost/hero classes instead of inline styles. */}
+      <div className="desk-only">
+      <PageHero
+        icon={<FiPackage />}
+        title={t('itemDetailsTitle')}
+        subtitle={t('itemsSubtitle')}
+        actions={<>
           {!isBranch && (
-            <button onClick={handleDownloadSample} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 16px', background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+            <button type="button" className="k-fc-btn-ghost" onClick={handleDownloadSample}>
               <FiDownload size={14} /> {t('sampleCSV')}
             </button>
           )}
           {SHOW_IMPORT_CSV && !isBranch && (
-            <button onClick={() => csvInputRef.current?.click()} disabled={importing} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 16px', background: importing ? '#d1fae5' : 'linear-gradient(135deg,#059669,#10b981)', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 600, boxShadow: '0 3px 10px rgba(16,185,129,0.3)' }}>
+            <button type="button" className="k-fc-btn-ghost" onClick={() => csvInputRef.current?.click()} disabled={importing}>
               <FiUpload size={14} /> {importing ? t('importing') : t('importCSV')}
             </button>
           )}
           <input ref={csvInputRef} type="file" accept=".csv" style={{ display: 'none' }} onChange={handleImport} />
           {isHqHost() && (
-            <button onClick={runMirror} disabled={mirroring}
-              title="Push every HQ product / category / unit to all branches. Branch prices, stock, and status are preserved."
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 16px', background: mirroring ? '#94a3b8' : '#16a34a', color: '#fff', border: 'none', borderRadius: 8, cursor: mirroring ? 'wait' : 'pointer', fontSize: 13, fontWeight: 600 }}>
+            <button type="button" className="k-fc-btn-ghost" onClick={runMirror} disabled={mirroring}
+              title="Push every HQ product / category / unit to all branches. Branch prices, stock, and status are preserved.">
               <FiUploadCloud size={14} /> {mirroring ? 'Syncing…' : 'Sync Products to All'}
             </button>
           )}
-          <button
-            onClick={handlePrint}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 18px', borderRadius: 8, border: '1.5px solid #e2e8f0', background: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 500, color: '#334155', transition: 'all 0.15s' }}
-            onMouseEnter={e => { e.currentTarget.style.borderColor = '#64748b'; e.currentTarget.style.background = '#f8fafc'; }}
-            onMouseLeave={e => { e.currentTarget.style.borderColor = '#e2e8f0'; e.currentTarget.style.background = '#fff'; }}
-          >
-            <FiPrinter size={16} /> {t('print')}
+          <button type="button" className="k-fc-btn-ghost" onClick={handlePrint}>
+            <FiPrinter size={15} /> {t('print')}
           </button>
-          {/* v1.13.91 — "Transfer All to Sales" bulk button removed at
-              user's request. Backend endpoint bulkSivStoreToSales kept in
-              case anything else calls it; only the branch UI + modal +
-              handler + state were pulled. */}
-          {/* Fix A — HQ-only bulk "Push Prices to All Branches". Wipes
-              every branch's price override in one shot. Amber to signal
-              destructive-ish (branches lose their local prices). */}
           {SHOW_BULK_PUSH_PRICES && isHqHost() && (
-            <button
-              onClick={() => setShowBulkPushConfirm(true)}
-              disabled={bulkPushing}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 16px', background: bulkPushing ? '#fde68a' : 'linear-gradient(135deg,#d97706,#f59e0b)', color: '#fff', border: 'none', borderRadius: 8, cursor: bulkPushing ? 'default' : 'pointer', fontSize: 13, fontWeight: 600, boxShadow: '0 3px 10px rgba(245,158,11,0.3)' }}
+            <button type="button" className="k-fc-btn-ghost" onClick={() => setShowBulkPushConfirm(true)} disabled={bulkPushing}
               title="Overwrite every branch's cost/selling/alt prices with HQ's">
               {bulkPushing ? 'Pushing…' : 'Push Prices to All Branches'}
             </button>
           )}
           {!isBranch && hasPermission('Items:Add') && (
-          <button className="btn btn-primary" onClick={openNew}>
-            <FiPlus /> {t('newItem')}
-          </button>
+            <button type="button" className="k-fc-btn-hero" onClick={openNew}>
+              <FiPlus /> {t('newItem')}
+            </button>
           )}
-        </div>
+        </>}
+      />
       </div>
 
       {mirrorErr && (

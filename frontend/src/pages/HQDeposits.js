@@ -13,7 +13,7 @@
 // directly so drawer Expected reflects today's outflow / inflow without
 // hitting profit.
 import React, { useEffect, useState, useRef } from 'react';
-import { useDialog } from '../ux/ForecourtKit';
+import { useDialog, PageHero } from '../ux/ForecourtKit';
 import {
   FiSend, FiCheck, FiX, FiRefreshCw, FiInbox, FiArrowUpRight, FiArrowDownLeft, FiTrash2, FiEdit2,
   FiPaperclip, FiCamera, FiUpload, FiEye, FiFileText, FiImage,
@@ -461,30 +461,26 @@ const HQDeposits = () => {
   return (
     <div className="page-content">
       {dialog}
-      <div className="page-header">
-        <div>
-          {/* 2026-09-18 — a depot that deposits to another depot (Bankers →
-              Kabwe) is not sending to HQ, so the heading says where it goes. */}
-          <h1>{onHq ? 'HQ' : targetLabel} Deposits</h1>
-          <p>{onHq
-            ? 'Confirm cash deposits sent in from branches'
-            : `Send cash to ${targetName} and track confirmations`}</p>
-        </div>
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button onClick={fetchDeposits}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 20px', borderRadius: 10, border: '1px solid #e2e8f0', background: '#fff', color: '#334155', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+      {/* 2026-12-15 — Kelete-gold hero. */}
+      <PageHero
+        icon={<FiInbox />}
+        title={`${onHq ? 'HQ' : targetLabel} Deposits`}
+        subtitle={onHq
+          ? 'Confirm cash deposits sent in from branches'
+          : `Send cash to ${targetName} and track confirmations`}
+        actions={<>
+          <button type="button" className="k-fc-btn-ghost" onClick={fetchDeposits}>
             <FiRefreshCw size={15} /> Refresh
           </button>
           {/* 2026-09-14 — hidden when System Settings → Auto deposit is on: the
               Cash Report sends the deposit itself, so a manual one would double it. */}
           {!onHq && !autoDeposit && (
-            <button onClick={openSendModal}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 20px', borderRadius: 10, border: 'none', backgroundColor: '#d97706', color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>
+            <button type="button" className="k-fc-btn-hero" onClick={openSendModal}>
               <FiSend size={15} /> Send Deposit
             </button>
           )}
-        </div>
-      </div>
+        </>}
+      />
 
       {/* Stats cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 16 }}>

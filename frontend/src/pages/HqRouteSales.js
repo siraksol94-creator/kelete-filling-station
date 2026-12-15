@@ -7,7 +7,8 @@
 //
 // Filters: date-from, date-to, depot. Backend: GET /api/hq/route-sales.
 import React, { useEffect, useMemo, useState } from 'react';
-import { FiRefreshCw } from 'react-icons/fi';
+import { FiRefreshCw, FiTruck } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 import { getHqRouteSales, getHqBranches } from '../services/api';
 import ExportButtons from '../components/ExportButtons';
 import { businessToday } from '../utils/businessDate';
@@ -65,12 +66,12 @@ export default function HqRouteSales() {
 
   return (
     <div className="page-content">
-      <div className="page-header desk-only">
-        <div>
-          <h1>HQ Route Selling</h1>
-          <p>Sales made by route sellers, per depot — tick a user as Route seller in the depot's Users page</p>
-        </div>
-      </div>
+      {/* 2026-12-15 — Kelete-gold hero. */}
+      <PageHero
+        icon={<FiTruck />}
+        title="HQ Route Selling"
+        subtitle="Sales made by route sellers, per depot — tick a user as Route seller in the depot's Users page"
+      />
 
       {/* ── Filters ──────────────────────────────────────────────────── */}
       <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: 14, marginBottom: 16, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end' }}>

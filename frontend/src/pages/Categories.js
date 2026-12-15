@@ -3,6 +3,7 @@ import { getCategories, createCategory, updateCategory, deleteCategory, deleteAl
          getMainCategories, createMainCategory, updateMainCategory, deleteMainCategory,
          getUnits, createUnit, updateUnit, deleteUnit, isHqHost } from '../services/api';
 import { FiPlus, FiEdit2, FiTrash2, FiX, FiTag, FiUpload, FiDownload, FiAlertTriangle, FiLayers, FiHash } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 import Toast from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import Portal from '../utils/Portal';
@@ -353,55 +354,47 @@ const Categories = () => {
         .cat-row:hover { background: #f8faff; }
       `}</style>
 
-      {/* Header */}
-      <div className="page-header">
-        <div>
-          <h1>{activeTab === 'main' ? 'Main Categories' : activeTab === 'units' ? 'Units' : 'Categories'}</h1>
-          <p>
-            {activeTab === 'main'  && 'Group categories under departments (e.g. Whisky, Wine, Beer)'}
-            {activeTab === 'units' && 'Manage units (kg, pcs, Pack, etc.) — used in product dropdowns across the app'}
-            {activeTab === 'categories' && 'Manage product categories'}
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-          {activeTab === 'categories' && (
+      {/* 2026-12-15 — Kelete-gold hero. */}
+      <PageHero
+        icon={<FiTag />}
+        title={activeTab === 'main' ? 'Main Categories' : activeTab === 'units' ? 'Units' : 'Categories'}
+        subtitle={
+          activeTab === 'main'  ? 'Group categories under departments (e.g. Whisky, Wine, Beer)' :
+          activeTab === 'units' ? 'Manage units (kg, pcs, Pack, etc.) — used in product dropdowns across the app' :
+                                  'Manage product categories'
+        }
+        actions={<>
+          {activeTab === 'categories' && !isBranch && (
             <>
-              {!isBranch && (
-                <>
-                  <button onClick={handleDownloadSample} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 18px', background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', borderRadius: 50, cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
-                    <FiDownload size={14} /> Sample CSV
-                  </button>
-                  <button onClick={() => csvInputRef.current?.click()} disabled={importing} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 18px', background: importing ? '#d1fae5' : 'linear-gradient(135deg,#059669,#10b981)', color: '#fff', border: 'none', borderRadius: 50, cursor: 'pointer', fontSize: 13, fontWeight: 600, boxShadow: '0 3px 10px rgba(16,185,129,0.3)' }}>
-                    <FiUpload size={14} /> {importing ? 'Importing...' : 'Import CSV'}
-                  </button>
-                  <input ref={csvInputRef} type="file" accept=".csv" style={{ display: 'none' }} onChange={handleImport} />
-                  <button onClick={handleDeleteAll} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 18px', background: 'linear-gradient(135deg,#dc2626,#ef4444)', color: '#fff', border: 'none', borderRadius: 50, cursor: 'pointer', fontSize: 13, fontWeight: 600, boxShadow: '0 3px 10px rgba(220,38,38,0.3)' }}>
-                    <FiAlertTriangle size={14} /> Delete All
-                  </button>
-                </>
-              )}
-              {!isBranch && hasPermission('Categories:Add') && (
-                <button className="cat-add-btn" onClick={openAdd}>
-                  <span className="plus-circle"><FiPlus size={14} /></span>
-                  Add Category
-                </button>
-              )}
+              <button type="button" className="k-fc-btn-ghost" onClick={handleDownloadSample}>
+                <FiDownload size={14} /> Sample CSV
+              </button>
+              <button type="button" className="k-fc-btn-ghost" onClick={() => csvInputRef.current?.click()} disabled={importing}>
+                <FiUpload size={14} /> {importing ? 'Importing...' : 'Import CSV'}
+              </button>
+              <input ref={csvInputRef} type="file" accept=".csv" style={{ display: 'none' }} onChange={handleImport} />
+              <button type="button" className="k-fc-btn-ghost" onClick={handleDeleteAll}>
+                <FiAlertTriangle size={14} /> Delete All
+              </button>
             </>
           )}
+          {activeTab === 'categories' && !isBranch && hasPermission('Categories:Add') && (
+            <button type="button" className="k-fc-btn-hero" onClick={openAdd}>
+              <FiPlus size={15} /> Add Category
+            </button>
+          )}
           {activeTab === 'main' && !isBranch && hasPermission('Categories:Add') && (
-            <button className="cat-add-btn" onClick={openAddMain}>
-              <span className="plus-circle"><FiPlus size={14} /></span>
-              Add Main Category
+            <button type="button" className="k-fc-btn-hero" onClick={openAddMain}>
+              <FiPlus size={15} /> Add Main Category
             </button>
           )}
           {activeTab === 'units' && !isBranch && hasPermission('Categories:Add') && (
-            <button className="cat-add-btn" onClick={openAddUnit}>
-              <span className="plus-circle"><FiPlus size={14} /></span>
-              Add Unit
+            <button type="button" className="k-fc-btn-hero" onClick={openAddUnit}>
+              <FiPlus size={15} /> Add Unit
             </button>
           )}
-        </div>
-      </div>
+        </>}
+      />
 
       {/* Tabs */}
       <div style={{ display: 'flex', gap: 4, marginBottom: 20, borderBottom: '2px solid #e2e8f0' }}>

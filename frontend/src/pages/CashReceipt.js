@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { useLanguage } from '../context/LanguageContext';
 import { FiPlus, FiDollarSign, FiCalendar, FiFileText, FiEye, FiEdit2, FiPrinter, FiX } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 import Toast from '../components/Toast';
 import Portal from '../utils/Portal';
 import useModalScrollLock from '../utils/useModalScrollLock';
@@ -264,20 +265,22 @@ const CashReceipt = () => {
   return (
     <div className="page-content">
       {dialog}
-      <div className="page-header">
-        <div>
-          <h1>{t('cashReceiptTitle')} (CR)</h1>
-          <p>{t('cashReceiptsSubtitle')}</p>
-        </div>
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button onClick={handlePrint} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 20px', borderRadius: 10, border: 'none', backgroundColor: '#16a34a', color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>
+      {/* 2026-12-15 — Kelete-gold hero. */}
+      <PageHero
+        icon={<FiFileText />}
+        title={`${t('cashReceiptTitle')} (CR)`}
+        subtitle={t('cashReceiptsSubtitle')}
+        actions={<>
+          <button type="button" className="k-fc-btn-ghost" onClick={handlePrint}>
             <FiPrinter size={15} /> {t('print')}
           </button>
           {hasPermission('CashReceipt:Add') && (
-            <button className="btn btn-primary" onClick={openForm}><FiPlus /> {t('newReceipt')}</button>
+            <button type="button" className="k-fc-btn-hero" onClick={openForm}>
+              <FiPlus /> {t('newReceipt')}
+            </button>
           )}
-        </div>
-      </div>
+        </>}
+      />
 
       {/* v1.8.32 — per-currency stat cards. Today / This Month / Total
           render USD/FRA/K. Total Receipts stays as a count. Same shape

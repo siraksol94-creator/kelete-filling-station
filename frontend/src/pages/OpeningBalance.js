@@ -22,6 +22,7 @@ import { getProducts, getOpeningBalances, saveOpeningBalances, getBranchSlug } f
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { FiSearch, FiSave, FiRefreshCw, FiPackage, FiPrinter } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 import { matchTokens } from '../utils/tokenSearch';
 import { usePasswordDialog } from '../ux/PasswordDialog';
 
@@ -412,32 +413,26 @@ const OpeningBalance = () => {
   return (
     <div className="page-content">
       {passwordDialog}
-      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div>
-          <h1>Opening Balance</h1>
-          <p>
-            What this branch holds, what it cost, what it sells for. An existing balance is <strong>replaced</strong>, not added to.
-            {dirtyIds.size > 0 && <strong style={{ color: '#d97706' }}> {dirtyIds.size} unsaved change{dirtyIds.size > 1 ? 's' : ''}</strong>}
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button onClick={handlePrintSheet} disabled={loading || products.length === 0}
-            title={dirtyIds.size > 0 ? 'Save your changes first - the sheet prints what the database holds' : 'Print an A4 sheet to check stock and prices against the depot'}
-            style={{ padding: '10px 18px', borderRadius: 10, border: '1px solid #e2e8f0', background: '#fff', color: '#334155', cursor: loading || products.length === 0 ? 'not-allowed' : 'pointer', fontSize: 13, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+      {/* 2026-12-15 — Kelete-gold hero. */}
+      <PageHero
+        icon={<FiPackage />}
+        title="Opening Balance"
+        subtitle={<>What this branch holds, what it cost, what it sells for. An existing balance is <strong>replaced</strong>, not added to.{dirtyIds.size > 0 ? <> · <strong>{dirtyIds.size} unsaved change{dirtyIds.size > 1 ? 's' : ''}</strong></> : null}</>}
+        actions={<>
+          <button type="button" className="k-fc-btn-ghost" onClick={handlePrintSheet} disabled={loading || products.length === 0}
+            title={dirtyIds.size > 0 ? 'Save your changes first - the sheet prints what the database holds' : 'Print an A4 sheet to check stock and prices against the depot'}>
             <FiPrinter size={14} /> Print Sheet
           </button>
           {dirtyIds.size > 0 && (
-            <button onClick={handleDiscard} disabled={saving}
-              style={{ padding: '10px 18px', borderRadius: 10, border: '1px solid #e2e8f0', background: '#fff', color: '#64748b', cursor: 'pointer', fontSize: 13, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+            <button type="button" className="k-fc-btn-ghost" onClick={handleDiscard} disabled={saving}>
               <FiRefreshCw size={14} /> Discard
             </button>
           )}
-          <button onClick={handleSaveAll} disabled={saving || dirtyIds.size === 0}
-            style={{ padding: '10px 20px', borderRadius: 10, border: 'none', background: dirtyIds.size > 0 ? '#16a34a' : '#cbd5e1', color: '#fff', cursor: dirtyIds.size > 0 ? 'pointer' : 'not-allowed', fontSize: 13, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+          <button type="button" className="k-fc-btn-hero" onClick={handleSaveAll} disabled={saving || dirtyIds.size === 0}>
             <FiSave size={15} /> {saving ? 'Saving…' : `Save All Changes${dirtyIds.size > 0 ? ` (${dirtyIds.size})` : ''}`}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {dupes.length > 0 && (
         <div style={{ margin: '10px 0', padding: '10px 14px', borderRadius: 10, background: '#fef3c7', border: '1px solid #fcd34d', color: '#92400e', fontSize: 12.5 }}>

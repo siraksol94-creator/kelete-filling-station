@@ -18,7 +18,8 @@
 // terminals don't break the moment they upgrade. Snapshot stored on the
 // order at collect-payment time so old receipts always replay correctly.
 import React, { useEffect, useState } from 'react';
-import { FiRefreshCw, FiClock, FiUser, FiShoppingCart } from 'react-icons/fi';
+import { FiRefreshCw, FiClock, FiUser, FiShoppingCart, FiCreditCard } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 import {
   getCashierInbox,
   getCashierPaymentHistory,
@@ -449,16 +450,17 @@ export default function Cashier() {
 
   return (
     <div className="page-content">
-      <div className="page-header">
-        <div>
-          <h1>Cashier</h1>
-          <p>Collect payment on orders sent from Sales</p>
-        </div>
-        <button onClick={refreshInbox}
-          style={{ padding: '8px 14px', background: '#0ea5e9', color: '#fff', border: 'none', borderRadius: 6, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <FiRefreshCw /> Refresh
-        </button>
-      </div>
+      {/* 2026-12-15 — Kelete-gold hero. */}
+      <PageHero
+        icon={<FiCreditCard />}
+        title="Cashier"
+        subtitle="Collect payment on orders sent from Sales"
+        actions={
+          <button type="button" className="k-fc-btn-ghost" onClick={refreshInbox}>
+            <FiRefreshCw size={15} /> Refresh
+          </button>
+        }
+      />
 
       {toast && (
         <div style={{

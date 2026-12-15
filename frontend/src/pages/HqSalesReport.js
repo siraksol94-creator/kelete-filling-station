@@ -9,7 +9,8 @@
 //
 // Filters: date-from, date-to, depot. Backend: GET /api/hq/sales-report.
 import React, { useEffect, useMemo, useState } from 'react';
-import { FiRefreshCw } from 'react-icons/fi';
+import { FiRefreshCw, FiBarChart2 } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 import { getHqSalesReport, getHqBranches, setHqBranch } from '../services/api';
 import ExportButtons from '../components/ExportButtons';
 import { businessToday } from '../utils/businessDate';
@@ -73,12 +74,12 @@ export default function HqSalesReport() {
 
   return (
     <div className="page-content">
-      <div className="page-header desk-only">
-        <div>
-          <h1>HQ Sales Report</h1>
-          <p>Sales across every depot — tap a depot for its orders</p>
-        </div>
-      </div>
+      {/* 2026-12-15 — Kelete-gold hero. */}
+      <PageHero
+        icon={<FiBarChart2 />}
+        title="HQ Sales Report"
+        subtitle="Sales across every depot — tap a depot for its orders"
+      />
 
       {/* ── Filters ──────────────────────────────────────────────────── */}
       <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: 14, marginBottom: 16, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end' }}>

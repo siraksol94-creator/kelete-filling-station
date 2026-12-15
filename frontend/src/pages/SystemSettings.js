@@ -8,7 +8,8 @@ import {
   getLanConfig, updateLanConfig, getLanStatus,
   getHqBranches, isHqHost, getHqBranch,
 } from '../services/api';
-import { FiAlertTriangle } from 'react-icons/fi';
+import { FiAlertTriangle, FiSettings } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 import Portal from '../utils/Portal';
 import useModalScrollLock from '../utils/useModalScrollLock';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
@@ -417,16 +418,18 @@ const SystemSettings = () => {
 
   return (
     <div className="page-content ss-page">
-      <header className="ss-head">
-        <div>
-          <h1>System Settings</h1>
-          <p>{businessName || 'This depot'} · {window.location.hostname}</p>
-        </div>
-        <div className="ss-legend">
-          <span className="ss-scope depot">This depot · saved with Save</span>
-          <span className="ss-scope device">This device · saved instantly</span>
-        </div>
-      </header>
+      {/* 2026-12-15 — Kelete-gold hero. */}
+      <PageHero
+        icon={<FiSettings />}
+        title="System Settings"
+        subtitle={<>{businessName || 'This depot'} · {window.location.hostname}</>}
+        actions={
+          <div className="ss-legend">
+            <span className="ss-scope depot">This depot · saved with Save</span>
+            <span className="ss-scope device">This device · saved instantly</span>
+          </div>
+        }
+      />
 
       <div className="ss-layout">
         <nav className="ss-nav" aria-label="Settings sections">

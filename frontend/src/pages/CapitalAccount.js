@@ -10,6 +10,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { FiPlus, FiTrendingUp, FiTrendingDown, FiDollarSign, FiEye, FiEdit2, FiTrash2, FiX, FiPrinter } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 import Toast from '../components/Toast';
 import Portal from '../utils/Portal';
 import useModalScrollLock from '../utils/useModalScrollLock';
@@ -238,18 +239,18 @@ const CapitalAccount = () => {
 
   return (
     <div className="page-content">
-      <div className="page-header">
-        <div>
-          <h1>Capital Account</h1>
-          <p>Owner equity ledger — injections (money in) and drawings (money out)</p>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button className="btn btn-secondary" onClick={handlePrint}><FiPrinter /> Print</button>
+      {/* 2026-12-15 — Kelete-gold hero. */}
+      <PageHero
+        icon={<FiDollarSign />}
+        title="Capital Account"
+        subtitle="Owner equity ledger — injections (money in) and drawings (money out)"
+        actions={<>
+          <button type="button" className="k-fc-btn-ghost" onClick={handlePrint}><FiPrinter size={15} /> Print</button>
           {hasPermission('CapitalAccount:Add') && (
-            <button className="btn btn-primary" onClick={openNew}><FiPlus /> New Entry</button>
+            <button type="button" className="k-fc-btn-hero" onClick={openNew}><FiPlus /> New Entry</button>
           )}
-        </div>
-      </div>
+        </>}
+      />
 
       {/* Stat cards */}
       <div className="stats-row" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 18 }}>

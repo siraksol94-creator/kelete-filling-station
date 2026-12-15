@@ -3,6 +3,7 @@ import { isLogin, isPhone, phoneTyping, normalisePhone } from '../ux/contactRule
 import { useDialog } from '../ux/ForecourtKit';
 import { getUsers, getUserStats, createUser, updateUser, deleteUser, isHqHost } from '../services/api';
 import { FiPlus, FiSearch, FiEdit2, FiTrash2, FiUsers, FiUserCheck, FiUserX, FiShield, FiX, FiEye, FiEyeOff, FiUser, FiMail, FiPhone, FiLock } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 import Toast from '../components/Toast';
 import Portal from '../utils/Portal';
 import useModalScrollLock from '../utils/useModalScrollLock';
@@ -397,15 +398,17 @@ const Users = () => {
   return (
     <div className="page-content">
       {dialog}
-      <div className="page-header">
-        <div>
-          <h1>User Management</h1>
-          <p>Manage staff accounts and permissions</p>
-        </div>
-        <button className="btn btn-primary" onClick={openAdd} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <FiPlus /> Add User
-        </button>
-      </div>
+      {/* 2026-12-15 — Kelete-gold hero. */}
+      <PageHero
+        icon={<FiUsers />}
+        title="User Management"
+        subtitle="Manage staff accounts and permissions"
+        actions={
+          <button type="button" className="k-fc-btn-hero" onClick={openAdd}>
+            <FiPlus size={15} /> Add User
+          </button>
+        }
+      />
 
       {/* Stats */}
       <div className="stat-cards" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>

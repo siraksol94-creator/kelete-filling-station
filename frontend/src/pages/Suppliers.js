@@ -5,7 +5,8 @@ import { getSuppliers, getSupplierStats, createSupplier, updateSupplier, deleteS
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
-import { FiPlus, FiSearch, FiEdit2, FiTrash2, FiX, FiFileText, FiPrinter, FiDollarSign } from 'react-icons/fi';
+import { FiPlus, FiSearch, FiEdit2, FiTrash2, FiX, FiFileText, FiPrinter, FiDollarSign, FiTruck } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 import Toast from '../components/Toast';
 import Portal from '../utils/Portal';
 import useModalScrollLock from '../utils/useModalScrollLock';
@@ -218,15 +219,17 @@ const Suppliers = () => {
 
   return (
     <div className="page-content k-sup">
-      <div className="page-header">
-        <div>
-          <h1>{t('suppliersTitle')}</h1>
-          <p>Who we buy from, what we owe them, and their statements</p>
-        </div>
-        {hasPermission('Suppliers:Add') && (
-          <button className="btn btn-primary" onClick={openAdd}><FiPlus /> {t('addSupplier')}</button>
-        )}
-      </div>
+      {/* 2026-12-15 — Kelete-gold hero. */}
+      <PageHero
+        icon={<FiTruck />}
+        title={t('suppliersTitle')}
+        subtitle="Who we buy from, what we owe them, and their statements"
+        actions={hasPermission('Suppliers:Add') ? (
+          <button type="button" className="k-fc-btn-hero" onClick={openAdd}>
+            <FiPlus /> {t('addSupplier')}
+          </button>
+        ) : null}
+      />
 
       {canView && (
         <section className="k-sup-kpis" aria-label="Supplier totals">

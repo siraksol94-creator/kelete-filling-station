@@ -16,6 +16,7 @@ import { useLocation } from 'react-router-dom';
 import {
   FiRefreshCw, FiPlus, FiTruck, FiInbox, FiCheckCircle, FiXCircle, FiTrash2, FiEye, FiAlertTriangle,
 } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 import {
   isHqHost, getHqBranch, getHqBranches, getBranchSlug,
   getTransferSourceProducts, getOutgoingTransfers, getIncomingTransfers,
@@ -201,7 +202,7 @@ export default function StockTransfers() {
   if (!slug) {
     return (
       <div className="page-content">
-        <div className="page-header"><div><h1>Stock Transfers</h1></div></div>
+        <PageHero icon={<FiTruck />} title="Stock Transfers" subtitle="No branch selected" />
         <p style={{ color: '#b91c1c' }}>No branch selected. Pick a branch in the HQ sidebar first.</p>
       </div>
     );
@@ -209,22 +210,20 @@ export default function StockTransfers() {
 
   return (
     <div className="page-content">
-      <div className="page-header">
-        <div>
-          <h1>Stock Transfers</h1>
-          <p>Move stock between branches · current branch: <strong>{slug}</strong></p>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button onClick={refresh}
-            style={{ padding: '8px 14px', background: '#f1f5f9', color: '#0f172a', border: '1px solid #e2e8f0', borderRadius: 6, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <FiRefreshCw /> Refresh
+      {/* 2026-12-15 — Kelete-gold hero. */}
+      <PageHero
+        icon={<FiTruck />}
+        title="Stock Transfers"
+        subtitle={<>Move stock between branches · current branch: <strong>{slug}</strong></>}
+        actions={<>
+          <button type="button" className="k-fc-btn-ghost" onClick={refresh}>
+            <FiRefreshCw size={15} /> Refresh
           </button>
-          <button onClick={() => setShowCreate(true)}
-            style={{ padding: '8px 14px', background: '#0ea5e9', color: '#fff', border: 'none', borderRadius: 6, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-            <FiPlus /> Send Transfer
+          <button type="button" className="k-fc-btn-hero" onClick={() => setShowCreate(true)}>
+            <FiPlus size={15} /> Send Transfer
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {toast && (
         <div style={{
