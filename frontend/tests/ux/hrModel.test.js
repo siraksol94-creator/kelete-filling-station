@@ -23,7 +23,7 @@ test('payslip lines: basic, additions, gross, each deduction, net — a fully wa
   const rows = payslipRows(line);
   assert.deepEqual(rows.map((r) => r[0]), [
     'Basic salary', 'Overtime — 6 hours', 'Gross pay',
-    'Shop cash report shortage 2026-12-01 (K20.00 waived)', 'Advance repayment (School fees)', 'Deduction — Uniform', 'Net pay',
+    'Shop cash report shortage 2026-12-01 (K20.00 waived)', 'Advance repayment — School fees', 'Deduction — Uniform', 'Net pay',
   ]);
   assert.equal(rows[rows.length - 1][1], 2650);
 });

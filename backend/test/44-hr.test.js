@@ -122,7 +122,7 @@ test('an advance leaves the Cash Book when it is given and comes back from pay i
 
 test('approving one person\'s pay freezes it and pays the net through the Cash Book', async () => {
   const g = (ok(await hr('GET', '/staff'), 'staff')).find((s) => s.name === 'Joseph Banda');
-  const p = ok(await hr('POST', `/payroll/${PERIOD}/approve`, { staff_sync_ids: [g.sync_id], paid_from: 'Bank' }), 'approve');
+  const p = ok(await hr('POST', `/payroll/${PERIOD}/approve`, { staff_sync_ids: [g.sync_id], paid_from: 'Bank', force_overdraw: true }), 'approve');
   assert.equal(p.status, 'part');
   const l = p.lines.find((x) => x.staff_sync_id === g.sync_id);
   assert.ok(l.paid && l.paid.pv_number, 'paid, with its voucher');
@@ -143,7 +143,7 @@ test('approving one person\'s pay freezes it and pays the net through the Cash B
 
 test('approve all pays everyone not yet paid, one voucher each', async () => {
   const before = vouchers('Salaries').length;
-  const p = ok(await hr('POST', `/payroll/${PERIOD}/approve`, { all: true, paid_from: 'Cash' }), 'approve all');
+  const p = ok(await hr('POST', `/payroll/${PERIOD}/approve`, { all: true, paid_from: 'Cash', force_overdraw: true }), 'approve all');
   assert.equal(p.status, 'paid');
   const withPay = p.approved.filter((x) => x.net > 0).length;
   assert.equal(vouchers('Salaries').length, before + withPay);
@@ -188,7 +188,7 @@ test('statutory remittances: what is owed, pay across, undo', async () => {
   const p2 = ok(await hr('POST', '/staff', { name: 'Remit Target', job_title: 'Clerk', basic_salary: 8000 }), 'person');
   // Approve this person's pay for PERIOD2 so the remittance screen has
   // numbers to work with. Gross 8000 → NAPSA 400, NHIMA 80, PAYE 550.
-  ok(await hr('POST', `/payroll/${PERIOD2}/approve`, { staff_sync_ids: [p2.sync_id], paid_from: 'Bank' }), 'approve');
+  ok(await hr('POST', `/payroll/${PERIOD2}/approve`, { staff_sync_ids: [p2.sync_id], paid_from: 'Bank', force_overdraw: true }), 'approve');
 
   const owed = ok(await hr('GET', `/remittances/${PERIOD2}`), 'owed');
   const napsa = owed.kinds.find((k) => k.kind === 'NAPSA');
@@ -308,7 +308,7 @@ test('spreading a shortage over several months swaps the one-off deduction for m
   assert.equal((await hr('POST', '/shortage-plans', { staff_sync_id: p.sync_id, source_key: key, total: 1200, instalments: 4, start_period: PERIOD3 })).status, 409);
 
   // Approving a month covered by the plan freezes the instalment and blocks delete.
-  ok(await hr('POST', `/payroll/${PERIOD3}/approve`, { staff_sync_ids: [p.sync_id], paid_from: 'Cash' }), 'approve');
+  ok(await hr('POST', `/payroll/${PERIOD3}/approve`, { staff_sync_ids: [p.sync_id], paid_from: 'Cash', force_overdraw: true }), 'approve');
   assert.equal((await hr('DELETE', `/shortage-plans/${plan.sync_id}`)).status, 409);
   // Undo the approval → delete succeeds.
   ok(await hr('POST', `/payroll/${PERIOD3}/undo/${p.sync_id}`), 'undo');

@@ -39,7 +39,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 480,
+ "endpoint_count": 484,
  "endpoints": [
   {
    "method": "GET",
@@ -3684,6 +3684,20 @@
    ]
   },
   {
+   "method": "GET",
+   "path": "/hr/banks",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
    "method": "DELETE",
    "path": "/hr/leave/:p",
    "perms": [
@@ -3825,6 +3839,34 @@
   },
   {
    "method": "DELETE",
+   "path": "/hr/shortage-plans/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/shortage-plans",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "DELETE",
    "path": "/hr/staff/:p/photo",
    "perms": [
     "HR",
@@ -3896,6 +3938,20 @@
   {
    "method": "GET",
    "path": "/hr/users/available",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/hr/waivers/:p",
    "perms": [
     "HR",
     "HR:Add",

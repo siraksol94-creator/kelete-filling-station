@@ -25,7 +25,7 @@ test('a short pump shift comes off the attendant\'s pay', async () => {
   // 100 L @25 = 2,500 expected; 2,380 handed in: 120 short
   ok(await app.request('POST', `/api/attendant-shifts/${sh.id}/close`, { token: T(), body: { readings: [{ id: rd.id, closing_reading: Number(rd.opening_reading) + 100 }], payment_cash: 2380 } }), 'close');
   const list = ok(await hr('GET', '/staff'), 'staff');
-  for (const s of list) if (['att1', 'att2', 'cashier'].includes(s.login_email)) ok(await hr('PUT', `/staff/${s.sync_id}`, { basic_salary: 3500 }), 'salary');
+  for (const s of list) if (['att1', 'att2', 'cashier'].includes(s.login_email)) ok(await hr('PUT', `/staff/${s.sync_id}`, { basic_salary: 3500, napsa_exempt: 1, nhima_exempt: 1, paye_exempt: 1 }), 'salary');
   const pay = ok(await hr('GET', `/payroll/${period()}`), 'payroll');
   const att1 = pay.lines.find((l) => l.name.startsWith('Attendant One'));
   assert.equal(att1.shortages, 120);
@@ -35,7 +35,7 @@ test('a short pump shift comes off the attendant\'s pay', async () => {
 test('batch payment: the picked people are paid together, one Cash Book payment each; the rest stay to approve', async () => {
   const list = ok(await hr('GET', '/staff'), 'staff');
   const ids = list.filter((s) => ['att1', 'att2'].includes(s.login_email)).map((s) => s.sync_id);
-  const r = ok(await hr('POST', `/payroll/${period()}/approve`, { staff_sync_ids: ids, paid_from: 'Bank', date: businessTime.businessDate() }), 'batch');
+  const r = ok(await hr('POST', `/payroll/${period()}/approve`, { staff_sync_ids: ids, paid_from: 'Bank', date: businessTime.businessDate(), force_overdraw: true }), 'batch');
   assert.equal(r.approved.length, 2);
   assert.ok(r.approved.every((a) => /^PV/.test(a.pv_number || '')), JSON.stringify(r.approved));
   const pvs = app.db.prepare("SELECT amount, category FROM payment_vouchers WHERE category = 'Salaries' AND deleted_at IS NULL").all();

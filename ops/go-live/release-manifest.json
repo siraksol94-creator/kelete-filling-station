@@ -692,6 +692,18 @@
    "covers": "HQ's group view menu item and page title read Overview (patch 92 had named it Dashboard)",
    "what": "Layout.js label and title; HqOverview heading",
    "migrations": []
+  },
+  {
+   "n": 94,
+   "subject": "HR & Payroll follow-ups: Zambia statutory NAPSA/NHIMA/PAYE, remittances, employee code + photo, shortage plans (for review)",
+   "covers": "HR & Payroll",
+   "what": "Migrations 24-27 added alongside the HR follow-up work: 24 hr_statutory_zambia (auto-compute Zambia NAPSA/NHIMA/PAYE), 25 hr_statutory_remittances (remit to authorities with employer-match), 26 hr_employee_code_and_photo (employee ID + photo), 27 hr_shortage_plans (spread a shortage over N months).",
+   "migrations": [
+    24,
+    25,
+    26,
+    27
+   ]
   }
  ],
  "migrations": [
@@ -786,6 +798,22 @@
   {
    "version": 23,
    "name": "hr_pay_cash_book"
+  },
+  {
+   "version": 24,
+   "name": "hr_statutory_zambia"
+  },
+  {
+   "version": 25,
+   "name": "hr_statutory_remittances"
+  },
+  {
+   "version": 26,
+   "name": "hr_employee_code_and_photo"
+  },
+  {
+   "version": 27,
+   "name": "hr_shortage_plans"
   }
  ],
  "tag_patterns_that_trigger_old_workflows": [
