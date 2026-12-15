@@ -598,20 +598,59 @@ const HQDeposits = () => {
                 </tr>
               </thead>
               <tbody>
-                {sortedDeposits.map(d => {
-                  // A deleted deposit still shows — greyed, struck through and
-                  // badged, with the reason on hover — so the record survives.
+                {(() => {
+                  // Day grouping: every distinct deposit date gets its own
+                  // colour from a short palette. The colour appears as a
+                  // header row above its first deposit and as a 3px left
+                  // stripe on each of that day's rows, so the list reads
+                  // as blocks by day at a glance.
+                  const byDate = (d) => d.deposit_date || String(d.created_at || '').slice(0, 10) || '—';
+                  const prettyDay = (ymd) => {
+                    if (!ymd || ymd === '—') return '—';
+                    const dt = new Date(ymd + 'T00:00:00');
+                    if (isNaN(dt)) return ymd;
+                    return dt.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+                  };
+                  const PAL = ['#2563eb', '#16a34a', '#d97706', '#9333ea', '#dc2626', '#0891b2'];
+                  const dateColor = new Map();
+                  for (const d of sortedDeposits) {
+                    const k = byDate(d);
+                    if (!dateColor.has(k)) dateColor.set(k, PAL[dateColor.size % PAL.length]);
+                  }
+                  const dayTotal = new Map();
+                  const dayCount = new Map();
+                  for (const d of sortedDeposits) {
+                    if (d.deleted_at) continue;
+                    const k = byDate(d);
+                    dayTotal.set(k, (dayTotal.get(k) || 0) + (parseFloat(d.amount) || 0));
+                    dayCount.set(k, (dayCount.get(k) || 0) + 1);
+                  }
+                  return sortedDeposits.map((d, idx, arr) => {
+                  const key = byDate(d);
+                  const prevKey = idx > 0 ? byDate(arr[idx - 1]) : null;
+                  const stripe = dateColor.get(key) || '#e2e8f0';
+                  const isDayStart = key !== prevKey;
+                  const header = isDayStart ? (
+                    <tr key={`day-${key}`} style={{ background: stripe + '12' }}>
+                      <td colSpan={10} style={{ padding: '8px 12px', borderTop: '2px solid ' + stripe, fontSize: 12, fontWeight: 700, color: stripe, letterSpacing: 0.3, textTransform: 'uppercase' }}>
+                        {prettyDay(key)}
+                        <span style={{ color: '#64748b', fontWeight: 500, textTransform: 'none', marginLeft: 10 }}>
+                          · {dayCount.get(key) || 0} deposit{(dayCount.get(key) || 0) === 1 ? '' : 's'} · K{(dayTotal.get(key) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </td>
+                    </tr>
+                  ) : null;
                   const isDeleted   = !!d.deleted_at;
                   const statusColor = isDeleted ? '#64748b' : d.status === 'CONFIRMED' ? '#16a34a' : d.status === 'REJECTED' ? '#dc2626' : '#d97706';
                   const statusBg    = isDeleted ? '#f1f5f9' : d.status === 'CONFIRMED' ? '#dcfce7' : d.status === 'REJECTED' ? '#fee2e2' : '#fef3c7';
-                  // The side the deposit was sent to confirms, rejects and re-dates it.
                   const canReceive  = onHq || d._dir === 'in';
-                  return (
+                  const row = (
                     <tr key={d.id}
                         title={isDeleted
                           ? `Deleted by ${d.deleted_by_name || 'unknown'}${d.delete_reason ? ' — ' + d.delete_reason : ''}`
                           : undefined}
                         style={{ borderTop: '1px solid #f1f5f9',
+                                 borderLeft: `3px solid ${stripe}`,
                                  opacity: isDeleted ? 0.55 : 1,
                                  textDecoration: isDeleted ? 'line-through' : 'none' }}>
                       <td style={{ ...td, color: '#334155', fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap' }}>
@@ -704,7 +743,14 @@ const HQDeposits = () => {
                       </td>
                     </tr>
                   );
-                })}
+                  return (
+                    <React.Fragment key={`g-${d.id}`}>
+                      {header}
+                      {row}
+                    </React.Fragment>
+                  );
+                });
+                })()}
               </tbody>
             </table>
           </div>

@@ -1,21 +1,11 @@
-import React, { useMemo } from 'react';
-import { FiLayers, FiTag } from 'react-icons/fi';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { FiLayers, FiTag, FiChevronDown, FiCheck } from 'react-icons/fi';
 
 /**
- * Reusable Main Category + Category checkbox filter with smart cascading.
- *
- * Props:
- *   categories       - array of { id, name, color, main_category_id }
- *   mainCategories   - array of { id, name, color }
- *   selectedMainIds  - array of main category IDs currently checked (default: all)
- *   selectedCatIds   - array of category IDs currently checked (default: all)
- *   onChange         - ({ mainIds, catIds }) => void  — fires on any change
- *   compact          - bool — render in a more compact horizontal layout
- *
- * Behavior:
- *   - Checking/unchecking a main category checks/unchecks all its child categories
- *   - Categories list only shows children of currently-checked main categories
- *   - "Unassigned" virtual main category groups categories with main_category_id = null
+ * Main Category + Category filter rendered as two independent checkbox
+ * dropdowns side by side. Changes fire immediately; all / none shortcuts
+ * live inside each popover. Cascading rules are the same as before:
+ * unchecking a main category hides its children from the Category list.
  */
 const CategoryFilter = ({
   categories = [],
@@ -23,9 +13,7 @@ const CategoryFilter = ({
   selectedMainIds = null,
   selectedCatIds = null,
   onChange,
-  compact = false,
 }) => {
-  // Build the effective main category list (real ones + a virtual "Unassigned" if any cats lack a main)
   const hasUnassigned = useMemo(
     () => categories.some(c => !c.main_category_id),
     [categories]
@@ -36,122 +24,167 @@ const CategoryFilter = ({
     return list;
   }, [mainCategories, hasUnassigned]);
 
-  // Default selections: everything checked
   const mainIds = selectedMainIds ?? effectiveMains.map(m => m.id);
   const catIds  = selectedCatIds ?? categories.map(c => c.id);
 
-  const isMainChecked = (id) => mainIds.includes(id);
-  const isCatChecked  = (id) => catIds.includes(id);
+  const isMainChecked = (id) => mainIds.some(x => String(x) === String(id));
+  const isCatChecked  = (id) => catIds.some(x => String(x) === String(id));
 
   const catsForMain = (mainId) => {
     if (mainId === '__unassigned__') return categories.filter(c => !c.main_category_id);
     return categories.filter(c => String(c.main_category_id) === String(mainId));
   };
-
-  // Visible categories = those whose main is currently checked
-  const visibleCats = useMemo(() => {
-    return categories.filter(c => {
-      const mid = c.main_category_id ? c.main_category_id : '__unassigned__';
+  const visibleCats = useMemo(
+    () => categories.filter(c => {
+      const mid = c.main_category_id || '__unassigned__';
       return mainIds.some(id => String(id) === String(mid));
-    });
-  }, [categories, mainIds]);
+    }),
+    [categories, mainIds]
+  );
 
   const toggleMain = (mainId) => {
     const childIds = catsForMain(mainId).map(c => c.id);
     let newMains, newCats;
     if (isMainChecked(mainId)) {
-      // Uncheck main + uncheck all its children
       newMains = mainIds.filter(id => String(id) !== String(mainId));
       newCats  = catIds.filter(id => !childIds.some(cid => String(cid) === String(id)));
     } else {
-      // Check main + check all its children
       newMains = [...mainIds, mainId];
       newCats  = Array.from(new Set([...catIds, ...childIds]));
     }
     onChange?.({ mainIds: newMains, catIds: newCats });
   };
-
   const toggleCat = (catId) => {
-    let newCats;
-    if (isCatChecked(catId)) {
-      newCats = catIds.filter(id => String(id) !== String(catId));
-    } else {
-      newCats = [...catIds, catId];
-    }
-    onChange?.({ mainIds, catIds: newCats });
+    const next = isCatChecked(catId)
+      ? catIds.filter(id => String(id) !== String(catId))
+      : [...catIds, catId];
+    onChange?.({ mainIds, catIds: next });
   };
 
-  const allOn = () => {
-    onChange?.({
-      mainIds: effectiveMains.map(m => m.id),
-      catIds: categories.map(c => c.id),
-    });
-  };
-  const allOff = () => {
-    onChange?.({ mainIds: [], catIds: [] });
-  };
-
-  const chip = (label, color, checked, onClick, key, icon) => (
-    <button
-      key={key}
-      type="button"
-      onClick={onClick}
-      style={{
-        display: 'inline-flex', alignItems: 'center', gap: 6,
-        padding: '5px 12px', borderRadius: 50,
-        background: checked ? (color + '20') : '#f1f5f9',
-        color: checked ? color : '#64748b',
-        border: `1.5px solid ${checked ? (color + '50') : '#e2e8f0'}`,
-        fontWeight: 600, fontSize: 12, cursor: 'pointer',
-        transition: 'all 0.12s',
-        textDecoration: checked ? 'none' : 'line-through',
-        opacity: checked ? 1 : 0.7,
-      }}
-    >
-      {icon}
-      {label}
-    </button>
-  );
+  // "All / None" scoped to one popover: mains picker touches every main;
+  // cats picker touches only the currently visible children.
+  const mainsAll  = () => onChange?.({ mainIds: effectiveMains.map(m => m.id), catIds: categories.map(c => c.id) });
+  const mainsNone = () => onChange?.({ mainIds: [], catIds: [] });
+  const catsAll   = () => onChange?.({ mainIds, catIds: Array.from(new Set([...catIds, ...visibleCats.map(c => c.id)])) });
+  const catsNone  = () => onChange?.({ mainIds, catIds: catIds.filter(id => !visibleCats.some(c => String(c.id) === String(id))) });
 
   return (
-    // 2026-09-12 — cat-filter / cat-filter-row: on phones each chip row
-    // scrolls sideways instead of wrapping down the screen (index.css).
-    <div className="cat-filter" style={{
-      background: '#fff', border: '1px solid #e2e8f0', borderRadius: 10,
-      padding: compact ? '10px 14px' : '14px 18px',
-      marginBottom: 16,
-    }}>
-      <div className="cat-filter-row" style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.5, marginRight: 4 }}>
-          <FiLayers size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} /> Main Category:
-        </span>
-        {effectiveMains.length === 0 ? (
-          <span style={{ fontSize: 12, color: '#64748b', fontStyle: 'italic' }}>(none configured)</span>
-        ) : effectiveMains.map(m =>
-          chip(m.name, m.color || '#64748b', isMainChecked(m.id), () => toggleMain(m.id), `m-${m.id}`)
-        )}
-        {effectiveMains.length > 0 && (
-          <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-            <button type="button" onClick={allOn}
-              style={{ fontSize: 11, padding: '3px 10px', background: 'transparent', border: '1px solid #e2e8f0', borderRadius: 6, cursor: 'pointer', color: '#64748b' }}>All</button>
-            <button type="button" onClick={allOff}
-              style={{ fontSize: 11, padding: '3px 10px', background: 'transparent', border: '1px solid #e2e8f0', borderRadius: 6, cursor: 'pointer', color: '#64748b' }}>None</button>
-          </span>
-        )}
-      </div>
+    <div className="cat-filter" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+      <FilterDropdown
+        icon={<FiLayers size={13} />}
+        label="Main category"
+        selectedCount={effectiveMains.filter(m => isMainChecked(m.id)).length}
+        totalCount={effectiveMains.length}
+        items={effectiveMains}
+        isChecked={(it) => isMainChecked(it.id)}
+        onToggle={(it) => toggleMain(it.id)}
+        onAll={mainsAll}
+        onNone={mainsNone}
+      />
+      <FilterDropdown
+        icon={<FiTag size={13} />}
+        label="Category"
+        selectedCount={visibleCats.filter(c => isCatChecked(c.id)).length}
+        totalCount={visibleCats.length}
+        items={visibleCats}
+        isChecked={(it) => isCatChecked(it.id)}
+        onToggle={(it) => toggleCat(it.id)}
+        onAll={catsAll}
+        onNone={catsNone}
+        emptyText="No categories under the selected main categories."
+      />
+    </div>
+  );
+};
 
-      {visibleCats.length > 0 && (
-        <div className="cat-filter-row" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', borderTop: '1px dashed #e2e8f0', paddingTop: 8 }}>
-          <span style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.5, marginRight: 4 }}>
-            <FiTag size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} /> Category:
-          </span>
-          {visibleCats.map(c =>
-            chip(c.name, c.color || '#64748b', isCatChecked(c.id), () => toggleCat(c.id), `c-${c.id}`)
-          )}
+function FilterDropdown({ icon, label, selectedCount, totalCount, items, isChecked, onToggle, onAll, onNone, emptyText }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e) => { if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+
+  const summary = totalCount === 0
+    ? '(none)'
+    : selectedCount === totalCount
+      ? `All (${totalCount})`
+      : selectedCount === 0
+        ? 'None'
+        : `${selectedCount} of ${totalCount}`;
+
+  return (
+    <div ref={wrapRef} style={{ position: 'relative' }}>
+      <button type="button" onClick={() => setOpen(v => !v)}
+        style={{
+          display: 'inline-flex', alignItems: 'center', gap: 8,
+          padding: '8px 14px', borderRadius: 8,
+          background: '#fff', border: '1px solid #cbd5e1',
+          color: '#334155', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+          minWidth: 190,
+        }}>
+        <span style={{ color: '#64748b' }}>{icon}</span>
+        {label}
+        <span style={{ color: '#64748b', fontWeight: 500 }}>· {summary}</span>
+        <FiChevronDown size={14} style={{ marginLeft: 'auto', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s', color: '#94a3b8' }} />
+      </button>
+      {open && (
+        <div style={{
+          position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 20,
+          background: '#fff', border: '1px solid #cbd5e1', borderRadius: 10,
+          boxShadow: '0 10px 30px -10px rgba(15,23,42,0.25)',
+          padding: 8, minWidth: 260, maxHeight: 320, overflowY: 'auto',
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 6px 8px', borderBottom: '1px solid #f1f5f9', marginBottom: 4 }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.4 }}>{label}</span>
+            <span style={{ display: 'flex', gap: 8 }}>
+              <button type="button" onClick={onAll} style={linkBtn}>All</button>
+              <button type="button" onClick={onNone} style={linkBtn}>None</button>
+            </span>
+          </div>
+          {items.length === 0 ? (
+            <div style={{ padding: '14px 10px', fontSize: 12, color: '#94a3b8', fontStyle: 'italic', textAlign: 'center' }}>
+              {emptyText || '(none)'}
+            </div>
+          ) : items.map(it => {
+            const on = isChecked(it);
+            const color = it.color || '#64748b';
+            return (
+              <button key={it.id} type="button" onClick={() => onToggle(it)}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 10, width: '100%',
+                  padding: '7px 8px', borderRadius: 6,
+                  background: 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left',
+                }}
+                onMouseEnter={e => e.currentTarget.style.background = '#f8fafc'}
+                onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+                <span style={{
+                  width: 16, height: 16, borderRadius: 4,
+                  background: on ? color : '#fff',
+                  border: `1.5px solid ${on ? color : '#cbd5e1'}`,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  flexShrink: 0,
+                }}>
+                  {on && <FiCheck size={12} color="#fff" strokeWidth={3} />}
+                </span>
+                <span style={{ width: 8, height: 8, borderRadius: '50%', background: color, flexShrink: 0 }} />
+                <span style={{ fontSize: 13, color: '#0f172a', fontWeight: on ? 600 : 500 }}>{it.name}</span>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
   );
+}
+
+const linkBtn = {
+  fontSize: 11, color: '#2563eb', background: 'transparent',
+  border: 'none', cursor: 'pointer', fontWeight: 600, padding: '2px 4px',
 };
 
 export default CategoryFilter;
