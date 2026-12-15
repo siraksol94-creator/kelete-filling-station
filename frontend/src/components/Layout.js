@@ -952,7 +952,7 @@ const Layout = () => {
                       <FiFileText className="nav-icon" /> <span>{t('salesReport')}</span>
                     </div>
                   )}
-                  {!hq && hasPageAccess('SalesInventory') && (
+                  {!hq && kind !== 'shop' && hasPageAccess('SalesInventory') && (
                     <div className={`nav-item ${isActive('/pos/sales-inventory') ? 'active' : ''}`} onClick={() => navigate('/pos/sales-inventory')}>
                       <FiList className="nav-icon" /> <span>{t('salesInventory')}</span>
                     </div>
