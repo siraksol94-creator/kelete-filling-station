@@ -110,11 +110,23 @@ export function marginBar(value, best) {
 //     month: [{ label, value, kind, signed }], showGrades, netShown }
 export function scopeView({ pl, month = {}, fuelTotals = {}, fuelShifts = 0, scope, kind }) {
   const ft = fuelTotals || {};
-  const rowsOf = (col, keys) => pl.rows.filter((r) => keys.includes(r.key)).map((r) => ({
-    key: r.key, label: r.label, op: r.op, total: !!r.total,
-    // A shop's own net/expenses rows are the station's: everything is the shop's.
-    values: { [col]: r[col] != null ? r[col] : (kind === 'shop' && col === 'shop' ? r.station : null) },
-  }));
+  // 2026-12-15 — rows must expose r.shop / r.fuel / r.station at the top
+  // level (that's what ProfitReport.js's cell(r.shop, r) etc. read). The old
+  // shape put the value under r.values.<col>, so every scoped breakdown
+  // column rendered "—" on a shop or fuel branch. On a shop-only branch, the
+  // table reads r.station, so we mirror the chosen column's value into
+  // station too. Fuel scope does the same with r.fuel.
+  const rowsOf = (col, keys) => pl.rows.filter((r) => keys.includes(r.key)).map((r) => {
+    // A shop branch's own net/expenses rows are the station's.
+    const v = r[col] != null ? r[col] : (kind === 'shop' && col === 'shop' ? r.station : null);
+    return {
+      key: r.key, label: r.label, op: r.op, total: !!r.total,
+      shop:    col === 'shop'    ? v : null,
+      fuel:    col === 'fuel'    ? v : null,
+      station: v,                       // shopOnly table reads this one
+      values:  { [col]: v },            // kept for any caller still reading the old shape
+    };
+  });
   const shopRow = (k) => pl.rows.find((r) => r.key === k) || {};
   const margin = (gross, sales) => (sales > 0 ? gross / sales : null);
 
@@ -168,11 +180,16 @@ export function scopeView({ pl, month = {}, fuelTotals = {}, fuelShifts = 0, sco
       netShown: false,
     };
   }
-  // Whole station: as before.
+  // Whole station: as before. Expose r.shop / r.fuel / r.station at the
+  // top level (same shape as the scoped rows above and what the page reads).
   return {
     title: 'Shop, fuel and the whole station',
     columns: ['shop', 'fuel', 'station'],
-    rows: pl.rows.map((r) => ({ key: r.key, label: r.label, op: r.op, total: !!r.total, values: { shop: r.shop, fuel: r.fuel, station: r.station } })),
+    rows: pl.rows.map((r) => ({
+      key: r.key, label: r.label, op: r.op, total: !!r.total,
+      shop: r.shop, fuel: r.fuel, station: r.station,
+      values: { shop: r.shop, fuel: r.fuel, station: r.station },
+    })),
     kpis: null, // the page keeps its station headline (with the shop / fuel split bar)
     month: [
       { label: 'Station sales', value: month.sales, kind: 'money' },
