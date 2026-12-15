@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { getStoreInventory, getSalesStockCard, getCategories, getMainCategories } from '../services/api';
+import { getStoreInventory, getSalesStockCard, getCategories, getMainCategories, isHqHost } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
@@ -11,7 +11,8 @@ import { displayInDefaultUnit } from '../utils/productUnits';
 import printHtml from '../utils/printHtml';
 import { matchTokens } from '../utils/tokenSearch';
 import { businessToday } from '../utils/businessDate';
-import { isFuelItem } from '../ux/itemRules';
+import { isFuelItem, soldAtFits } from '../ux/itemRules';
+import { branchKind } from '../ux/branchType';
 
 const getCategoryClass = (cat) => {
   const map = { 'Beef': 'category-beef', 'Chicken': 'category-chicken', 'Pork': 'category-pork', 'Lamb': 'category-lamb', 'Processed': 'category-processed' };
@@ -33,7 +34,9 @@ const Inventory = ({ viewLocation = 'store' }) => {
   const titleText = isSalesView ? 'Sales Stock Card' : 'Stock Card';
   const subtitleText = isSalesView ? 'Stock levels at the sales counter (SIV in, sales out)' : 'Stock levels in the store (GRN in, SIV out)';
   const { hasPermission } = useAuth();
-  const { symbol: curSym } = useCurrency();
+  const { symbol: curSym, businessType } = useCurrency();
+  // 2026-12-15 — hide cats/mains whose sold_at doesn't fit this branch.
+  const branchKindHere = branchKind({ hq: isHqHost(), businessType });
   const [items, setItems] = useState([]);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('All Items');
@@ -80,23 +83,28 @@ const Inventory = ({ viewLocation = 'store' }) => {
   // Active set of selected category IDs (null = all)
   const activeCatIds = selCatIds === null ? null : new Set(selCatIds.map(String));
 
+  // 2026-12-15 — the Sales view's balance nets out pending outgoing
+  // transit (see the row renderer below). Every stat here uses the same
+  // effective balance so the KPIs match the Stock Balance column.
+  const effBal = (i) => parseFloat(i.store_balance) - (isSalesView ? parseFloat(i.transit_qty || 0) : 0);
+
   const filtered = items.filter(i => {
     const matchSearch = matchTokens(search, i.name, i.code, i.barcode);
     const matchCat = activeCatIds === null
       ? true
       : i.category_id ? activeCatIds.has(String(i.category_id)) : false;
-    if (filter === 'Low Stock') return matchSearch && matchCat && parseFloat(i.store_balance) <= parseFloat(i.min_stock || 0);
+    if (filter === 'Low Stock') return matchSearch && matchCat && effBal(i) <= parseFloat(i.min_stock || 0);
     return matchSearch && matchCat;
   });
 
   // Stats follow the filter
   const totalItems = filtered.length;
-  const lowStockCount = filtered.filter(i => parseFloat(i.store_balance) <= parseFloat(i.min_stock || 0)).length;
+  const lowStockCount = filtered.filter(i => effBal(i) <= parseFloat(i.min_stock || 0)).length;
   // v1.13.83 — BALANCE VALUE = qty × WAC (cost basis), not qty × selling_price.
   // Old code showed "what we'd sell it for", but every stock report expects
   // "what we paid for it" so it reconciles with COGS + AP. avg_cost_price is
   // the stored WAC; fall back to the static cost_price hint if unset.
-  const totalValue = filtered.reduce((sum, i) => sum + parseFloat(i.store_balance) * parseFloat(i.avg_cost_price || i.cost_price || 0), 0);
+  const totalValue = filtered.reduce((sum, i) => sum + effBal(i) * parseFloat(i.avg_cost_price || i.cost_price || 0), 0);
   const categories = [...new Set(filtered.map(i => i.category_name))].filter(Boolean).length;
 
   // Subtotals by main category
@@ -109,7 +117,7 @@ const Inventory = ({ viewLocation = 'store' }) => {
       const color = main ? main.color : '#64748b';
       if (!map.has(mainId)) map.set(mainId, { name, color, value: 0, items: 0 });
       const entry = map.get(mainId);
-      entry.value += parseFloat(item.store_balance) * parseFloat(item.avg_cost_price || item.cost_price || 0);
+      entry.value += effBal(item) * parseFloat(item.avg_cost_price || item.cost_price || 0);
       entry.items += 1;
     }
     return Array.from(map.values()).sort((a, b) => b.value - a.value);
@@ -121,7 +129,9 @@ const Inventory = ({ viewLocation = 'store' }) => {
   const handlePrint = () => {
     const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const rows = filtered.map(item => {
-      const storeBalance = parseFloat(item.store_balance);
+      const rawBalance = parseFloat(item.store_balance);
+      const transitQty = parseFloat(item.transit_qty || 0);
+      const storeBalance = isSalesView ? (rawBalance - transitQty) : rawBalance;
       const stockStatus = getStockStatus(storeBalance, parseFloat(item.min_stock || 0));
       const value = storeBalance * parseFloat(item.avg_cost_price || item.cost_price || 0);
       const openDisp = displayInDefaultUnit(parseFloat(item.opening_balance || 0), item);
@@ -207,13 +217,20 @@ const Inventory = ({ viewLocation = 'store' }) => {
         </div>
       </div>
 
-      <CategoryFilter
-        categories={allCats}
-        mainCategories={allMains}
-        selectedMainIds={selMainIds}
-        selectedCatIds={selCatIds}
-        onChange={({ mainIds, catIds }) => { setSelMainIds(mainIds); setSelCatIds(catIds); }}
-      />
+      {(() => {
+        const cats  = branchKindHere === 'hq' ? allCats  : allCats.filter(c => soldAtFits(c.sold_at, branchKindHere));
+        const keep  = new Set(cats.map(c => String(c.main_category_id)).filter(Boolean));
+        const mains = branchKindHere === 'hq' ? allMains : allMains.filter(m => keep.has(String(m.id)));
+        return (
+          <CategoryFilter
+            categories={cats}
+            mainCategories={mains}
+            selectedMainIds={selMainIds}
+            selectedCatIds={selCatIds}
+            onChange={({ mainIds, catIds }) => { setSelMainIds(mainIds); setSelCatIds(catIds); }}
+          />
+        );
+      })()}
 
       <div style={{ display: 'flex', gap: 12, marginBottom: 20, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <div className="search-input-container" style={{ flex: '2 1 200px', marginBottom: 0 }}>
@@ -282,17 +299,23 @@ const Inventory = ({ viewLocation = 'store' }) => {
             {filtered.length === 0 ? (
               <tr><td colSpan={isSalesView ? 12 : 11} style={{ textAlign: 'center', padding: 40, color: '#64748b' }}>{t('noData')}</td></tr>
             ) : filtered.map((item, row) => {
-              const storeBalance = parseFloat(item.store_balance);
+              const rawBalance = parseFloat(item.store_balance);
               const openingBalance = parseFloat(item.opening_balance || 0);
               const totalIn = parseFloat(item.total_in || 0);
               const totalOut = parseFloat(item.total_out || 0);
               const transitQty = parseFloat(item.transit_qty || 0);
-              const stockStatus = getStockStatus(storeBalance, parseFloat(item.min_stock || 0));
-              const value = storeBalance * parseFloat(item.avg_cost_price || item.cost_price || 0);
+              // 2026-12-15 — on the Sales Stock Card the displayed balance
+              // nets out PENDING outgoing transit: those units are already
+              // off the shelf and cannot be sold again, so treating them as
+              // on-hand gives cashiers a false picture. Store Stock Card
+              // keeps the raw figure (store layer has no transit column).
+              const effBalance = isSalesView ? (rawBalance - transitQty) : rawBalance;
+              const stockStatus = getStockStatus(effBalance, parseFloat(item.min_stock || 0));
+              const value = effBalance * parseFloat(item.avg_cost_price || item.cost_price || 0);
               const openDisp = displayInDefaultUnit(openingBalance, item);
               const inDisp = displayInDefaultUnit(totalIn, item);
               const outDisp = displayInDefaultUnit(totalOut, item);
-              const balDisp = displayInDefaultUnit(storeBalance, item);
+              const balDisp = displayInDefaultUnit(effBalance, item);
               const transitDisp = displayInDefaultUnit(transitQty, item);
               const minDisp = displayInDefaultUnit(parseFloat(item.min_stock || 0), item);
               return (
@@ -305,13 +328,14 @@ const Inventory = ({ viewLocation = 'store' }) => {
                   <td style={{ color: '#dc2626', fontWeight: 500 }}>{outDisp.qty.toLocaleString(undefined, { maximumFractionDigits: 2 })} {outDisp.unit}</td>
                   {isSalesView && (
                     <td style={{ color: transitQty > 0 ? '#0e7490' : '#64748b', fontWeight: transitQty > 0 ? 600 : 400 }}
-                        title={transitQty > 0 ? 'PENDING outgoing transfers awaiting receiver confirmation' : undefined}>
+                        title={transitQty > 0 ? 'PENDING outgoing transfers awaiting receiver confirmation (already subtracted from Stock Balance)' : undefined}>
                       {transitQty > 0
                         ? `${transitDisp.qty.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${transitDisp.unit}`
                         : '—'}
                     </td>
                   )}
-                  <td style={storeBalance < 0 ? { color: '#dc2626', fontWeight: 600 } : undefined}>
+                  <td style={effBalance < 0 ? { color: '#dc2626', fontWeight: 600 } : undefined}
+                      title={isSalesView && transitQty > 0 ? `${rawBalance.toLocaleString(undefined, { maximumFractionDigits: 2 })} on hand − ${transitQty.toLocaleString(undefined, { maximumFractionDigits: 2 })} in transit` : undefined}>
                     {balDisp.qty.toLocaleString(undefined, { maximumFractionDigits: 2 })} {balDisp.unit}
                   </td>
                   <td>{minDisp.qty.toLocaleString(undefined, { maximumFractionDigits: 2 })} {minDisp.unit}</td>

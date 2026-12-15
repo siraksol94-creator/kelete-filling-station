@@ -2305,16 +2305,17 @@ const SalesReport = () => {
               const fmtK = (n) => `${curSym}${(parseFloat(n)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
               const pct = (n) => subTotal > 0 ? `${((n / subTotal) * 100).toFixed(1)}% of revenue` : '0% of revenue';
               return (
-                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(subs.length, 4)}, 1fr)`, gap: 14, padding: '16px 20px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(subs.length, 4)}, 1fr)`, gap: 12, padding: '16px 20px' }}>
                   {subs.map(s => {
                     const c = s.color || '#64748b';
                     return (
-                      <div key={s.name} style={{ padding: '14px 16px', borderRadius: 12, background: c + '15', border: `1.5px solid ${c}40` }}>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: c, textTransform: 'uppercase', letterSpacing: 0.5 }}>{s.name}</div>
-                        <div style={{ fontSize: 22, fontWeight: 800, color: c, marginTop: 4 }}>{fmtK(s.revenue)}</div>
-                        <div style={{ fontSize: 11, color: c, opacity: 0.75, marginTop: 2 }}>
-                          qty {(parseFloat(s.qty)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})} · {pct(s.revenue)}
-                        </div>
+                      <div key={s.name} className="k-pr-kpi">
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <i aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 999, background: c, display: 'inline-block' }} />
+                          {s.name}
+                        </span>
+                        <strong>{fmtK(s.revenue)}</strong>
+                        <em>qty {(parseFloat(s.qty)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})} · {pct(s.revenue)}</em>
                       </div>
                     );
                   })}
@@ -2392,17 +2393,23 @@ const SalesReport = () => {
               <h3>Sales by Payment Method</h3>
               <span style={{ fontSize: 13, color: '#64748b' }}>{activeOrders.length} order(s) · {fmtK(totalRevenue)}</span>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${2 + (showMomo ? 1 : 0) + (showBank ? 1 : 0)}, 1fr)`, gap: 14, padding: '16px 20px' }}>
+            {/* 2026-12-15 — same theme as the headline "How they paid" tile
+                (.k-pr-kpi): white card, navy numbers, slate label. A small
+                coloured dot keeps each method identifiable at a glance. */}
+            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${2 + (showMomo ? 1 : 0) + (showBank ? 1 : 0)}, 1fr)`, gap: 12, padding: '16px 20px' }}>
               {[
                 { label: 'Cash',         value: totalCashReceived,   color: '#15803d', show: true },
                 { label: 'Mobile Money', value: totalMomoReceived,   color: '#c2410c', show: showMomo },
                 { label: 'Bank',         value: totalBankReceived,   color: '#2563eb', show: showBank },
                 { label: 'Credit',       value: totalCreditByMethod, color: '#dc2626', show: true },
               ].filter(b => b.show).map(b => (
-                <div key={b.label} style={{ padding: '14px 16px', borderRadius: 12, background: b.color + '15', border: `1.5px solid ${b.color}40` }}>
-                  <div style={{ fontSize: 11, fontWeight: 700, color: b.color, textTransform: 'uppercase', letterSpacing: 0.5 }}>{b.label}</div>
-                  <div style={{ fontSize: 22, fontWeight: 800, color: b.color, marginTop: 4 }}>{fmtK(b.value)}</div>
-                  <div style={{ fontSize: 11, color: b.color, opacity: 0.75, marginTop: 2 }}>{pct(b.value)}</div>
+                <div key={b.label} className="k-pr-kpi">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <i aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 999, background: b.color, display: 'inline-block' }} />
+                    {b.label}
+                  </span>
+                  <strong>{fmtK(b.value)}</strong>
+                  <em>{pct(b.value)}</em>
                 </div>
               ))}
             </div>
@@ -2524,18 +2531,23 @@ const SalesReport = () => {
               <span style={{ fontSize: 13, color: '#64748b' }}>{activeOrders.length} order(s)</span>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, padding: '16px 20px' }}>
+            {/* 2026-12-15 — match the headline "How they paid" theme (white
+                card, navy figure, slate label, small colour dot). */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, padding: '16px 20px' }}>
               {[
                 { label: 'USD ($)', value: totals.usd,    color: '#15803d', prefix: '$', dec: 2 },
                 { label: 'FRA',     value: totals.fra,    color: '#7c3aed', prefix: '',  dec: 0, suffix: ' FRA' },
                 { label: 'K',       value: totals.k,      color: '#c2410c', prefix: '',  dec: 0, suffix: ' K' },
                 { label: 'Credit',  value: totals.credit, color: '#dc2626', prefix: '$', dec: 2 },
               ].map(b => (
-                <div key={b.label} style={{ padding: '14px 16px', borderRadius: 12, background: b.color + '15', border: `1.5px solid ${b.color}40` }}>
-                  <div style={{ fontSize: 11, fontWeight: 700, color: b.color, textTransform: 'uppercase', letterSpacing: 0.5 }}>{b.label}</div>
-                  <div style={{ fontSize: 22, fontWeight: 800, color: b.color, marginTop: 4 }}>
+                <div key={b.label} className="k-pr-kpi">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <i aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 999, background: b.color, display: 'inline-block' }} />
+                    {b.label}
+                  </span>
+                  <strong>
                     {b.prefix}{(parseFloat(b.value)||0).toLocaleString(undefined,{minimumFractionDigits:b.dec,maximumFractionDigits:b.dec})}{b.suffix || ''}
-                  </div>
+                  </strong>
                 </div>
               ))}
             </div>

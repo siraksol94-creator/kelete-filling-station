@@ -688,17 +688,23 @@
 @media (prefers-reduced-motion: reduce) { .k-finder-box { transition: none; } }
 
 /* ── UX-7 · Forecourt kit (all Fuel Station screens) ─────────────────── */
+/* 2026-12-15 — hero now shares the Kelete gold gradient used by the
+   headline tile (.k-pr-kpi.is-main / .k-ar-kpi.is-main / .stat-card.gold),
+   so the page header + Total Revenue tile read as one family instead of
+   two warm-but-not-matching tones. */
 .k-fc-hero { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin: 0 0 18px; padding: 16px 18px; border-radius: 18px;
-  background: radial-gradient(ellipse 60% 120% at 100% 0%, rgba(245, 158, 11, .16), transparent 60%), linear-gradient(135deg, #0f172a, #1e293b); color: #f8fafc; box-shadow: 0 10px 30px -18px rgba(15, 23, 42, .7); }
+  background: linear-gradient(135deg, #78350f, #b45309); color: #fef3c7; box-shadow: 0 10px 30px -18px rgba(120, 53, 15, .55); }
 .k-fc-hero-main { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.k-fc-hero-icon { flex: none; width: 44px; height: 44px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; font-size: 20px; color: #fde68a; background: rgba(245, 158, 11, .14); border: 1px solid rgba(245, 158, 11, .35); }
+.k-fc-hero-icon { flex: none; width: 44px; height: 44px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; font-size: 20px; color: #fef3c7; background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .28); }
 .k-fc-title { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -.01em; color: #fff; }
-.k-fc-sub { margin: 3px 0 0; font-size: 13px; color: #cbd5e1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.k-fc-sub { margin: 3px 0 0; font-size: 13px; color: #fef3c7; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .k-fc-date { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .18); color: #fff; font-weight: 700; font-size: 12px; }
 .k-fc-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .k-fc-hero .k-fc-actions button { box-shadow: none; }
-.k-fc-btn-hero { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border-radius: 10px; border: 0; background: #fbbf24; color: #1c1917; font-weight: 800; font-size: 14px; cursor: pointer; }
-.k-fc-btn-hero:hover { background: #f59e0b; }
+/* On the gold hero the amber Print button no longer pops; use yellow-white
+   so it still reads as the primary action against the brown/gold wash. */
+.k-fc-btn-hero { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border-radius: 10px; border: 0; background: #fef3c7; color: #78350f; font-weight: 800; font-size: 14px; cursor: pointer; box-shadow: 0 2px 6px rgba(0, 0, 0, .18); }
+.k-fc-btn-hero:hover { background: #fef9c3; }
 .k-fc-btn-ghost { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .28); background: rgba(255, 255, 255, .06); color: #fff; font-weight: 600; font-size: 14px; cursor: pointer; }
 .k-fc-btn-ghost:hover { background: rgba(255, 255, 255, .14); }
 .k-fc-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #e2e8f0; cursor: pointer; }

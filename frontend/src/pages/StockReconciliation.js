@@ -2,7 +2,7 @@ import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useCallback } from 'react';
 import { FiSave, FiClock, FiCheckCircle, FiChevronDown, FiChevronUp, FiTrash2, FiAlertTriangle, FiPrinter, FiFileText } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
-import { getReconciliationProducts, getReconciliations, getReconciliation, createReconciliation, deleteReconciliation, getSettings } from '../services/api';
+import { getReconciliationProducts, getReconciliations, getReconciliation, createReconciliation, deleteReconciliation, getSettings, isHqHost } from '../services/api';
 import printHtml from '../utils/printHtml';
 import { formatStock, formatStockForProduct } from '../utils/unitFormat';
 import { unitsForProduct as unitsForProductFE, pickDisplayUnit } from '../utils/productUnits';
@@ -11,12 +11,17 @@ import { useLanguage } from '../context/LanguageContext';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
 import { matchTokens } from '../utils/tokenSearch';
 import { businessToday } from '../utils/businessDate';
+import { PageHero } from '../ux/ForecourtKit';
+import { sellsHere } from '../ux/itemRules';
+import { branchKind } from '../ux/branchType';
 
 const todayStr = () => businessToday();
 
 const StockReconciliation = () => {
   const { user, hasPermission } = useAuth();
-  const { symbol: curSym } = useCurrency();
+  const { symbol: curSym, businessType } = useCurrency();
+  // 2026-12-15 — hide fuel items on Shop branches (and vice versa). HQ sees all.
+  const branchKindHere = branchKind({ hq: isHqHost(), businessType });
   const { t } = useLanguage();
   const [tab, setTab] = useState('count');
   const [location, setLocation] = useState('sales');
@@ -52,14 +57,17 @@ const StockReconciliation = () => {
     try {
       const res = await getReconciliationProducts(location, countDate);
       // v1.6.3: hide inactive items.
-      setProducts((res.data || []).filter(p => (p.status || 'Active') !== 'Inactive'));
+      // 2026-12-15 — also hide items whose sold_at doesn't fit this branch
+      // (FUEL on a Shop, shop-only on a Fuel station). HQ sees all.
+      const rows = (res.data || []).filter(p => (p.status || 'Active') !== 'Inactive');
+      setProducts(branchKindHere === 'hq' ? rows : rows.filter(p => sellsHere(p, branchKindHere)));
       // Reset counts when location or date changes — old values would compare
       // against the wrong system_qty.
       setCounts({});
     } catch (err) {
       setProducts([]);
     }
-  }, [location, countDate]);
+  }, [location, countDate, branchKindHere]);
 
   // History uses its own filter (independent of count location) so user can view ALL or per-floor
   const loadHistory = useCallback(async () => {
@@ -442,30 +450,29 @@ const StockReconciliation = () => {
 
   return (
     <div className="page-content">
-      <div className="page-header">
-        <div>
-          <h1>{t('stockReconciliation')}</h1>
-          <p>{t('stockReconciliationSubtitle')}</p>
-        </div>
-        {tab === 'count' && hasPermission('StockReconciliation:Add') !== false && (
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <button onClick={handleExportPDF} disabled={inStockProducts.length === 0}
-              title="Export an A4 count sheet as PDF — items in stock only"
-              style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 16px', background: '#2563eb', color: '#fff', border: 'none', borderRadius: 8, cursor: inStockProducts.length === 0 ? 'not-allowed' : 'pointer', fontSize: 14, fontWeight: 600, opacity: inStockProducts.length === 0 ? 0.55 : 1 }}>
+      {/* 2026-12-15 — switched from the plain .page-header + blue buttons to
+          the shared Kelete-gold PageHero so this page matches Sales Report,
+          Cash Report and the rest of the Fuel-kit screens. */}
+      <PageHero
+        icon={<FiCheckCircle />}
+        title={t('stockReconciliation')}
+        subtitle={t('stockReconciliationSubtitle')}
+        actions={tab === 'count' && hasPermission('StockReconciliation:Add') !== false ? (
+          <>
+            <button type="button" className="k-fc-btn-ghost" onClick={handleExportPDF} disabled={inStockProducts.length === 0}
+              title="Export an A4 count sheet as PDF — items in stock only">
               <FiFileText size={14} /> Export PDF
             </button>
-            <button onClick={printWorksheet} disabled={printingSheet || inStockProducts.length === 0}
-              title="Print a thermal worksheet for the warehouse — items in stock only"
-              style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 16px', background: '#fff', color: '#334155', border: '1px solid #cbd5e1', borderRadius: 8, cursor: printingSheet || inStockProducts.length === 0 ? 'not-allowed' : 'pointer', fontSize: 14, fontWeight: 600, opacity: printingSheet || inStockProducts.length === 0 ? 0.55 : 1 }}>
+            <button type="button" className="k-fc-btn-ghost" onClick={printWorksheet} disabled={printingSheet || inStockProducts.length === 0}
+              title="Print a thermal worksheet for the warehouse — items in stock only">
               <FiPrinter size={14} /> {printingSheet ? 'Printing…' : 'Print Sheet'}
             </button>
-            <button onClick={postCount} disabled={posting || countedCount === 0}
-              style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 18px', background: '#1e40af', color: '#fff', border: 'none', borderRadius: 8, cursor: posting || countedCount === 0 ? 'not-allowed' : 'pointer', fontSize: 14, fontWeight: 700, opacity: posting || countedCount === 0 ? 0.55 : 1 }}>
+            <button type="button" className="k-fc-btn-hero" onClick={postCount} disabled={posting || countedCount === 0}>
               <FiSave size={14} /> {posting ? 'Posting…' : `Post Count (${countedCount})`}
             </button>
-          </div>
-        )}
-      </div>
+          </>
+        ) : null}
+      />
 
       {toast && (
         <div style={{ position: 'fixed', top: 20, right: 20, padding: '10px 18px', borderRadius: 8, color: '#fff', fontWeight: 600, background: toast.type === 'error' ? '#dc2626' : '#16a34a', boxShadow: '0 4px 14px rgba(0,0,0,0.18)', zIndex: 1100 }}>

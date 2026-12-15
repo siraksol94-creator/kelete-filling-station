@@ -1,7 +1,7 @@
 import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { getProducts, createProduct, updateProduct, updateProductBarcode, deleteProduct, uploadProductImage, deleteProductImage, getSettings, getCategories, getMainCategories, getUnits, deleteAllProducts, importProducts, isHqHost, getZraItemClasses, getZraCodes, bulkPushPrices, mirrorHqToAllBranches } from '../services/api';
-import { shopItems, uncategorised, SOLD_AT_LABEL, soldAtOf, sellsHere } from '../ux/itemRules';
+import { shopItems, uncategorised, SOLD_AT_LABEL, soldAtOf, sellsHere, soldAtFits } from '../ux/itemRules';
 import { branchKind } from '../ux/branchType';
 import CategoryFilter from '../components/CategoryFilter';
 import CostPrices from './CostPrices';
@@ -1004,13 +1004,22 @@ const ItemDetails = () => {
         </div>
         {showPhoneFilters && (
           <div style={{ marginTop: 8 }}>
-            <CategoryFilter
-              categories={dbCategories}
-              mainCategories={dbMainCategories}
-              selectedMainIds={selMainIds}
-              selectedCatIds={selCatIds}
-              onChange={({ mainIds, catIds }) => { setSelMainIds(mainIds); setSelCatIds(catIds); }}
-            />
+            {(() => {
+              // 2026-12-15 — hide cats whose sold_at doesn't fit this branch
+              // (e.g. FUEL on a Shop). HQ sees everything.
+              const cats  = branchKindHere === 'hq' ? dbCategories : dbCategories.filter(c => soldAtFits(c.sold_at, branchKindHere));
+              const keep  = new Set(cats.map(c => String(c.main_category_id)).filter(Boolean));
+              const mains = branchKindHere === 'hq' ? dbMainCategories : dbMainCategories.filter(m => keep.has(String(m.id)));
+              return (
+                <CategoryFilter
+                  categories={cats}
+                  mainCategories={mains}
+                  selectedMainIds={selMainIds}
+                  selectedCatIds={selCatIds}
+                  onChange={({ mainIds, catIds }) => { setSelMainIds(mainIds); setSelCatIds(catIds); }}
+                />
+              );
+            })()}
           </div>
         )}
       </div>
@@ -1038,13 +1047,20 @@ const ItemDetails = () => {
       </div>
 
       <div className="desk-only">
-      <CategoryFilter
-        categories={dbCategories}
-        mainCategories={dbMainCategories}
-        selectedMainIds={selMainIds}
-        selectedCatIds={selCatIds}
-        onChange={({ mainIds, catIds }) => { setSelMainIds(mainIds); setSelCatIds(catIds); }}
-      />
+      {(() => {
+        const cats  = branchKindHere === 'hq' ? dbCategories : dbCategories.filter(c => soldAtFits(c.sold_at, branchKindHere));
+        const keep  = new Set(cats.map(c => String(c.main_category_id)).filter(Boolean));
+        const mains = branchKindHere === 'hq' ? dbMainCategories : dbMainCategories.filter(m => keep.has(String(m.id)));
+        return (
+          <CategoryFilter
+            categories={cats}
+            mainCategories={mains}
+            selectedMainIds={selMainIds}
+            selectedCatIds={selCatIds}
+            onChange={({ mainIds, catIds }) => { setSelMainIds(mainIds); setSelCatIds(catIds); }}
+          />
+        );
+      })()}
       </div>
       </div>{/* end sticky top */}
 

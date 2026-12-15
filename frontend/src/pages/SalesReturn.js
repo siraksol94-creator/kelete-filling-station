@@ -1,7 +1,10 @@
 import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useRef } from 'react';
-import { getSalesReturns, getSalesReturnStats, getSalesReturnNotes, createSalesReturn, updateSalesReturn, deleteSalesReturn, getSalesReturn, getInventory, getSettings } from '../services/api';
+import { getSalesReturns, getSalesReturnStats, getSalesReturnNotes, createSalesReturn, updateSalesReturn, deleteSalesReturn, getSalesReturn, getInventory, getSettings, isHqHost } from '../services/api';
+import { sellsHere } from '../ux/itemRules';
+import { branchKind } from '../ux/branchType';
 import { FiPlus, FiTrash2, FiX, FiEye, FiCornerDownLeft, FiAlertTriangle, FiPrinter, FiEdit2 } from 'react-icons/fi';
+import { PageHero } from '../ux/ForecourtKit';
 import Toast from '../components/Toast';
 import Portal from '../utils/Portal';
 import useModalScrollLock from '../utils/useModalScrollLock';
@@ -44,7 +47,9 @@ const SalesReturn = () => {
   const [toast, setToast] = useState(null);
 
   const { hasPermission } = useAuth();
-  const { symbol: curSym } = useCurrency();
+  const { symbol: curSym, businessType } = useCurrency();
+  // 2026-12-15 — hide fuel items on Shop branches (and vice versa).
+  const branchKindHere = branchKind({ hq: isHqHost(), businessType });
   const { t } = useLanguage();
 
   const showToast = (msg, type = 'success') => {
@@ -71,8 +76,12 @@ const SalesReturn = () => {
       setEntries(eRes.data || []);
       setStats(sRes.data || { total: 0, thisMonth: 0 });
       // v1.6.3: exclude inactive items from the sales-return picker too.
+      // 2026-12-15 — also drop items whose sold_at doesn't fit this branch
+      // (e.g. FUEL / LUBRICANT on a Shop branch). HQ sees everything.
       setProducts((pRes.data || []).filter(p =>
-        parseFloat(p.sales_balance || 0) > 0 && (p.status || 'Active') !== 'Inactive'
+        parseFloat(p.sales_balance || 0) > 0
+        && (p.status || 'Active') !== 'Inactive'
+        && (branchKindHere === 'hq' || sellsHere(p, branchKindHere))
       ));
       setNotesHistory(nRes.data || []);
     } catch {}
@@ -311,22 +320,22 @@ const SalesReturn = () => {
 
   return (
     <div className="page-content">
-      <div className="page-header">
-        <div>
-          <h1>{t('salesDamages')}</h1>
-          <p>{t('salesDamagesSubtitle')}</p>
-        </div>
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button onClick={openPrintPreview} disabled={printItemsLoading} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 20px', borderRadius: 10, border: 'none', backgroundColor: printItemsLoading ? '#93c5fd' : '#2563eb', color: '#fff', cursor: printItemsLoading ? 'not-allowed' : 'pointer', fontSize: 13, fontWeight: 700 }}>
+      {/* 2026-12-15 — Kelete-gold page header (shared Fuel-kit theme). */}
+      <PageHero
+        icon={<FiCornerDownLeft />}
+        title={t('salesDamages')}
+        subtitle={t('salesDamagesSubtitle')}
+        actions={<>
+          <button type="button" className="k-fc-btn-ghost" onClick={openPrintPreview} disabled={printItemsLoading}>
             <FiPrinter size={15} /> {printItemsLoading ? t('loading') : t('print')}
           </button>
           {hasPermission('SalesReturns:Add') && (
-          <button className="btn btn-primary" onClick={openCreate} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <FiPlus /> {t('newSalesDamage')}
-          </button>
+            <button type="button" className="k-fc-btn-hero" onClick={openCreate}>
+              <FiPlus /> {t('newSalesDamage')}
+            </button>
           )}
-        </div>
-      </div>
+        </>}
+      />
 
       {/* Stats */}
       <div className="stat-cards" style={{ gridTemplateColumns: 'repeat(2, 1fr)', maxWidth: 480 }}>
@@ -590,7 +599,9 @@ const SalesReturn = () => {
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
                 <button onClick={closeModal} style={{ padding: '9px 20px', border: '1px solid #e2e8f0', borderRadius: 8, background: '#fff', cursor: 'pointer', fontSize: 14 }}>Cancel</button>
-                <button onClick={handleSave} disabled={saving} style={{ padding: '9px 20px', background: '#2563eb', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 14, fontWeight: 600 }}>
+                {/* 2026-12-15 — brand gold instead of generic blue, to match
+                    the Kelete hero and the rest of the Fuel-kit theme. */}
+                <button onClick={handleSave} disabled={saving} style={{ padding: '9px 20px', background: 'linear-gradient(135deg, #78350f, #b45309)', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 14, fontWeight: 700, opacity: saving ? 0.7 : 1 }}>
                   {saving ? 'Saving...' : modal === 'edit' ? 'Update Return' : 'Save Return'}
                 </button>
               </div>

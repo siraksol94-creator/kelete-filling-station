@@ -1,7 +1,8 @@
 import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect } from 'react';
-import { getSalesInventory, getSalesMonthlySummary, getSalesDailySummary, getSIVBreakdown, saveSalesActualBalance, getCategories, getMainCategories, getSettings } from '../services/api';
-import { tillItems } from '../ux/itemRules';
+import { getSalesInventory, getSalesMonthlySummary, getSalesDailySummary, getSIVBreakdown, saveSalesActualBalance, getCategories, getMainCategories, getSettings, isHqHost } from '../services/api';
+import { tillItems, soldAtFits } from '../ux/itemRules';
+import { branchKind } from '../ux/branchType';
 import CategoryFilter from '../components/CategoryFilter';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
@@ -19,7 +20,9 @@ import { formatStockForProduct } from '../utils/unitFormat';
 import { businessToday } from '../utils/businessDate';
 const SalesInventory = () => {
   const { user, hasPermission } = useAuth();
-  const { symbol: curSym } = useCurrency();
+  const { symbol: curSym, businessType } = useCurrency();
+  // 2026-12-15 — Shop branches hide FUEL cats, Fuel branches hide shop-only.
+  const branchKindHere = branchKind({ hq: isHqHost(), businessType });
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -516,13 +519,20 @@ const SalesInventory = () => {
         </div>
       </div>
 
-      <CategoryFilter
-        categories={allCats}
-        mainCategories={allMains}
-        selectedMainIds={selMainIds}
-        selectedCatIds={selCatIds}
-        onChange={({ mainIds, catIds }) => { setSelMainIds(mainIds); setSelCatIds(catIds); }}
-      />
+      {(() => {
+        const cats  = branchKindHere === 'hq' ? allCats  : allCats.filter(c => soldAtFits(c.sold_at, branchKindHere));
+        const keep  = new Set(cats.map(c => String(c.main_category_id)).filter(Boolean));
+        const mains = branchKindHere === 'hq' ? allMains : allMains.filter(m => keep.has(String(m.id)));
+        return (
+          <CategoryFilter
+            categories={cats}
+            mainCategories={mains}
+            selectedMainIds={selMainIds}
+            selectedCatIds={selCatIds}
+            onChange={({ mainIds, catIds }) => { setSelMainIds(mainIds); setSelCatIds(catIds); }}
+          />
+        );
+      })()}
 
       {/* Subtotals by main category */}
       {(() => {

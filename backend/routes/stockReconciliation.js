@@ -22,12 +22,17 @@ function balanceSQL(location, tenantId, asOf = null) {
       SELECT
         p.id, p.sync_id, p.code, p.name, p.unit, p.alt_unit, p.conversion_factor, p.units_json,
         p.cost_price, p.selling_price,
+        -- 2026-12-15 — expose category + sold_at so the frontend can hide
+        -- fuel items on Shop branches (and vice versa) via sellsHere().
+        p.category_id, p.main_category_id,
+        c.sold_at AS category_sold_at,
         COALESCE(bal.balance, 0) AS system_qty,
         CASE WHEN COALESCE(grn_cost.total_qty, 0) > 0
           THEN ROUND(COALESCE(grn_cost.total_cost, 0) / grn_cost.total_qty, 4)
           ELSE p.cost_price
         END AS avg_cost
       FROM products p
+      LEFT JOIN categories c ON p.category_sync_id = c.sync_id
       LEFT JOIN (
         SELECT product_sync_id, SUM(quantity) AS balance
         FROM stock_movements
