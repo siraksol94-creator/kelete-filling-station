@@ -428,49 +428,39 @@ const SalesInventory = () => {
         </>}
       />
 
-      {/* Summary Cards */}
+      {/* 2026-12-15 — rewrote the summary cards. The old 7-in-a-row flex
+          layout squeezed every label to "T...", "G...", "N..." etc. on all
+          but the widest screens. Now uses a responsive auto-fit grid
+          (min 180px per card) so labels stay legible and the row wraps
+          instead of truncating. Also themed to .k-pr-kpi so this row
+          matches the rest of the Kelete-gold screens. */}
       {(() => {
         const daily = summaryCards.filter(c => !c.monthly);
         const monthly = summaryCards.filter(c => c.monthly);
         const renderCard = (card) => (
-          <div key={card.label} style={{
-            flex: '1 1 0', display: 'flex', alignItems: 'center', gap: 12,
-            padding: '14px 16px', borderRadius: 12,
-            background: card.bg,
-            border: `1.5px solid ${card.border}`,
-            boxShadow: '0 1px 4px rgba(0,0,0,0.06)', minWidth: 0, overflow: 'hidden',
-          }}>
-            <div style={{
-              width: 36, height: 36, borderRadius: 10, flexShrink: 0,
-              background: card.color + '1a', display: 'flex',
-              alignItems: 'center', justifyContent: 'center', color: card.color,
-            }}>
-              {card.icon}
-            </div>
-            <div style={{ minWidth: 0 }}>
-              <div style={{
-                fontSize: 10, color: '#475569', fontWeight: 600,
-                letterSpacing: 0.4, textTransform: 'uppercase', marginBottom: 2,
-                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
-              }}>
-                {card.label}
-              </div>
-              <div style={{ fontSize: 16, fontWeight: 700, color: card.color, lineHeight: 1.2, whiteSpace: 'nowrap' }}>
-                {card.prefix}{card.value}
-              </div>
-            </div>
+          <div key={card.label} className="k-pr-kpi">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <i aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 999, background: card.color, display: 'inline-block' }} />
+              {card.label}
+            </span>
+            <strong style={card.color !== '#15803d' && card.color !== '#2563eb' && card.color !== '#7c3aed' && card.color !== '#0369a1' && card.color !== '#b45309' ? { color: card.color } : undefined}>
+              {card.prefix}{card.value}
+            </strong>
           </div>
         );
+        const gridStyle = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 };
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 24 }}>
-            <div style={{ display: 'flex', gap: 10 }}>
+            <div style={gridStyle}>
               {daily.map(renderCard)}
             </div>
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
               <div style={{ fontSize: 10, fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5, whiteSpace: 'nowrap' }}>
                 {filterDate.slice(0, 7)} MTD
               </div>
-              {monthly.map(c => renderCard(c))}
+              <div style={{ ...gridStyle, flex: 1 }}>
+                {monthly.map(c => renderCard(c))}
+              </div>
             </div>
           </div>
         );
