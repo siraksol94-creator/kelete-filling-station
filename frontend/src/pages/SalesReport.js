@@ -2280,22 +2280,30 @@ const SalesReport = () => {
               <h3>Sales by Item</h3>
               <span style={{ fontSize: 13, color: '#64748b' }}>{filteredItems.length} products</span>
             </div>
-            {subs.length > 1 && (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 16px 16px' }}>
-                {subs.map(s => (
-                  <div key={s.name} style={{
-                    padding: '6px 12px', borderRadius: 8,
-                    background: (s.color || '#64748b') + '15',
-                    border: `1px solid ${(s.color || '#64748b')}40`, fontSize: 12,
-                  }}>
-                    <span style={{ color: s.color, fontWeight: 700 }}>{s.name}:</span>
-                    <span style={{ marginLeft: 6, color: '#334155', fontWeight: 600 }}>
-                      qty {(parseFloat(s.qty)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})} · {curSym}{(parseFloat(s.revenue)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+            {subs.length > 1 && (() => {
+              // Match the By Payment tab's stat-card look so both tabs
+              // read as the same page: uppercase label, prominent value,
+              // small qty line.
+              const subTotal = subs.reduce((t, s) => t + (parseFloat(s.revenue) || 0), 0);
+              const fmtK = (n) => `${curSym}${(parseFloat(n)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+              const pct = (n) => subTotal > 0 ? `${((n / subTotal) * 100).toFixed(1)}% of revenue` : '0% of revenue';
+              return (
+                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(subs.length, 4)}, 1fr)`, gap: 14, padding: '16px 20px' }}>
+                  {subs.map(s => {
+                    const c = s.color || '#64748b';
+                    return (
+                      <div key={s.name} style={{ padding: '14px 16px', borderRadius: 12, background: c + '15', border: `1.5px solid ${c}40` }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: c, textTransform: 'uppercase', letterSpacing: 0.5 }}>{s.name}</div>
+                        <div style={{ fontSize: 22, fontWeight: 800, color: c, marginTop: 4 }}>{fmtK(s.revenue)}</div>
+                        <div style={{ fontSize: 11, color: c, opacity: 0.75, marginTop: 2 }}>
+                          qty {(parseFloat(s.qty)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})} · {pct(s.revenue)}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
             {itemSummaryLoading ? (
               <div style={{ textAlign: 'center', padding: 40, color: '#64748b' }}>{t('loading')}</div>
             ) : filteredItems.length === 0 ? (
