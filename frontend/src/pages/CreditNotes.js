@@ -1452,11 +1452,6 @@ const CreditNotes = () => {
                         Default deposit {curSym}{parseFloat(defaultDeposit).toFixed(2)} (System Settings)
                       </span>
                     )}
-                    {reason === 'Goods Return' && (
-                      <span style={{ fontSize: 10, color: '#9a3412', background: '#ffedd5', border: '1px solid #fed7aa', borderRadius: 6, padding: '2px 8px' }}>
-                        Value fills from the invoice (VAT incl ÷ qty), else the last invoice
-                      </span>
-                    )}
                   </div>
                   <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: 8, marginBottom: 8, background: '#f8fafc' }}>
                     {(() => {
