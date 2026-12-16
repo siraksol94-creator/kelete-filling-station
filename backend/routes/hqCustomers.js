@@ -8,10 +8,30 @@ const express = require('express');
 const router = express.Router();
 const jwt = require('jsonwebtoken');
 const { randomUUID } = require('crypto');
-const { listTenants } = require('../config/masterDb');
+const { listTenants, masterDb } = require('../config/masterDb');
 const { getTenantDb } = require('../config/tenantDb');
 const { getJwtSecret } = require('../config/secrets');
 const businessTime = require('../config/businessTime');
+
+// Same resolver middleware/tenant.js uses — masters.branches wins, then
+// per-branch sync_config, then any existing row's tenant_id. Needed so an
+// HQ-created customer carries the SAME tenant_id the branch filters by on
+// its own Customers screen; otherwise the row sits in the DB unseen.
+function resolveRealTenantId(slug, branchDb) {
+  try {
+    const r = masterDb?.prepare('SELECT tenant_id FROM branches WHERE slug = ? LIMIT 1').get(slug);
+    if (r?.tenant_id) return r.tenant_id;
+  } catch (_) {}
+  try {
+    const r = branchDb.prepare("SELECT value FROM sync_config WHERE key = 'tenant_id' OR key = ? ORDER BY (key = 'tenant_id') DESC LIMIT 1").get(`tenant:${slug}`);
+    if (r?.value) return r.value;
+  } catch (_) {}
+  try {
+    const r = branchDb.prepare("SELECT tenant_id FROM products WHERE tenant_id IS NOT NULL AND tenant_id != '' LIMIT 1").get();
+    if (r?.tenant_id) return r.tenant_id;
+  } catch (_) {}
+  return null;
+}
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -125,6 +145,12 @@ router.post('/', hqAuth, (req, res) => {
     let bdb;
     try { bdb = getTenantDb(slug); } catch (_) { return res.status(404).json({ error: 'Branch not reachable' }); }
 
+    // The branch filters its own customers by tenant_id = JWT tenantId. That
+    // JWT value is NOT the URL slug — it is the real tenant_id stored in
+    // master.branches (or sync_config on older books). Using the slug here
+    // would write a row the branch cannot see. v1.13.235c.
+    const realTenantId = resolveRealTenantId(slug, bdb) || slug;
+
     const info = bdb.prepare(
       `INSERT INTO customers (name, type, phone, email, address, tpin,
          credit_limit, payment_terms_days, credit_status, opening_balance,
@@ -140,7 +166,7 @@ router.post('/', hqAuth, (req, res) => {
       parseInt(payment_terms_days || 0),
       credit_status || 'Active',
       parseFloat(opening_balance || 0),
-      randomUUID(), slug, null, null, slug
+      randomUUID(), realTenantId, null, null, slug
     );
     const row = bdb.prepare('SELECT * FROM customers WHERE id = ?').get(info.lastInsertRowid);
     const b = about(t, bdb);

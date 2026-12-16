@@ -2943,6 +2943,31 @@ function initTenantDb(db) {
     console.warn('[customers.home_branch_slug] backfill skipped:', e.message);
   }
 
+  // v1.13.235c — repair: the first HQ "New Customer" build stamped the row's
+  // tenant_id with the URL slug (e.g. "greateastshop") instead of the real
+  // tenant_id the branch filters by (lives in sync_config.tenant_id). The
+  // customer existed in the file but the branch's own Customers screen filtered
+  // it out. Opportunistic one-shot repair: if a row's tenant_id matches a URL
+  // slug via home_branch_slug AND this tenant has a real tenant_id in its own
+  // sync_config, rewrite the row to that real tenant_id.
+  try {
+    const real = db.prepare("SELECT value FROM sync_config WHERE key = 'tenant_id' LIMIT 1").get();
+    if (real?.value) {
+      const fx = db.prepare(`
+        UPDATE customers
+           SET tenant_id = ?, synced = 0, updated_at = datetime('now')
+         WHERE tenant_id = home_branch_slug
+           AND home_branch_slug IS NOT NULL
+           AND tenant_id != ?
+      `).run(real.value, real.value);
+      if (fx.changes > 0) {
+        console.log(`[customers.tenant_id] repaired ${fx.changes} HQ-created row(s)`);
+      }
+    }
+  } catch (e) {
+    console.warn('[customers.tenant_id] repair skipped:', e.message);
+  }
+
   // v1.13.128j — Fiscal snapshot columns on order_items. A tax invoice
   // MUST be immutable: once issued, reprints and reports must show the
   // exact figures the customer saw at the time of sale, regardless of
