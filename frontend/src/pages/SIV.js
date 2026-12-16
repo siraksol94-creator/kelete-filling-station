@@ -13,13 +13,14 @@ import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
 import { FiPlus, FiFileText, FiCalendar, FiTrendingDown, FiClock, FiTrash2, FiX, FiPrinter, FiEye, FiEdit2, FiUpload, FiChevronDown, FiChevronRight } from 'react-icons/fi';
 import { matchTokens } from '../utils/tokenSearch';
 import { businessToday } from '../utils/businessDate';
+import { stationFirstOfMonth } from '../utils/zambiaTime';
 
 const defaultStats = { totalSIVs: 0, thisMonth: 0, totalValue: 0, pending: 0 };
 const emptyItem = () => ({ product_id: '', product_text: '', quantity: '', unit_price: '', total_price: 0, unit: '' });
 
 const DEFAULT_DEPARTMENTS = ['SALES DEPARTMENT', 'PRODUCTION', 'KITCHEN', 'MANAGEMENT', 'DELIVERY'];
 const todayStr = businessToday();
-const firstOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0];
+const firstOfMonth = stationFirstOfMonth(); // was local midnight → ISO: the 30th/31st of last month on a UTC+2 till
 
 const SIV = () => {
   const { t } = useLanguage();

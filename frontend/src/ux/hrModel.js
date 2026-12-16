@@ -1,6 +1,7 @@
 // HR & Payroll helpers for the screen and the payslip print (pure; tested in
 // tests/ux/hrModel.test.js). The arithmetic itself is on the server
 // (backend/services/hrPayroll.js); this only labels and lays it out.
+import { businessToday } from '../utils/businessDate';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -64,7 +65,7 @@ export function payslipsHtml(lines, { business = 'Kelete', period, final, staff 
     for (const a of d.advances || []) if (a.instalment > 0) deductions.push([`${a.kind} repayment${a.reason ? ` — ${a.reason}` : ''}`, a.instalment]);
     for (const o of d.other_deductions || []) deductions.push([`Deduction${o.note ? ` — ${o.note}` : ''}`, o.amount]);
     const totalDed = deductions.reduce((t, [, amt]) => t + Number(amt || 0), 0);
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = businessToday(); // the station's day (2026-12-16)
     return `
       <section class="slip">
         <header>

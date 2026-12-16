@@ -16,6 +16,7 @@ import { useAuth } from '../context/AuthContext';
 import { useSort, SortTh } from '../components/SortableTable';
 import { usePurchaseTrace, TraceSearchBox, TracePanel, TrackButton } from '../components/PurchaseTrace';
 import { businessToday } from '../utils/businessDate';
+import { fmtServerTime } from '../utils/zambiaTime';
 
 const fmtMoney = (n) => `K${parseFloat(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const todayISO = () => businessToday();
@@ -293,7 +294,7 @@ export default function HqGrnArchive() {
                       })()}
                     </td>
                     <td style={{ ...td, fontSize: 11, color: '#64748b' }}>
-                      {g.confirmed_at ? new Date(g.confirmed_at).toLocaleString() : '—'}
+                      {fmtServerTime(g.confirmed_at)}
                       {g.confirmed_by_name ? <div style={{ color: '#64748b' }}>{g.confirmed_by_name}</div> : null}
                     </td>
                     <td style={td}>
@@ -391,7 +392,7 @@ function DetailsModal({ state, onClose, canVoid, voiding, onVoid }) {
         <div style={{ padding: 16, overflowY: 'auto', flex: 1 }}>
           {voidedAt && (
             <div style={{ marginBottom: 14, padding: '10px 14px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, color: '#991b1b', fontSize: 13 }}>
-              <strong>VOIDED</strong>{voidedBy ? ` by ${voidedBy}` : ''} · {new Date(voidedAt).toLocaleString()}
+              <strong>VOIDED</strong>{voidedBy ? ` by ${voidedBy}` : ''} · {fmtServerTime(voidedAt)}
               {voidReason && <div style={{ marginTop: 3 }}>Reason: {voidReason}</div>}
             </div>
           )}
@@ -423,7 +424,7 @@ function DetailsModal({ state, onClose, canVoid, voiding, onVoid }) {
                   value={confirmedByBranch || '—'}
                   extra={confirmedAtBranch && (
                     <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
-                      <FiClock size={10} style={{ verticalAlign: 'middle' }}/> {new Date(confirmedAtBranch).toLocaleString()}
+                      <FiClock size={10} style={{ verticalAlign: 'middle' }}/> {fmtServerTime(confirmedAtBranch)}
                     </div>
                   )}
                 />
@@ -432,7 +433,7 @@ function DetailsModal({ state, onClose, canVoid, voiding, onVoid }) {
                   value={generatedByHq || '—'}
                   extra={generatedAt && (
                     <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
-                      <FiClock size={10} style={{ verticalAlign: 'middle' }}/> {new Date(generatedAt).toLocaleString()}
+                      <FiClock size={10} style={{ verticalAlign: 'middle' }}/> {fmtServerTime(generatedAt)}
                     </div>
                   )}
                 />

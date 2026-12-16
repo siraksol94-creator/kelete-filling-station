@@ -95,10 +95,9 @@ const AccountReceivables = () => {
   // Date filter. 2026-09-10 — opens on ALL TIME. A month view leaves out every
   // sale and payment from before the 1st, so a customer who bought on credit
   // last month and has not paid read as owing nothing.
-  const _today = new Date();
-  const _firstOfMonth = `${_today.getFullYear()}-${String(_today.getMonth() + 1).padStart(2, '0')}-01`;
-  // Local date. toISOString() is UTC, which gave yesterday before 02:00 here.
-  const _todayStr = `${_today.getFullYear()}-${String(_today.getMonth() + 1).padStart(2, '0')}-${String(_today.getDate()).padStart(2, '0')}`;
+  // 2026-12-16 — the station's day (Zambia), whatever zone the device is in.
+  const _todayStr = businessToday();
+  const _firstOfMonth = `${_todayStr.slice(0, 8)}01`;
   const [filterFrom, setFilterFrom] = useState('');
   const [filterTo, setFilterTo] = useState('');
 

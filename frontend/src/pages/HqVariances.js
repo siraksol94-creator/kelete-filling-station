@@ -10,6 +10,7 @@
 import React, { useEffect, useState } from 'react';
 import { FiRefreshCw, FiAlertTriangle, FiCheckCircle, FiInbox, FiTruck, FiShoppingCart } from 'react-icons/fi';
 import { getHqVariances, resolveTransferVariance } from '../services/api';
+import { fmtServerTime } from '../utils/zambiaTime';
 
 const REASONS = ['', 'Short', 'Damaged', 'Lost'];
 const SOURCES = [
@@ -169,7 +170,7 @@ export default function HqVariances() {
                         {v.notes || '—'}
                       </td>
                       <td style={{ ...td, color: '#64748b', fontSize: 11 }}>
-                        {v.created_at ? new Date(v.created_at).toLocaleString() : '—'}
+                        {fmtServerTime(v.created_at)}
                       </td>
                       <td style={{ ...td, color: '#64748b', fontSize: 11 }}>{v.received_by_name || '—'}</td>
                       <td style={td}>

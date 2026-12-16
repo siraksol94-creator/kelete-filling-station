@@ -84,4 +84,8 @@ function businessDateOf(ts) {
   return isNaN(d) ? s.slice(0, 10) : businessDate(d);
 }
 
-module.exports = { offsetMinutes, now, businessDate, sqlBusinessDate, shiftDateSql, sqlBusinessNow, businessStampUtc, businessDaySql, businessDateOf };
+// The station's IANA zone, for toLocaleString({ timeZone }) on printouts made
+// by the server (2026-12-16). Zambia: UTC+2 all year.
+const STATION_TZ = 'Africa/Lusaka';
+
+module.exports = { STATION_TZ, offsetMinutes, now, businessDate, sqlBusinessDate, shiftDateSql, sqlBusinessNow, businessStampUtc, businessDaySql, businessDateOf };

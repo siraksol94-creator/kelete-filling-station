@@ -4,6 +4,7 @@ import { getHqVatReport, getSettings } from '../services/api';
 import fmtInvoiceNo from '../utils/fmtInvoiceNo';
 import { exportRowsToXlsx, exportRowsToCsv, exportRowsToPdf } from '../utils/exportReport';
 import { businessToday } from '../utils/businessDate';
+import { serverDate, stationFirstOfMonth } from '../utils/zambiaTime';
 
 // 2026-09-12 — HQ consolidated VAT Transaction Report: the depot report
 // (pages/VatReport.js) across every depot. Same columns, same one-row-per-line
@@ -18,12 +19,12 @@ import { businessToday } from '../utils/businessDate';
 // straight into the file without drawing them, led by a "Showing:" row.
 
 const todayStr = businessToday();
-const firstOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0];
+const firstOfMonth = stationFirstOfMonth(); // was local midnight → ISO: the 30th/31st of last month on a UTC+2 till
 
 const fmtMoney = (n) => Number(n || 0).toFixed(2);
 const fmtInt   = (n) => Number(n || 0).toLocaleString();
-const fmtDate  = (d) => d ? new Date(d).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
-const fmtDay   = (d) => d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+const fmtDate  = (d) => d ? serverDate(d)?.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+const fmtDay   = (d) => d ? new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 
 const ACCENT = '#b91c1c';
 const PAGE = 500;

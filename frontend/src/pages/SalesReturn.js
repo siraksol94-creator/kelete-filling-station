@@ -208,7 +208,7 @@ const SalesReturn = () => {
     } catch { setError('Failed to delete.'); }
   };
 
-  const formatDate = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
+  const formatDate = (d) => d ? new Date(d + 'T12:00:00').toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
 
   const filteredEntries = entries.filter(e => {
     const d = (e.date || '').split('T')[0];

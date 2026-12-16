@@ -14,6 +14,7 @@ import CurrencyExchangePanel from '../components/CurrencyExchangePanel';
 import useDepositTarget from '../utils/useDepositTarget';
 import { PageHero, useDialog } from '../ux/ForecourtKit';
 import { fmtK as fmtKwacha } from '../ux/forecourt';
+import { businessToday } from '../utils/businessDate';
 
 const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:5300/api';
 
@@ -76,8 +77,8 @@ const CashReport = () => {
   // "today", which at 00:16 Lusaka time on Jul 3 (= 22:16 UTC Jul 2) still
   // showed "2026-07-02" while Sales Report — using local time — was
   // already on Jul 3. Same builder Sales Report uses (SalesReport.js:12).
-  const _t = new Date();
-  const today = `${_t.getFullYear()}-${String(_t.getMonth()+1).padStart(2,'0')}-${String(_t.getDate()).padStart(2,'0')}`;
+  // 2026-12-16 — the station's day (Zambia), not the device's.
+  const today = businessToday();
   const [date, setDate] = useState(today);
   const [reports, setReports] = useState([]);
   const [saving, setSaving] = useState(false);

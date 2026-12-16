@@ -10,6 +10,7 @@ import { dipProgress } from '../ux/fuelProgress';
 import { Ring } from '../ux/ForecourtKit';
 import { dipBand, fmtSignedL } from '../ux/forecourt';
 import FuelLoader from '../ux/FuelLoader';
+import { stationClock } from '../utils/zambiaTime';
 
 const today = () => businessToday();
 const fmtL = n => Number(n || 0).toLocaleString('en-ZM', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' L';
@@ -19,7 +20,8 @@ export default function TankDips({ embedded = false } = {}) {
   void user;
   const [date, setDate] = useState(today());
   // DAY/NIGHT selector — defaults by current hour (06:00-17:59 = DAY).
-  const defaultType = () => (new Date().getHours() >= 6 && new Date().getHours() < 18) ? 'DAY' : 'NIGHT';
+  // The station's hour, not the device's (2026-12-16).
+  const defaultType = () => { const h = stationClock().hour; return (h >= 6 && h < 18) ? 'DAY' : 'NIGHT'; };
   const [shiftType, setShiftType] = useState(defaultType());
   const [rows, setRows] = useState([]);
   // keyed by join of tank_ids so groups and standalone tanks each have a stable row key
