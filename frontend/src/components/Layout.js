@@ -1250,9 +1250,9 @@ const Layout = () => {
                       <FiCheckCircle className="nav-icon" /> <span>AP Approvals</span>
                     </div>
                   )}
-                  {/* Kelete: Account Receivables moved to the Customers
-                      group below (it's a customer view, not an accounting one). */}
-                  {false && hasPageAccess('AccountReceivables') && (
+                  {/* HQ keeps Account Receivables under Accounting. Branch
+                      moves it to the Customers group (a customer view there). */}
+                  {hq && hasPageAccess('AccountReceivables') && (
                     <div className={`nav-item ${isActive('/accounting/account-receivables') ? 'active' : ''}`} onClick={() => navigate('/accounting/account-receivables')}>
                       <FiFileText className="nav-icon" /> <span>Account Receivables</span>
                     </div>
@@ -1320,7 +1320,7 @@ const Layout = () => {
               <div className={`nav-group-header ${isGroupActive(['/suppliers-customers', '/hq/suppliers', '/accounting/account-receivables']) ? 'active' : ''}`} onClick={() => toggleGroup('suppliersCustomers')}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   <FiUsers className="nav-icon" />
-                  <span>Customers</span>
+                  <span>{hq ? 'Suppliers & Customers' : 'Customers'}</span>
                 </div>
                 <FiChevronDown className={`chevron ${openGroups.suppliersCustomers ? 'open' : ''}`} />
               </div>
@@ -1343,9 +1343,9 @@ const Layout = () => {
                       <FiUser className="nav-icon" /> <span>{t('customers')}</span>
                     </div>
                   )}
-                  {/* Kelete: Account Receivables lives alongside Customers
-                      (moved from Accounting) since it is a customer view. */}
-                  {hasPageAccess('AccountReceivables') && (
+                  {/* Branch keeps Account Receivables alongside Customers (it
+                      is a customer view there). HQ shows AR under Accounting. */}
+                  {!hq && hasPageAccess('AccountReceivables') && (
                     <div className={`nav-item ${isActive('/accounting/account-receivables') ? 'active' : ''}`} onClick={() => navigate('/accounting/account-receivables')}>
                       <FiFileText className="nav-icon" /> <span>Account Receivables</span>
                     </div>
