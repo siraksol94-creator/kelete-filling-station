@@ -151,7 +151,7 @@ router.post('/', hqAuth, (req, res) => {
       ccy, amt, 0, null, notes || null,
       depDate, attachment || null, method,
       target ? target.slug : null, target ? target.name : null,
-      req.user.id, [req.user.first_name, req.user.last_name].filter(Boolean).join(' ') || null
+      req.user.id, ([req.user.first_name, req.user.last_name].filter(Boolean).join(' ') || req.user.name || req.user.email || null)
     );
     const row = masterDb.prepare('SELECT * FROM cash_deposits WHERE sync_id = ?').get(syncId);
     res.status(201).json(row);
@@ -208,7 +208,7 @@ router.put('/:id/confirm', hqAuth, (req, res) => {
     if (row.status !== 'PENDING') return res.status(400).json({ error: `Deposit is already ${row.status}` });
     const refusal = receiverRefusal(req, row);
     if (refusal) return res.status(403).json({ error: refusal });
-    const confirmedByName = [req.user.first_name, req.user.last_name].filter(Boolean).join(' ') || null;
+    const confirmedByName = [req.user.first_name, req.user.last_name].filter(Boolean).join(' ') || req.user.name || req.user.email || null;
     // v1.10.82 — HQ can override deposit_date at confirm time. Cash Book
     // shows the deposit under whatever date HQ picks here (fallback:
     // confirmed_at, then created_at — see routes/cashBook.js:402).
@@ -271,7 +271,7 @@ router.put('/:id/reject', hqAuth, (req, res) => {
     if (row.status !== 'PENDING') return res.status(400).json({ error: `Deposit is already ${row.status}` });
     const refusal = receiverRefusal(req, row);
     if (refusal) return res.status(403).json({ error: refusal });
-    const confirmedByName = [req.user.first_name, req.user.last_name].filter(Boolean).join(' ') || null;
+    const confirmedByName = [req.user.first_name, req.user.last_name].filter(Boolean).join(' ') || req.user.name || req.user.email || null;
     masterDb.prepare(`
       UPDATE cash_deposits
          SET status = 'REJECTED',

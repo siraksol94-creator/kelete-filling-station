@@ -42,7 +42,7 @@ const METHODS = [
 const CONFIRMED_MSG = 'HQ has already confirmed the deposit from this cash report — ask HQ before changing it.';
 
 const round2 = (n) => Math.round((parseFloat(n) || 0) * 100) / 100;
-const nameOf = (u) => [u?.first_name, u?.last_name].filter(Boolean).join(' ') || u?.firstName || u?.email || null;
+const nameOf = (u) => [u?.first_name, u?.last_name].filter(Boolean).join(' ') || u?.firstName || u?.name || u?.email || null;
 
 function available(slug) {
   try {
