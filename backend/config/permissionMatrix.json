@@ -39,7 +39,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 484,
+ "endpoint_count": 486,
  "endpoints": [
   {
    "method": "GET",
@@ -2768,7 +2768,8 @@
     "settings/zra",
     "stock/branch-prices",
     "stock/items",
-    "stock/transfers"
+    "stock/transfers",
+    "suppliers-customers/customers"
    ]
   },
   {
@@ -2792,6 +2793,40 @@
   },
   {
    "method": "GET",
+   "path": "/hq/customers/:p/statement",
+   "perms": [
+    "AccountReceivables:Add",
+    "AccountReceivables:Delete",
+    "AccountReceivables:Edit",
+    "AccountReceivables:View",
+    "Accounting"
+   ],
+   "screens": [
+    "accounting/account-receivables"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hq/customers",
+   "perms": [
+    "AccountReceivables:Add",
+    "AccountReceivables:Delete",
+    "AccountReceivables:Edit",
+    "AccountReceivables:View",
+    "Accounting",
+    "Customers",
+    "Customers:Add",
+    "Customers:Delete",
+    "Customers:Edit",
+    "Customers:View"
+   ],
+   "screens": [
+    "accounting/account-receivables",
+    "suppliers-customers/customers"
+   ]
+  },
+  {
+   "method": "POST",
    "path": "/hq/customers",
    "perms": [
     "Customers",
