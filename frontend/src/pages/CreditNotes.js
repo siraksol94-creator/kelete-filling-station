@@ -9,6 +9,7 @@ import {
 } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
+import { branchKind } from '../ux/branchType';
 import { useLanguage } from '../context/LanguageContext';
 import Toast from '../components/Toast';
 import Portal from '../utils/Portal';
@@ -112,7 +113,11 @@ const formatDate = (d) => {
 
 const CreditNotes = () => {
   const { hasPermission, user: authUser } = useAuth();
-  const { symbol: curSym } = useCurrency();
+  const { symbol: curSym, businessType } = useCurrency();
+  // Branch kind decides which suppliers to offer — a Shop sees Shop suppliers,
+  // a Fuel station sees Fuel suppliers. Unmarked suppliers show on both. HQ
+  // sees every supplier.
+  const branchKindHere = branchKind({ hq: isHqHost(), businessType });
   const { t } = useLanguage();
   // URL params let other pages (GRN list, GRN view modal) deep-link into the
   // "New Credit Note" form pre-filled with their supplier / reference / reason.
@@ -1298,7 +1303,9 @@ const CreditNotes = () => {
                   <select value={supplierId} onChange={e => setSupplierId(e.target.value)}
                     style={{ width: '100%', padding: '9px 10px', border: '1px solid #cbd5e1', borderRadius: 8, fontSize: 13, background: '#fff', boxSizing: 'border-box' }}>
                     <option value="">— Select supplier —</option>
-                    {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    {suppliers
+                      .filter(s => branchKindHere === 'hq' || !s.kind || s.kind === branchKindHere)
+                      .map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
                 </div>
                 <div>
