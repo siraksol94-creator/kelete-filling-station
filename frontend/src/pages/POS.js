@@ -2498,7 +2498,8 @@ const POS = () => {
     // customer sees what they get back. If underpaid, nothing prints
     // below the payment block.
     const changeRow = data.amountReceived >= data.total
-      ? `<tr class="amt"><td>*** CHANGE ***</td><td></td><td></td><td style="text-align:right;">${curSym}${fmt(data.change)}</td></tr>`
+      // 2026-12-16 — change for a mobile money / bank over-payment is cash.
+      ? `<tr class="amt"><td>*** CHANGE${(parseFloat(data.momoReceived || 0) + parseFloat(data.bankReceived || 0)) > 0.001 && parseFloat(data.change || 0) > 0.001 ? ' (CASH)' : ''} ***</td><td></td><td></td><td style="text-align:right;">${curSym}${fmt(data.change)}</td></tr>`
       : '';
 
     const html = `<!DOCTYPE html>
@@ -4010,12 +4011,24 @@ const POS = () => {
                 <div className={`k-pos-change ${enoughPaid ? 'is-ok' : 'is-due'}`}>
                   <div className="k-pos-change-row" aria-live="polite">
                     <span className="k-pos-change-label">
-                      {enoughPaid ? (changeNow > 0.001 ? 'Change due' : 'Paid exactly — no change') : 'Balance due'}
+                      {enoughPaid ? (changeNow > 0.001 ? (isDual ? 'Change due' : 'Change due in cash') : 'Paid exactly — no change') : 'Balance due'}
                     </span>
                     <span className="k-pos-change-amt">
                       {money(enoughPaid ? changeNow : balanceDue)}
                     </span>
                   </div>
+                  {/* 2026-12-16 — paid more on Mobile Money / Bank than the sale
+                      and wants the difference as cash: the change comes out of
+                      the cash drawer. Say so, so the cashier knows the drawer
+                      goes down by it (the Cash Report and pump shift take it
+                      off the cash they expect). */}
+                  {!isDual && enoughPaid && changeNow > 0.001 && (momoNow + bankNow) > 0.001 && (
+                    <div className="k-pos-change-note" style={{ marginTop: 6, fontSize: 12, color: '#166534', lineHeight: 1.4 }}>
+                      Customer paid {money(payNow)} ({[cashNow > 0 ? `${money(cashNow)} cash` : null, momoNow > 0 ? `${money(momoNow)} mobile money` : null, bankNow > 0 ? `${money(bankNow)} bank` : null].filter(Boolean).join(' + ')}).
+                      Give <strong>{money(changeNow)}</strong> back from the cash drawer.
+                      {changeNow > cashNow + 0.001 && ' The cash expected in your drawer goes down by this amount.'}
+                    </div>
+                  )}
                   {/* v1.8.74 — Option B: source currency native, others at BUY rate.
                       If over-payment is in FRA, show exact FRA (no spread loss).
                       Otherwise, show what cashier would count out if converting via buy rate. */}
@@ -4118,8 +4131,12 @@ const POS = () => {
                       : 0;
                     const breakdown = {
                       cash: cashNow, momo: momoNow, bank: bankNow,
-                      keptCcy: netRemaining > 0.001 ? inferredKeptCcy : null,
-                      keptAmt: netRemaining > 0.001 ? keptAmtNative : 0,
+                      // 2026-12-16 — Kwacha-only tills have no change inputs:
+                      // the change shown is handed back in cash, never kept.
+                      // Sending a kept currency here filed every K-only change
+                      // as a "USD over-payment kept in the drawer".
+                      keptCcy: isDual && netRemaining > 0.001 ? inferredKeptCcy : null,
+                      keptAmt: isDual && netRemaining > 0.001 ? keptAmtNative : 0,
                     };
                     setPayModal(null);
                     handleCheckout(breakdown);
@@ -4762,7 +4779,7 @@ const POS = () => {
                 })()}
                 {receiptData.amountReceived >= receiptData.total ? (
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 15, color: '#15803d' }}>
-                    <span>Change</span>
+                    <span>{(parseFloat(receiptData.momoReceived || 0) + parseFloat(receiptData.bankReceived || 0)) > 0.001 && parseFloat(receiptData.change || 0) > 0.001 ? 'Change (cash)' : 'Change'}</span>
                     <span>{money(receiptData.change)}</span>
                   </div>
                 ) : (
