@@ -154,7 +154,9 @@ async function suppliers(call, tanks) {
   const lpl = await mk({ name: 'Lusaka Petroleum Ltd', supplies: 'fuel', tpin: '1000000002', payment_terms: '14 days' });
   await mk({ name: 'Kafue Drinks Distributors', supplies: 'shop', tpin: '1000000003', bank_name: 'Stanbic', bank_account: '9988776655', payment_terms: 'Cash on delivery' });
   await mk({ name: 'Zed Snacks Wholesale', supplies: 'shop', payment_terms: '7 days' });
-  await mk({ name: 'General Supplies Co', supplies: 'both' });
+  // 2026-12-16 — a new supplier is Fuel or Shop goods; "both" is refused
+  // since 2026-12-09 (routes/suppliers.js), which broke this script.
+  await mk({ name: 'General Supplies Co', supplies: 'shop' });
   if (tanks) {
     // Spread over time so Suppliers shows every case of "when is it due":
     //   Copperbelt (30 days): K108,000 45 days ago, part paid → OVERDUE;
@@ -368,7 +370,13 @@ async function main() {
   await suppliers(call, tanks);
 
   const catId = {};
-  for (const c of CATEGORIES) catId[c.key] = (await call('POST', '/api/categories', { name: c.name, color: c.color, sold_at: c.sold_at })).id;
+  // 2026-12-16 — a new category is sold at fuel stations OR shops; "both" is
+  // refused since 2026-12-09 (routes/categories.js). Drinks and snacks go to
+  // whichever kind of place this test database is.
+  for (const c of CATEGORIES) {
+    const soldAt = c.sold_at === 'both' ? (SHOP ? 'shop' : 'fuel') : c.sold_at;
+    catId[c.key] = (await call('POST', '/api/categories', { name: c.name, color: c.color, sold_at: soldAt })).id;
+  }
   let n = 1;
   for (const it of ITEMS) {
     const [base] = it.units;

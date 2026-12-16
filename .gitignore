@@ -53,3 +53,7 @@ frontend/build.rolledback/
 .env.*.local
 .env.local
 .gradle/
+
+# Throw-away TEST database (ops/test-db/make-test-db.js): logins, its own
+# sign-in key and databases. Never commit (2026-12-16).
+/test-data/
