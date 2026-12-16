@@ -99,4 +99,87 @@ router.get('/', hqAuth, (req, res) => {
   }
 });
 
+// GET /api/hq/customers/:syncId/statement?branch=<slug>
+// Opens the chosen branch's own customer-statement logic (orders + payments +
+// opening) and tags every row with the branch name, so the HQ modal can show
+// "Served at" per line. For now customers belong to one branch; when shared
+// customers land, this will loop every branch and merge.
+router.get('/:syncId/statement', hqAuth, (req, res) => {
+  try {
+    const syncId = String(req.params.syncId || '');
+    const branchSlug = String(req.query.branch || '').toLowerCase();
+    if (!syncId || !branchSlug) return res.status(400).json({ error: 'syncId and branch required' });
+    let bdb;
+    try { bdb = getTenantDb(branchSlug); } catch (_) { return res.status(404).json({ error: 'Branch not reachable.' }); }
+    const t = listTenants().find(x => x.slug === branchSlug);
+    const b = t ? about(t, bdb) : { name: branchSlug, kind: 'fuel' };
+
+    const customer = bdb.prepare('SELECT * FROM customers WHERE sync_id = ? AND deleted_at IS NULL').get(syncId);
+    if (!customer) return res.status(404).json({ error: 'Customer not found in that branch.' });
+
+    const orders = bdb.prepare(`
+      SELECT id, order_number,
+             total_amount AS amount,
+             total_amount, COALESCE(amount_received, 0) AS cash_at_sale,
+             COALESCE(cash_received, 0)  AS cash_received,
+             COALESCE(momo_received, 0)  AS momo_received,
+             COALESCE(bank_received, 0)  AS bank_received,
+             created_at AS date, 'order' AS type
+        FROM orders
+       WHERE deleted_at IS NULL AND (status IS NULL OR status != 'Reversed')
+         AND customer_sync_id = ?
+    `).all(customer.sync_id);
+
+    const openingRows = (parseFloat(customer.opening_balance) || 0) !== 0 ? [{
+      id: 0, order_number: null,
+      amount: parseFloat(customer.opening_balance) || 0,
+      total_amount: parseFloat(customer.opening_balance) || 0,
+      cash_at_sale: 0, cash_received: 0, momo_received: 0, bank_received: 0,
+      date: '1970-01-01 00:00:00', type: 'opening',
+    }] : [];
+
+    const arPayments = bdb.prepare(`
+      SELECT cp.id, NULL AS order_number, -cp.amount AS amount, cp.payment_date AS date, 'payment' AS type,
+             cp.payment_method, cp.reference, cp.notes, 'manual' AS source,
+             (SELECT cr.receipt_number FROM cash_receipts cr
+               WHERE cr.sync_id = cp.cash_receipt_sync_id AND cr.deleted_at IS NULL LIMIT 1) AS receipt_number
+        FROM customer_payments cp
+       WHERE cp.deleted_at IS NULL AND cp.customer_sync_id = ?
+    `).all(customer.sync_id);
+
+    const posPayments = orders
+      .filter(o => parseFloat(o.cash_at_sale) > 0.001)
+      .map(o => {
+        const methods = ['cash_received', 'momo_received', 'bank_received'].filter(k => parseFloat(o[k]) > 0);
+        const method = methods.length > 1 ? 'Mixed'
+          : methods[0] === 'cash_received' ? 'Cash'
+          : methods[0] === 'momo_received' ? 'Mobile Money'
+          : methods[0] === 'bank_received' ? 'Bank Transfer'
+          : 'Cash';
+        const cappedAmount = Math.min(parseFloat(o.cash_at_sale), parseFloat(o.total_amount));
+        return {
+          id: -o.id, order_id: o.id, order_number: null,
+          amount: -cappedAmount, date: (o.date || '').slice(0, 10), type: 'payment',
+          payment_method: method, reference: o.order_number, notes: 'Paid at sale',
+          cash_amount: parseFloat(o.cash_received || 0),
+          bank_amount: parseFloat(o.bank_received || 0),
+          momo_amount: parseFloat(o.momo_received || 0),
+          source: 'pos',
+        };
+      });
+
+    const ordersClean = orders.map(({ cash_received, momo_received, bank_received, ...rest }) => rest); // eslint-disable-line no-unused-vars
+    const combined = [...openingRows, ...ordersClean, ...arPayments, ...posPayments]
+      .map(r => ({ ...r, served_at_slug: branchSlug, served_at_name: b.name }))
+      .sort((a, b2) => (a.date < b2.date ? -1 : a.date > b2.date ? 1 : 0));
+
+    let running = 0;
+    combined.forEach(row => { running += parseFloat(row.amount); row.running_balance = running; });
+
+    res.json({ customer: { ...customer, branch_slug: branchSlug, branch_name: b.name }, entries: combined, outstanding: running });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 module.exports = router;

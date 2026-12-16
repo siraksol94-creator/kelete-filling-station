@@ -5,6 +5,7 @@ import {
   getCustomerStatement, createCustomerPayment,
   getCustomerPayments, deleteCustomerPayment,
   getSettings, getOrder, getCurrentFxRate, getCustomerAging,
+  getHqCustomers, getHqCustomerStatement, isHqHost,
 } from '../services/api';
 // UX-11 — debt ageing and credit use; the shared page header.
 import { PageHero } from '../ux/ForecourtKit';
@@ -103,11 +104,17 @@ const AccountReceivables = () => {
 
   const showToast = (msg, type = 'success') => { setToast({ msg, type }); setTimeout(() => setToast(null), 3500); };
 
+  const onHq = isHqHost();
   const fetchAll = useCallback(async () => {
     try {
       const params = { from: filterFrom || undefined, to: filterTo || undefined };
-      const [customersRes, statsRes, paymentsRes] = await Promise.all([
-        getCustomers(params), getArStats(params), getCustomerPayments(params),
+      // At HQ, roll up every branch's customers (each tagged with branch_slug /
+      // branch_name). At a branch, just the branch's own customers.
+      const customersRes = onHq
+        ? await getHqCustomers().then(r => ({ data: Array.isArray(r.data?.customers) ? r.data.customers : [] }))
+        : await getCustomers(params);
+      const [statsRes, paymentsRes] = await Promise.all([
+        getArStats(params), getCustomerPayments(params),
       ]);
       const list = (Array.isArray(customersRes.data) ? customersRes.data : []).map(c => {
         const sold        = parseFloat(c.total_sold    || 0);
@@ -345,7 +352,9 @@ const AccountReceivables = () => {
 
   const openStatement = async (c) => {
     try {
-      const res = await getCustomerStatement(c.id);
+      const res = onHq
+        ? await getHqCustomerStatement(c.sync_id, c.branch_slug)
+        : await getCustomerStatement(c.id);
       // Each customer opens on all time, not on the last one's window.
       setStFrom(''); setStTo('');
       setStatementModal(res.data);
@@ -559,6 +568,7 @@ const AccountReceivables = () => {
             <thead>
               <tr>
                 <th>{t('customer')}</th>
+                {onHq && <th>Branch</th>}
                 <th>{t('creditLimit')}</th>
                 <th className="r">{t('totalSales')} / {t('totalPaid')}</th>
                 <th className="r">{t('balance')}</th>
@@ -568,7 +578,7 @@ const AccountReceivables = () => {
             </thead>
             <tbody>
               {shownRows.length === 0 ? (
-                <tr><td colSpan={6} className="k-ar-empty">{receivablesRows.length === 0 ? t('noReceivables') : `No customers match “${quickDef.label}”${search ? ' and your search' : ''}.`}</td></tr>
+                <tr><td colSpan={onHq ? 7 : 6} className="k-ar-empty">{receivablesRows.length === 0 ? t('noReceivables') : `No customers match “${quickDef.label}”${search ? ' and your search' : ''}.`}</td></tr>
               ) : shownRows.map(r => {
                 const s = statusBadge(r._status);
                 const a = ageById.get(r.id);
@@ -578,7 +588,7 @@ const AccountReceivables = () => {
                 const segs = a ? [['current', '#0e7490'], ['1_30', '#ca8a04'], ['31_60', '#ea580c'], ['61_90', '#dc2626'], ['90_plus', '#7f1d1d']].map(([k, c]) => ({ k, c, v: Math.max(0, Number(a[k]) || 0) })).filter(x => x.v > 0.005) : [];
                 const segTotal = segs.reduce((x, y) => x + y.v, 0);
                 return (
-                  <tr key={r.id}>
+                  <tr key={`${r.branch_slug || 'own'}-${r.id}`}>
                     <td>
                       <div className="k-ar-cust">
                         <span className="k-ar-ava" style={{ background: `hsl(${hue(r.name)} 45% 30%)` }} aria-hidden="true">{initials(r.name)}</span>
@@ -588,6 +598,14 @@ const AccountReceivables = () => {
                         </div>
                       </div>
                     </td>
+                    {onHq && (
+                      <td>
+                        <div className="k-ar-stack">
+                          <div style={{ fontWeight: 600 }}>{r.branch_name || r.branch_slug || '—'}</div>
+                          {r.branch_kind && <div className="k-ar-sub" style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.4, color: r.branch_kind === 'shop' ? '#166534' : '#b45309' }}>{r.branch_kind}</div>}
+                        </div>
+                      </td>
+                    )}
                     <td>
                       {cb ? (
                         <div className="k-cl k-cl-left">
@@ -886,7 +904,7 @@ const AccountReceivables = () => {
         const RANK = { opening: 0, order: 1, payment: 2 };
         const allEvs = entries.map((e, i) => {
           const amt  = parseFloat(e.amount) || 0;
-          const base = { key: `${e.type}-${e.id}-${i}`, date: day(e.date), sortKey: `${day(e.date)} ${RANK[e.type] ?? 3} ${e.date || ''}` };
+          const base = { key: `${e.type}-${e.id}-${i}`, date: day(e.date), sortKey: `${day(e.date)} ${RANK[e.type] ?? 3} ${e.date || ''}`, servedAt: e.served_at_name || null };
           if (e.type === 'opening') {
             return { ...base, kind: 'OB', doc: '—', orderId: null,
                      reference: 'Opening balance — carried over, before this system',
@@ -1145,6 +1163,7 @@ const AccountReceivables = () => {
                       <th style={th('left')}>Doc #</th>
                       <th style={th('left')}>Type</th>
                       <th style={th('left')}>Reference</th>
+                      {onHq && <th style={th('left')}>Served at</th>}
                       <th style={th('right', '#dc2626')}>Debit (+)</th>
                       <th style={th('right', '#16a34a')}>Credit (−)</th>
                       <th style={th('right')}>Balance</th>
@@ -1153,7 +1172,7 @@ const AccountReceivables = () => {
                   <tbody>
                     {stFrom && Math.abs(bf) > 0.001 && (
                       <tr style={{ background: '#fefce8', borderBottom: '1px solid #fde68a' }}>
-                        <td colSpan={4} style={{ padding: '6px 10px', fontStyle: 'italic', color: '#a16207' }}>
+                        <td colSpan={onHq ? 5 : 4} style={{ padding: '6px 10px', fontStyle: 'italic', color: '#a16207' }}>
                           Balance brought forward (before {fmtD(stFrom)})
                         </td>
                         <td colSpan={2}></td>
@@ -1161,7 +1180,7 @@ const AccountReceivables = () => {
                       </tr>
                     )}
                     {rows.length === 0 && (
-                      <tr><td colSpan={7} style={{ textAlign: 'center', padding: 24, color: '#64748b' }}>No transactions in this window.</td></tr>
+                      <tr><td colSpan={onHq ? 8 : 7} style={{ textAlign: 'center', padding: 24, color: '#64748b' }}>No transactions in this window.</td></tr>
                     )}
                     {rows.map(r => {
                       const p = pill(r.kind);
@@ -1179,6 +1198,7 @@ const AccountReceivables = () => {
                             <span style={{ background: p.bg, color: p.fg, padding: '1px 7px', borderRadius: 3, fontSize: 10, fontWeight: 700 }}>{r.kind}</span>
                           </td>
                           <td style={{ padding: '6px 10px', color: r.kind === 'PAY' ? '#64748b' : '#0f172a', fontWeight: r.kind === 'PAY' ? 400 : 700 }}>{r.reference || '—'}</td>
+                          {onHq && <td style={{ padding: '6px 10px', color: '#334155', fontSize: 11 }}>{r.servedAt || cust.branch_name || '—'}</td>}
                           <td style={{ padding: '6px 10px', textAlign: 'right', fontFamily: 'var(--k-font-mono)', color: r.debit > 0 ? '#dc2626' : '#cbd5e1' }}>
                             {r.debit > 0 ? `+${money(r.debit)}` : ''}
                           </td>
