@@ -205,9 +205,9 @@ export default function HqCustomers() {
               </label>
               {formErr && <div role="alert" style={{ gridColumn: '1 / -1', color: '#b91c1c', fontWeight: 700 }}>{formErr}</div>}
             </div>
-            <div style={{ padding: '12px 18px', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="k-fc-btn-ghost" onClick={closeNew} disabled={saving}>Cancel</button>
-              <button type="submit" className="k-fc-btn" disabled={saving}>{saving ? 'Saving…' : 'Create customer'}</button>
+            <div style={{ padding: '12px 18px', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: 10, background: '#f8fafc' }}>
+              <button type="button" onClick={closeNew} disabled={saving} style={btnGhost}>Cancel</button>
+              <button type="submit" disabled={saving} style={btnPrimary}>{saving ? 'Saving…' : 'Create customer'}</button>
             </div>
           </form>
         </div>
@@ -224,5 +224,7 @@ function blankForm() {
   };
 }
 const lbl = { fontSize: 12, fontWeight: 700, color: '#475569', marginBottom: 4 };
-const inp = { width: '100%', minHeight: 38, padding: '6px 10px', border: '1px solid #cbd5e1', borderRadius: 8, boxSizing: 'border-box' };
+const inp = { width: '100%', minHeight: 38, padding: '6px 10px', border: '1px solid #cbd5e1', borderRadius: 8, boxSizing: 'border-box', background: '#fff', color: '#0f172a' };
 const help = { fontSize: 11, color: '#64748b', marginTop: 4 };
+const btnPrimary = { display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 38, padding: '0 16px', border: '1px solid #15803d', borderRadius: 8, background: '#16a34a', color: '#fff', fontWeight: 700, fontSize: 14, cursor: 'pointer' };
+const btnGhost = { display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 38, padding: '0 14px', border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff', color: '#334155', fontWeight: 700, fontSize: 14, cursor: 'pointer' };
