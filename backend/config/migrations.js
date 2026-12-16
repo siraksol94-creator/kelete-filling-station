@@ -2921,6 +2921,28 @@ function initTenantDb(db) {
   addCol('customers', 'zra_registered_at', 'TEXT');
   addCol('customers', 'zra_last_error',    'TEXT');
 
+  // v1.13.235 — Home branch tag on customers. Needed for the shared-pool
+  // model where shop customers are visible to all shop branches and HQ,
+  // but never crossed into fuel branches (and vice versa). The home branch
+  // is the branch the customer was first registered at; it decides pool
+  // visibility (via the branch's business type) and serves as the default
+  // branch when HQ reports on a customer. Backfill existing rows with
+  // their own tenant_id since that is the branch they were created at.
+  addCol('customers', 'home_branch_slug', 'TEXT');
+  try {
+    const bf = db.prepare(`
+      UPDATE customers
+         SET home_branch_slug = tenant_id
+       WHERE home_branch_slug IS NULL
+         AND tenant_id IS NOT NULL
+    `).run();
+    if (bf.changes > 0) {
+      console.log(`[customers.home_branch_slug] backfilled ${bf.changes} row(s)`);
+    }
+  } catch (e) {
+    console.warn('[customers.home_branch_slug] backfill skipped:', e.message);
+  }
+
   // v1.13.128j — Fiscal snapshot columns on order_items. A tax invoice
   // MUST be immutable: once issued, reprints and reports must show the
   // exact figures the customer saw at the time of sale, regardless of

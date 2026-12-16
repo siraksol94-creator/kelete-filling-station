@@ -280,6 +280,7 @@ export const confirmDispatch = (id) => api.put(`/orders/${id}/confirm-dispatch`)
 export const getHqCustomers = () => api.get('/hq/customers');
 export const getHqCustomerStatement = (syncId, branchSlug) =>
   api.get(`/hq/customers/${encodeURIComponent(syncId)}/statement`, { params: { branch: branchSlug } });
+export const createHqCustomer = (payload) => api.post('/hq/customers', payload);
 export const getHqBranches = () => api.get('/hq/branches');
 // 2026-09-12 — every depot's PVs in one read-only list (HQ "All Depots" tab).
 export const getHqPaymentVouchers = (params) => api.get('/hq/payment-vouchers', { params });

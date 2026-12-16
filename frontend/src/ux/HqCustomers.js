@@ -1,14 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FiUsers, FiSearch, FiExternalLink, FiRefreshCw } from 'react-icons/fi';
-import { getHqCustomers, setHqBranch } from '../services/api';
+import { FiUsers, FiSearch, FiExternalLink, FiRefreshCw, FiPlus, FiX } from 'react-icons/fi';
+import { getHqCustomers, setHqBranch, getHqBranches, createHqCustomer } from '../services/api';
 import { PageHero } from './ForecourtKit';
 import { matchTokens } from '../utils/tokenSearch';
 import { businessToday } from '../utils/businessDate';
 
 // 2026-12-09 — Customers at Head Office: every branch's customers in one list
-// with what each owes that branch. A customer is still kept and edited in its
-// own branch's books, so this list is read-only: "Open" views that branch and
-// shows its Customers screen.
+// with what each owes that branch. HQ can CREATE a customer (2026-12-16, Phase
+// 1 of the shared-pool model), but the customer must be assigned to one home
+// branch; HQ itself never owns customers. Editing stays at the branch (Open).
 const K = (n) => `${Number(n) < 0 ? '−' : ''}K${Math.abs(Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default function HqCustomers() {
@@ -18,11 +18,57 @@ export default function HqCustomers() {
   const [branch, setBranch] = useState('all');
   const [only, setOnly] = useState('all');   // all | owing | overdue | over
 
+  const [showNew, setShowNew] = useState(false);
+  const [branches, setBranches] = useState([]);   // for the home-branch dropdown
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState(blankForm());
+  const [formErr, setFormErr] = useState('');
+
   const load = () => {
     setErr('');
     getHqCustomers().then((r) => setData(r.data)).catch((e) => setErr(e.response?.data?.error || 'Customers could not be loaded.'));
   };
   useEffect(load, []);
+
+  const openNew = () => {
+    setFormErr('');
+    setForm(blankForm());
+    setShowNew(true);
+    // Lazy-load the branch list the first time the dialog opens.
+    if (branches.length === 0) {
+      getHqBranches().then((r) => setBranches((r.data?.branches || []).filter(b => String(b.slug || '').toLowerCase() !== 'local-only')))
+        .catch(() => {/* dialog will warn via empty dropdown */});
+    }
+  };
+  const closeNew = () => { if (!saving) setShowNew(false); };
+
+  const save = async (e) => {
+    e?.preventDefault?.();
+    setFormErr('');
+    if (!form.name.trim()) { setFormErr('Name is required.'); return; }
+    if (!form.home_branch_slug) { setFormErr('Please pick a home branch.'); return; }
+    setSaving(true);
+    try {
+      await createHqCustomer({
+        name: form.name.trim(),
+        type: form.type,
+        phone: form.phone.trim() || null,
+        email: form.email.trim() || null,
+        address: form.address.trim() || null,
+        tpin: form.tpin.trim() || null,
+        credit_limit: parseFloat(form.credit_limit || 0),
+        payment_terms_days: parseInt(form.payment_terms_days || 0),
+        opening_balance: parseFloat(form.opening_balance || 0),
+        home_branch_slug: form.home_branch_slug,
+      });
+      setShowNew(false);
+      load();
+    } catch (ex) {
+      setFormErr(ex.response?.data?.error || 'Could not save customer.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const rows = useMemo(() => (data?.customers || []).filter((c) =>
     (branch === 'all' || c.branch_slug === branch)
@@ -34,8 +80,13 @@ export default function HqCustomers() {
   return (
     <div className="k-page" style={{ padding: 24 }}>
       <PageHero icon={<FiUsers />} title="Customers" date={businessToday()}
-        subtitle="Every branch's customers and what each owes. Add or change a customer in its branch (Open)."
-        actions={<button type="button" className="k-fc-btn-ghost" onClick={load}><FiRefreshCw /> Refresh</button>} />
+        subtitle="Every branch's customers and what each owes. Add a new customer from here (assign to a branch) or Open to edit."
+        actions={
+          <>
+            <button type="button" className="k-fc-btn" onClick={openNew} style={{ marginRight: 8 }}><FiPlus /> New Customer</button>
+            <button type="button" className="k-fc-btn-ghost" onClick={load}><FiRefreshCw /> Refresh</button>
+          </>
+        } />
       {err && <p role="alert" style={{ color: '#b91c1c', fontWeight: 700 }}>{err}</p>}
       {data && (
         <>
@@ -86,6 +137,92 @@ export default function HqCustomers() {
           )}
         </>
       )}
+
+      {showNew && (
+        <div role="dialog" aria-modal="true" aria-labelledby="hq-new-cust-title"
+             onClick={closeNew}
+             style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', zIndex: 2000, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '6vh 16px' }}>
+          <form onClick={(e) => e.stopPropagation()} onSubmit={save}
+                style={{ background: '#fff', borderRadius: 14, boxShadow: '0 20px 60px rgba(15,23,42,0.35)', maxWidth: 560, width: '100%', overflow: 'hidden' }}>
+            <div style={{ padding: '14px 18px', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <h3 id="hq-new-cust-title" style={{ margin: 0, fontSize: 17 }}>New customer</h3>
+              <button type="button" aria-label="Close" onClick={closeNew} disabled={saving}
+                      style={{ background: 'transparent', border: 0, cursor: 'pointer', color: '#64748b' }}><FiX size={20} /></button>
+            </div>
+            <div style={{ padding: 18, display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+              <label style={{ gridColumn: '1 / -1' }}>
+                <div style={lbl}>Name *</div>
+                <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required autoFocus style={inp} />
+              </label>
+              <label style={{ gridColumn: '1 / -1' }}>
+                <div style={lbl}>Home branch *</div>
+                <select value={form.home_branch_slug} onChange={(e) => setForm({ ...form, home_branch_slug: e.target.value })} required style={inp}>
+                  <option value="">— pick a branch —</option>
+                  {branches.map((b) => (
+                    <option key={b.slug} value={b.slug}>
+                      {b.name} {b.business_type === 'grocery' ? '(shop)' : '(fuel)'}
+                    </option>
+                  ))}
+                </select>
+                <div style={help}>The customer will be created in this branch's books. Branches of the same kind (shop/fuel) will see them once the shared pool is turned on.</div>
+              </label>
+              <label>
+                <div style={lbl}>Phone</div>
+                <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} style={inp} />
+              </label>
+              <label>
+                <div style={lbl}>Type</div>
+                <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })} style={inp}>
+                  <option value="Regular">Regular</option>
+                  <option value="Retail">Retail</option>
+                  <option value="Wholesale">Wholesale</option>
+                </select>
+              </label>
+              <label style={{ gridColumn: '1 / -1' }}>
+                <div style={lbl}>Address</div>
+                <input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} style={inp} />
+              </label>
+              <label>
+                <div style={lbl}>Email</div>
+                <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} style={inp} />
+              </label>
+              <label>
+                <div style={lbl}>TPIN</div>
+                <input value={form.tpin} onChange={(e) => setForm({ ...form, tpin: e.target.value })} style={inp} />
+              </label>
+              <label>
+                <div style={lbl}>Credit limit (K)</div>
+                <input type="number" min="0" step="0.01" value={form.credit_limit} onChange={(e) => setForm({ ...form, credit_limit: e.target.value })} style={inp} />
+              </label>
+              <label>
+                <div style={lbl}>Payment terms (days)</div>
+                <input type="number" min="0" step="1" value={form.payment_terms_days} onChange={(e) => setForm({ ...form, payment_terms_days: e.target.value })} style={inp} />
+              </label>
+              <label style={{ gridColumn: '1 / -1' }}>
+                <div style={lbl}>Opening balance (K)</div>
+                <input type="number" step="0.01" value={form.opening_balance} onChange={(e) => setForm({ ...form, opening_balance: e.target.value })} style={inp} />
+                <div style={help}>Carry-over they owe from before; positive = customer owes.</div>
+              </label>
+              {formErr && <div role="alert" style={{ gridColumn: '1 / -1', color: '#b91c1c', fontWeight: 700 }}>{formErr}</div>}
+            </div>
+            <div style={{ padding: '12px 18px', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="k-fc-btn-ghost" onClick={closeNew} disabled={saving}>Cancel</button>
+              <button type="submit" className="k-fc-btn" disabled={saving}>{saving ? 'Saving…' : 'Create customer'}</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
+
+function blankForm() {
+  return {
+    name: '', type: 'Regular', phone: '', email: '', address: '', tpin: '',
+    credit_limit: '', payment_terms_days: '', opening_balance: '',
+    home_branch_slug: '',
+  };
+}
+const lbl = { fontSize: 12, fontWeight: 700, color: '#475569', marginBottom: 4 };
+const inp = { width: '100%', minHeight: 38, padding: '6px 10px', border: '1px solid #cbd5e1', borderRadius: 8, boxSizing: 'border-box' };
+const help = { fontSize: 11, color: '#64748b', marginTop: 4 };
