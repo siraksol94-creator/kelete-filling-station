@@ -380,13 +380,12 @@ const CreditNotes = () => {
   )) || null;
   const invoiceLineFor = (p) => lineIn(grnLines, p);
 
-  // The picker's list: the invoice's items first, then everything else, so
-  // an item returned that was never on this invoice can still be found.
+  // The picker's list: when an invoice is picked, only the items on that
+  // invoice. Nothing else — a Goods Return against an invoice can only return
+  // what the invoice billed.
   const pickerProducts = useMemo(() => {
     if (grnLines.length === 0) return products;
-    const on = [], off = [];
-    for (const p of products) (lineIn(grnLines, p) ? on : off).push(p);
-    return [...on, ...off];
+    return products.filter(p => lineIn(grnLines, p));
     // eslint-disable-next-line
   }, [products, grnLines]);
   const invoiceTag = (p) => {
@@ -1449,7 +1448,6 @@ const CreditNotes = () => {
                     {reason === 'Goods Return' && (
                       <span style={{ fontSize: 10, color: '#9a3412', background: '#ffedd5', border: '1px solid #fed7aa', borderRadius: 6, padding: '2px 8px' }}>
                         Value fills from the invoice (VAT incl ÷ qty), else the last invoice
-                        {defaultDeposit > 0 ? ` · crates & empties at ${curSym}${parseFloat(defaultDeposit).toFixed(2)}` : ''}
                       </span>
                     )}
                   </div>

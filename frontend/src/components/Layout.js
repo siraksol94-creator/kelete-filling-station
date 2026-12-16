@@ -1326,9 +1326,9 @@ const Layout = () => {
               </div>
               {openGroups.suppliersCustomers && (
                 <div className="nav-children">
-                  {/* Kelete: Suppliers hidden from this group; it is now
-                      a customer-side group only. HQ Suppliers also hidden. */}
-                  {false && hq && hasPageAccess('HQSuppliers') && (
+                  {/* Kelete: branch-level Suppliers hidden (procurement lives
+                      at HQ). HQ Suppliers menu stays. */}
+                  {hq && hasPageAccess('HQSuppliers') && (
                     <div className={`nav-item ${isActive('/hq/suppliers') ? 'active' : ''}`} onClick={() => navigate('/hq/suppliers')}>
                       <FiUsers className="nav-icon" /> <span>HQ Suppliers</span>
                     </div>
