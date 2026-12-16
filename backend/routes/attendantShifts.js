@@ -1,5 +1,8 @@
 const router = require('express').Router();
 const { posOnShifts, shiftExpectedCash } = require('../services/shiftPos');
+// 2026-12-16 — overnight shifts: length, shifts covered, overdue warning.
+const shiftSpan = require('../services/shiftSpan');
+const withSpan = (row) => (row ? Object.assign(row, shiftSpan.describe(row)) : row);
 const db = require('../config/database');
 const { recordTankMovement } = require('../config/fuelSchema');
 // F4 — shared shift controls (approval lock, one nozzle per open shift).
@@ -47,7 +50,7 @@ router.get('/', auth, (req, res) => {
     // the till's own mobile money / card sales).
     const rows = db.prepare(sql).all(...params);
     const fuelOf = db.prepare('SELECT COALESCE(SUM(expected_cash), 0) AS t FROM shift_nozzle_readings WHERE shift_id = ?');
-    for (const r of rows) r.gross_total = Number((Number(fuelOf.get(r.id).t) + posOnShifts(db, [r.id]).gross).toFixed(2));
+    for (const r of rows) { r.gross_total = Number((Number(fuelOf.get(r.id).t) + posOnShifts(db, [r.id]).gross).toFixed(2)); withSpan(r); }
     res.json(rows);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -63,6 +66,7 @@ router.get('/current', auth, (req, res) => {
        LIMIT 1
     `).get(req.user.id);
     if (!row) return res.json(null);
+    withSpan(row);
     row.readings = db.prepare(`
       SELECT snr.*, n.code AS nozzle_code, p.code AS pump_code,
              fg.name AS grade_name, fg.color AS grade_color
@@ -134,6 +138,7 @@ router.get('/daily-rollup', auth, (req, res) => {
       s.pos_cash        = posSums.cash;
 
       s.shift_type = s.shift_type || 'DAY';
+      withSpan(s);
       s.approval = db.prepare(`
         SELECT a.*, u.first_name || ' ' || u.last_name AS approved_by_name
           FROM fuel_shift_approvals a
@@ -311,6 +316,17 @@ router.get('/day-summary', auth, (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// 2026-12-16 — shifts worked per attendant over a range of trading days. A
+// shift that ran 17:00 → 09:00 counts as 2 (services/shiftSpan.js).
+router.get('/shifts-worked', auth, (req, res) => {
+  try {
+    const today = businessTime.businessDate();
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from || '')) ? req.query.from : today;
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to || '')) ? req.query.to : from;
+    res.json({ from, to, attendants: shiftSpan.shiftsWorked(db, from, to) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 router.get('/:id', auth, (req, res) => {
   const row = db.prepare(`
     SELECT s.*, u.first_name || ' ' || u.last_name AS attendant_name
@@ -319,6 +335,7 @@ router.get('/:id', auth, (req, res) => {
      WHERE s.id = ?
   `).get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Not found' });
+  withSpan(row);
   row.readings = db.prepare(`
     SELECT snr.*, n.code AS nozzle_code, p.code AS pump_code,
            n.tank_id, t.code AS tank_code,
@@ -629,7 +646,7 @@ router.post('/:id/finalize', auth, (req, res) => {
     const approved = db.prepare(`
       SELECT 1 FROM fuel_shift_approvals
        WHERE approval_date = DATE(?) AND shift_type = COALESCE(?, 'DAY')
-    `).get(shift.opened_at, shift.shift_type);
+    `).get(shift.shift_date || shift.opened_at, shift.shift_type);  // its trading day, not the UTC date
     if (approved) throw new Error(`${shift.shift_type || 'DAY'} shift is approved — un-approve on Fuel Cash Report first.`);
     const { payment_cash = 0, payment_mobile = 0, payment_swipes = 0, payment_other = null, notes = '' } = req.body;
     const gross = db.prepare("SELECT COALESCE(SUM(expected_cash),0) AS t FROM shift_nozzle_readings WHERE shift_id = ?").get(req.params.id).t;

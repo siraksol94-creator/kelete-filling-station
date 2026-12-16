@@ -39,7 +39,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 484,
+ "endpoint_count": 486,
  "endpoints": [
   {
    "method": "GET",
@@ -446,6 +446,20 @@
   {
    "method": "POST",
    "path": "/attendant-shifts/open",
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
+   "screens": [
+    "fuel/shifts"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/attendant-shifts/shifts-worked",
    "perms": [
     "Fuel",
     "Fuel:Add",
@@ -2792,8 +2806,27 @@
   },
   {
    "method": "GET",
+   "path": "/hq/customers/:p/statement",
+   "perms": [
+    "AccountReceivables:Add",
+    "AccountReceivables:Delete",
+    "AccountReceivables:Edit",
+    "AccountReceivables:View",
+    "Accounting"
+   ],
+   "screens": [
+    "accounting/account-receivables"
+   ]
+  },
+  {
+   "method": "GET",
    "path": "/hq/customers",
    "perms": [
+    "AccountReceivables:Add",
+    "AccountReceivables:Delete",
+    "AccountReceivables:Edit",
+    "AccountReceivables:View",
+    "Accounting",
     "Customers",
     "Customers:Add",
     "Customers:Delete",
@@ -2801,6 +2834,7 @@
     "Customers:View"
    ],
    "screens": [
+    "accounting/account-receivables",
     "suppliers-customers/customers"
    ]
   },
