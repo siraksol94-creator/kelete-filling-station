@@ -35,6 +35,9 @@ const AccountPayables = () => {
   const [editingPayment, setEditingPayment] = useState(null); // { id, amount, date, description, paid_from }
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState('');
+  // Statement window on the Supplier Account Breakdown modal. Empty = All Time.
+  const [stmtFrom, setStmtFrom] = useState('');
+  const [stmtTo,   setStmtTo]   = useState('');
 
   // Mobile scroll-lock while any modal is open.
   useModalScrollLock(!!breakdown || !!payModal);
@@ -103,6 +106,7 @@ const AccountPayables = () => {
   const openBreakdown = async (supplier) => {
     setLoadingBreakdown(true);
     setBreakdown({ supplier, grns: [], payments: [] });
+    setStmtFrom(''); setStmtTo('');     // All Time by default
     try {
       const res = await getSupplierBreakdown(supplier.id);
       setBreakdown(res.data);
@@ -168,138 +172,126 @@ const AccountPayables = () => {
     const addr = [businessInfo.business_address, businessInfo.business_phone].filter(Boolean).join('  |  ');
     const supplierName = breakdown.supplier?.supplier_name || breakdown.supplier?.name || '';
     const printedBy = [authUser?.first_name, authUser?.last_name].filter(Boolean).join(' ') || '—';
+    const stmtDateStr = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 
-    const totalPurchases = (breakdown.grns?.reduce((s, g) => s + parseFloat(g.total_amount) + parseFloat(g.cn_amount || 0), 0) || 0)
-      + (breakdown.deliveries?.reduce((s, d) => s + parseFloat(d.total_cost || 0), 0) || 0);
-    const totalPaid = breakdown.payments?.reduce((s, p) => s + parseFloat(p.amount), 0) || 0;
-    const totalCredits = breakdown.credits?.reduce((s, c) => s + parseFloat(c.amount), 0) || 0;
-    // Display convention: positive = we paid more than we owed (advance to supplier),
-    // negative = we still owe. Same formula as the AP supplier list.
-    const balance = totalPaid + totalCredits - totalPurchases;
+    // Build the same unified ledger as the on-screen statement.
+    const rows = [];
+    for (const g of (breakdown.grns || [])) {
+      rows.push({ kind: 'INV', date: g.date, doc: g.grn_number,
+        reference: g.supplier_invoice_number ? `INV# ${g.supplier_invoice_number}` : 'Purchase',
+        debit: parseFloat(g.total_amount) || 0, credit: 0 });
+    }
+    for (const d of (breakdown.deliveries || [])) {
+      rows.push({ kind: 'INV', date: d.date, doc: d.delivery_number,
+        reference: `${Number(d.litres_delivered || 0).toLocaleString()} L ${d.grade_name || 'Fuel'}${d.invoice_number ? ' · inv ' + d.invoice_number : ''}`,
+        debit: parseFloat(d.total_cost) || 0, credit: 0 });
+    }
+    for (const p of (breakdown.payments || [])) {
+      rows.push({ kind: 'PAY', date: p.date, doc: p.payment_number,
+        reference: p.description || `Payment to ${supplierName}`,
+        debit: 0, credit: parseFloat(p.amount) || 0 });
+    }
+    for (const c of (breakdown.credits || [])) {
+      const grnRef = c.grn_sync_id ? ` · GRN ${c.grn_sync_id.slice(-8)}` : '';
+      rows.push({ kind: 'CN', date: c.date, doc: c.credit_note_number,
+        reference: `${c.reason || 'Credit note'}${c.reference ? ' · ' + c.reference : ''}${grnRef}`,
+        debit: 0, credit: parseFloat(c.amount) || 0 });
+    }
+    rows.sort((a, b) => {
+      const ad = String(a.date || ''), bd = String(b.date || '');
+      if (ad !== bd) return ad < bd ? -1 : 1;
+      const rank = { INV: 0, CN: 1, PAY: 2 };
+      return (rank[a.kind] || 0) - (rank[b.kind] || 0);
+    });
+    const visible = rows.filter(r => {
+      const d = String(r.date || '').slice(0, 10);
+      if (stmtFrom && d < stmtFrom) return false;
+      if (stmtTo && d > stmtTo) return false;
+      return true;
+    });
+    let opening = 0;
+    for (const r of rows) {
+      const d = String(r.date || '').slice(0, 10);
+      if (stmtFrom && d >= stmtFrom) break;
+      opening += r.debit - r.credit;
+    }
+    let running = opening;
+    const walked = visible.map(r => { running += r.debit - r.credit; return { ...r, balance: running }; });
+    const totalDebit = visible.reduce((s, r) => s + r.debit, 0);
+    const totalCredit = visible.reduce((s, r) => s + r.credit, 0);
+    const closing = opening + totalDebit - totalCredit;
+    const windowLabel = (!stmtFrom && !stmtTo) ? 'All time'
+      : `${stmtFrom || 'start'} → ${stmtTo || 'today'}`;
+    const kindBg = { INV: '#dcfce7', PAY: '#dbeafe', CN: '#fef3c7' };
+    const kindFg = { INV: '#166534', PAY: '#1d4ed8', CN: '#92400e' };
 
-    const cnRows = (breakdown.credits || []).map((c, i) => `
-      <tr style="border-bottom:1px solid #e2e8f0;background:${i % 2 === 1 ? '#f8fafc' : '#fff'}">
-        <td style="padding:8px 12px">${c.credit_note_number}</td>
-        <td style="padding:8px 12px">${formatDate(c.date)}</td>
-        <td style="padding:8px 12px">${c.reason}</td>
-        <td style="padding:8px 12px">${c.reference || '—'}</td>
-        <td style="padding:8px 12px;text-align:right;font-weight:600">K${fmt(c.amount)}</td>
+    const bodyRows = (Math.abs(opening) > 0.01 ? `
+      <tr style="background:#fffbeb;border-bottom:1px solid #fde68a;font-style:italic;color:#92400e">
+        <td style="padding:7px 10px">—</td>
+        <td style="padding:7px 10px">Opening balance</td>
+        <td style="padding:7px 10px"></td>
+        <td style="padding:7px 10px">Before ${stmtFrom || 'window'}</td>
+        <td style="padding:7px 10px"></td>
+        <td style="padding:7px 10px"></td>
+        <td style="padding:7px 10px;text-align:right;font-weight:700">${curSym}${fmt(opening)}</td>
+      </tr>` : '') + walked.map((r, i) => `
+      <tr style="background:${i % 2 === 1 ? '#f8fafc' : '#fff'};border-bottom:1px solid #e2e8f0">
+        <td style="padding:7px 10px;white-space:nowrap">${formatDate(r.date)}</td>
+        <td style="padding:7px 10px;color:#334155;font-size:10px">${r.doc || ''}</td>
+        <td style="padding:7px 10px"><span style="padding:2px 8px;border-radius:4px;font-size:9px;font-weight:700;background:${kindBg[r.kind]};color:${kindFg[r.kind]}">${r.kind}</span></td>
+        <td style="padding:7px 10px">${r.reference}</td>
+        <td style="padding:7px 10px;text-align:right;color:#15803d;font-weight:${r.debit ? 600 : 400}">${r.debit ? '+' + curSym + fmt(r.debit) : ''}</td>
+        <td style="padding:7px 10px;text-align:right;color:#b91c1c;font-weight:${r.credit ? 600 : 400}">${r.credit ? '−' + curSym + fmt(r.credit) : ''}</td>
+        <td style="padding:7px 10px;text-align:right;font-weight:700;color:${r.balance > 0.01 ? '#b91c1c' : r.balance < -0.01 ? '#15803d' : '#334155'}">${curSym}${fmt(r.balance)}</td>
       </tr>`).join('');
 
-    const grnRows = (breakdown.grns || []).map((g, i) => `
-      <tr style="border-bottom:1px solid #e2e8f0;background:${i % 2 === 1 ? '#f8fafc' : '#fff'}">
-        <td style="padding:8px 12px">${g.grn_number}</td>
-        <td style="padding:8px 12px">${formatDate(g.date)}</td>
-        <td style="padding:8px 12px;text-align:right;font-weight:600">K${fmt(parseFloat(g.total_amount) + parseFloat(g.cn_amount || 0))}</td>
-      </tr>`).join('');
-
-    // 2026-11-28 — fuel deliveries are purchases from this supplier too.
-    const fuelRows = (breakdown.deliveries || []).map((d, i) => `
-      <tr style="border-bottom:1px solid #e2e8f0;background:${i % 2 === 1 ? '#f8fafc' : '#fff'}">
-        <td style="padding:8px 12px">${d.delivery_number}</td>
-        <td style="padding:8px 12px">${formatDate(d.date)}</td>
-        <td style="padding:8px 12px">${fmt(d.litres_delivered)} L ${d.grade_name || ''}${d.invoice_number ? ' · inv ' + d.invoice_number : ''}</td>
-        <td style="padding:8px 12px;text-align:right;font-weight:600">K${fmt(d.total_cost)}</td>
-      </tr>`).join('');
-
-    const pmtRows = (breakdown.payments || []).map((p, i) => `
-      <tr style="border-bottom:1px solid #e2e8f0;background:${i % 2 === 1 ? '#f8fafc' : '#fff'}">
-        <td style="padding:8px 12px">${p.payment_number}</td>
-        <td style="padding:8px 12px">${formatDate(p.date)}</td>
-        <td style="padding:8px 12px">${p.description || '—'}</td>
-        <td style="padding:8px 12px;text-align:right;font-weight:600">K${fmt(p.amount)}</td>
-      </tr>`).join('');
-
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>AP Breakdown — ${supplierName}</title>
-      <style>@page{size:A4 portrait;margin:14mm}*{box-sizing:border-box;margin:0;padding:0}
-      body{font-family:"Segoe UI",Arial,sans-serif;font-size:12px;color:#000}
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Supplier Statement — ${supplierName}</title>
+      <style>@page{size:A4 portrait;margin:12mm}*{box-sizing:border-box;margin:0;padding:0}
+      body{font-family:"Segoe UI",Arial,sans-serif;font-size:11px;color:#000}
       table{width:100%;border-collapse:collapse}
-      th{padding:8px 12px;font-weight:700;color:#000;border-bottom:1.5px solid #000;font-size:10.5px;background:#f1f5f9;text-align:left}
-      tfoot td{padding:9px 12px;font-weight:700;background:#f1f5f9;border-top:2px solid #000}
+      th{padding:8px 10px;font-weight:700;color:#000;border-bottom:1.5px solid #000;font-size:10px;background:#f1f5f9;text-align:left}
+      tfoot td{padding:9px 10px;font-weight:700;background:#f1f5f9;border-top:2px solid #000}
       </style></head><body>
       <div style="border-bottom:3px solid #000;padding-bottom:12px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-start">
         <div>
-          <div style="font-size:8px;letter-spacing:3px;text-transform:uppercase;margin-bottom:6px">Account Payables</div>
-          <div style="font-size:21px;font-weight:800;letter-spacing:0.3px;margin-bottom:4px">${biz}</div>
+          <div style="font-size:8px;letter-spacing:3px;text-transform:uppercase;margin-bottom:6px">Supplier Statement</div>
+          <div style="font-size:19px;font-weight:800;letter-spacing:0.3px;margin-bottom:4px">${biz}</div>
           <div style="font-size:10px">${addr}</div>
         </div>
         <div style="text-align:right">
-          <div style="font-size:9px;letter-spacing:2px;text-transform:uppercase;margin-bottom:4px">Supplier Breakdown</div>
-          <div style="font-size:15px;font-weight:700">${supplierName}</div>
-          <div style="font-size:9px;margin-top:3px">Printed: ${printedAt}</div>
+          <div style="font-size:9px;letter-spacing:2px;text-transform:uppercase;margin-bottom:4px">Account of</div>
+          <div style="font-size:14px;font-weight:700">${supplierName}</div>
+          <div style="font-size:9px;margin-top:3px">Statement Date: ${stmtDateStr}</div>
+          <div style="font-size:9px">Window: ${windowLabel}</div>
         </div>
       </div>
 
-      ${breakdown.deliveries?.length > 0 ? `
-      <h3 style="font-size:11px;font-weight:700;margin-bottom:8px;text-transform:uppercase;letter-spacing:0.5px;border-bottom:1.5px solid #000;padding-bottom:4px">Fuel deliveries</h3>
+      <div style="font-size:9.5px;color:#334155;margin-bottom:10px;line-height:1.5">
+        <strong>Convention:</strong> invoices in Debit (+), payments + CNs in Credit (−).
+        Balance is signed: positive = you owe supplier, negative = supplier owes you.
+      </div>
+
       <div style="border:1.5px solid #000;margin-bottom:20px">
-        <table style="font-size:11.5px">
-          <thead><tr><th>Delivery #</th><th>Date</th><th>Fuel</th><th style="text-align:right">Amount</th></tr></thead>
-          <tbody>${fuelRows}</tbody>
-        </table>
-      </div>` : ''}
-      <h3 style="font-size:11px;font-weight:700;margin-bottom:8px;text-transform:uppercase;letter-spacing:0.5px;border-bottom:1.5px solid #000;padding-bottom:4px">Purchases (GRN)</h3>
-      ${breakdown.grns?.length === 0 ? '<p style="font-size:12px;margin-bottom:16px">No GRNs.</p>' : `
-      <div style="border:1.5px solid #000;margin-bottom:20px">
-        <table style="font-size:11.5px">
-          <thead><tr><th>GRN #</th><th>Date</th><th style="text-align:right">Amount</th></tr></thead>
-          <tbody>${grnRows}</tbody>
+        <table style="font-size:10.5px">
+          <thead><tr>
+            <th>Date</th><th>Doc #</th><th>Type</th><th>Reference</th>
+            <th style="text-align:right;color:#15803d">Debit (+)</th>
+            <th style="text-align:right;color:#b91c1c">Credit (−)</th>
+            <th style="text-align:right">Balance</th>
+          </tr></thead>
+          <tbody>${bodyRows || '<tr><td colspan="7" style="padding:20px;text-align:center;color:#64748b;font-style:italic">No activity in this window.</td></tr>'}</tbody>
           <tfoot><tr>
-            <td colspan="2" style="text-align:right">Total GRNs:</td>
-            <td style="text-align:right">K${fmt((breakdown.grns || []).reduce((t, g) => t + parseFloat(g.total_amount) + parseFloat(g.cn_amount || 0), 0))}</td>
+            <td colspan="4" style="text-align:right">Window totals:</td>
+            <td style="text-align:right;color:#15803d">+${curSym}${fmt(totalDebit)}</td>
+            <td style="text-align:right;color:#b91c1c">−${curSym}${fmt(totalCredit)}</td>
+            <td style="text-align:right;color:${closing > 0.01 ? '#b91c1c' : closing < -0.01 ? '#15803d' : '#000'}">${curSym}${fmt(closing)}</td>
           </tr></tfoot>
         </table>
-      </div>`}
-
-      <h3 style="font-size:11px;font-weight:700;margin-bottom:8px;text-transform:uppercase;letter-spacing:0.5px;border-bottom:1.5px solid #000;padding-bottom:4px">Payments Made (AP)</h3>
-      ${breakdown.payments?.length === 0 ? '<p style="font-size:12px;margin-bottom:16px">No payments yet.</p>' : `
-      <div style="border:1.5px solid #000;margin-bottom:20px">
-        <table style="font-size:11.5px">
-          <thead><tr><th>Ref #</th><th>Date</th><th>Description</th><th style="text-align:right">Amount</th></tr></thead>
-          <tbody>${pmtRows}</tbody>
-          <tfoot><tr>
-            <td colspan="3" style="text-align:right">Total Paid:</td>
-            <td style="text-align:right">K${fmt(totalPaid)}</td>
-          </tr></tfoot>
-        </table>
-      </div>`}
-
-      ${breakdown.credits?.length > 0 ? `
-      <h3 style="font-size:11px;font-weight:700;margin-bottom:8px;text-transform:uppercase;letter-spacing:0.5px;border-bottom:1.5px solid #000;padding-bottom:4px">Credit Notes</h3>
-      <div style="border:1.5px solid #000;margin-bottom:20px">
-        <table style="font-size:11.5px">
-          <thead><tr><th>CN #</th><th>Date</th><th>Reason</th><th>Reference</th><th style="text-align:right">Amount</th></tr></thead>
-          <tbody>${cnRows}</tbody>
-          <tfoot><tr>
-            <td colspan="4" style="text-align:right">Total Credits:</td>
-            <td style="text-align:right">K${fmt(totalCredits)}</td>
-          </tr></tfoot>
-        </table>
-      </div>` : ''}
-
-      ${breakdown.grn_credits?.length > 0 ? `
-      <h3 style="font-size:11px;font-weight:700;margin-bottom:2px;text-transform:uppercase;letter-spacing:0.5px;border-bottom:1.5px solid #000;padding-bottom:4px">Returns already deducted from the GRNs above</h3>
-      <div style="font-size:9.5px;color:#334155;margin:4px 0 8px">For reference only - each GRN is listed at its value after these credits.</div>
-      <div style="border:1px solid #475569;margin-bottom:20px">
-        <table style="font-size:11px;color:#334155">
-          <thead><tr><th>CN #</th><th>Date</th><th>Reason</th><th>GRN</th><th style="text-align:right">Amount</th></tr></thead>
-          <tbody>${(breakdown.grn_credits || []).map((c, i) => `
-            <tr style="background:${i % 2 ? '#f8fafc' : '#fff'}">
-              <td style="padding:8px 12px">${c.credit_note_number || ''}</td>
-              <td style="padding:8px 12px">${formatDate(c.date)}</td>
-              <td style="padding:8px 12px">${c.reason || ''}</td>
-              <td style="padding:8px 12px">${c.reference || '-'}</td>
-              <td style="padding:8px 12px;text-align:right">K${fmt(c.amount)}</td>
-            </tr>`).join('')}</tbody>
-        </table>
-      </div>` : ''}
+      </div>
 
       <div style="border:2px solid #000;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;margin-bottom:24px">
-        <div>
-          <span style="font-weight:700;font-size:14px">${balance > 0.01 ? 'In credit (we paid ahead):' : balance < -0.01 ? 'We owe:' : 'Balance:'}</span>
-          ${totalCredits > 0.01 ? `<div style="font-size:9.5px;margin-top:3px;color:#334155">Purchases ${curSym}${fmt(totalPurchases)} − Paid ${curSym}${fmt(totalPaid)} − Credits ${curSym}${fmt(totalCredits)}</div>` : ''}
-        </div>
-        <span style="font-weight:800;font-size:18px;color:${balance > 0.01 ? '#15803d' : balance < -0.01 ? '#dc2626' : '#000'}">${curSym}${fmt(Math.abs(balance))}</span>
+        <span style="font-weight:700;font-size:14px">${closing > 0.01 ? 'We owe:' : closing < -0.01 ? 'Supplier owes us:' : 'Balanced:'}</span>
+        <span style="font-weight:800;font-size:18px;color:${closing > 0.01 ? '#dc2626' : closing < -0.01 ? '#15803d' : '#000'}">${curSym}${fmt(Math.abs(closing))}</span>
       </div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;margin-top:32px;margin-bottom:16px">
@@ -676,7 +668,7 @@ const AccountPayables = () => {
       {breakdown && (
         <Portal>
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-          <div style={{ background: '#fff', borderRadius: 12, width: '100%', maxWidth: 640, maxHeight: '85vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
+          <div style={{ background: '#fff', borderRadius: 12, width: '100%', maxWidth: 1040, maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 24px', borderBottom: '1px solid #e2e8f0', position: 'sticky', top: 0, background: '#fff', zIndex: 1 }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>{breakdown.supplier?.supplier_name || breakdown.supplier?.name}</h2>
@@ -693,217 +685,262 @@ const AccountPayables = () => {
             <div style={{ padding: '18px 24px' }}>
               {loadingBreakdown ? (
                 <div style={{ textAlign: 'center', color: '#64748b', padding: 32 }}>Loading...</div>
-              ) : (
-                <>
-                  {/* 2026-11-28 — fuel deliveries are purchases from this supplier too */}
-                  {breakdown.deliveries?.length > 0 && (
-                    <>
-                      <h3 style={{ fontSize: 14, fontWeight: 700, color: '#334155', marginBottom: 10 }}>Fuel deliveries</h3>
-                      <table className="phone-cards" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, marginBottom: 20 }}>
+              ) : (() => {
+                // ── Unified statement ledger ─────────────────────────────────
+                // Convention: invoices in Debit (+), payments + CNs in Credit (−).
+                // Balance is signed: positive = you owe supplier, negative = supplier owes you.
+                const supplierName = breakdown.supplier?.supplier_name || breakdown.supplier?.name || '';
+                const rows = [];
+                for (const g of (breakdown.grns || [])) {
+                  rows.push({
+                    kind: 'INV', date: g.date, doc: g.grn_number, docLink: `/hq/grn-archive?q=${encodeURIComponent(g.grn_number)}`,
+                    reference: g.supplier_invoice_number ? `INV# ${g.supplier_invoice_number}` : 'Purchase',
+                    debit: parseFloat(g.total_amount) || 0, credit: 0,
+                  });
+                }
+                for (const d of (breakdown.deliveries || [])) {
+                  const litres = Number(d.litres_delivered || 0).toLocaleString();
+                  rows.push({
+                    kind: 'INV', date: d.date, doc: d.delivery_number,
+                    reference: `${litres} L ${d.grade_name || 'Fuel'}${d.invoice_number ? ` · inv ${d.invoice_number}` : ''}`,
+                    debit: parseFloat(d.total_cost) || 0, credit: 0,
+                  });
+                }
+                for (const p of (breakdown.payments || [])) {
+                  rows.push({
+                    kind: 'PAY', date: p.date, doc: p.payment_number,
+                    reference: p.description || `Payment to ${supplierName}`,
+                    debit: 0, credit: parseFloat(p.amount) || 0,
+                    _payment: p,
+                  });
+                }
+                for (const c of (breakdown.credits || [])) {
+                  const grnRef = c.grn_sync_id ? ` · GRN ${c.grn_sync_id.slice(-8)}` : '';
+                  rows.push({
+                    kind: 'CN', date: c.date, doc: c.credit_note_number,
+                    reference: `${c.reason || 'Credit note'}${c.reference ? ` · ${c.reference}` : ''}${grnRef}`,
+                    debit: 0, credit: parseFloat(c.amount) || 0,
+                  });
+                }
+                rows.sort((a, b) => {
+                  const ad = String(a.date || ''), bd = String(b.date || '');
+                  if (ad !== bd) return ad < bd ? -1 : 1;
+                  // Same day: invoices before credits so balance looks right.
+                  const rank = { INV: 0, CN: 1, PAY: 2 };
+                  return (rank[a.kind] || 0) - (rank[b.kind] || 0);
+                });
+                // Window filter — only affects what's shown + the window balance.
+                const visible = rows.filter(r => {
+                  const d = String(r.date || '').slice(0, 10);
+                  if (stmtFrom && d < stmtFrom) return false;
+                  if (stmtTo && d > stmtTo) return false;
+                  return true;
+                });
+                // Opening balance = walk every row before the window.
+                let opening = 0;
+                for (const r of rows) {
+                  const d = String(r.date || '').slice(0, 10);
+                  if (stmtFrom && d >= stmtFrom) break;
+                  opening += r.debit - r.credit;
+                  if (stmtFrom && d < stmtFrom) continue;
+                }
+                let running = opening;
+                const walked = visible.map(r => { running += r.debit - r.credit; return { ...r, balance: running }; });
+                const totalDebit = visible.reduce((s, r) => s + r.debit, 0);
+                const totalCredit = visible.reduce((s, r) => s + r.credit, 0);
+                const closing = opening + totalDebit - totalCredit;
+                const fmt = (n) => Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                const today = new Date();
+                const stmtDateStr = today.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+                const setThisMonth = () => {
+                  const y = today.getFullYear(), m = String(today.getMonth() + 1).padStart(2, '0');
+                  const last = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+                  setStmtFrom(`${y}-${m}-01`); setStmtTo(`${y}-${m}-${String(last).padStart(2, '0')}`);
+                };
+                const setLastMonth = () => {
+                  const d = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+                  const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0');
+                  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+                  setStmtFrom(`${y}-${m}-01`); setStmtTo(`${y}-${m}-${String(last).padStart(2, '0')}`);
+                };
+                const setAllTime = () => { setStmtFrom(''); setStmtTo(''); };
+                const windowLabel = (!stmtFrom && !stmtTo) ? 'Showing all time'
+                  : `Showing ${stmtFrom || 'start'} → ${stmtTo || 'today'}`;
+                const chip = (active) => ({
+                  padding: '4px 12px', borderRadius: 999, fontSize: 11, fontWeight: 700, cursor: 'pointer',
+                  border: `1px solid ${active ? '#fca5a5' : '#e2e8f0'}`,
+                  background: active ? '#fef2f2' : '#fff', color: active ? '#b91c1c' : '#334155',
+                });
+                // Detect which window chip is active, if any.
+                const y = today.getFullYear(), mth = String(today.getMonth() + 1).padStart(2, '0');
+                const lastOfThis = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+                const thisStart = `${y}-${mth}-01`, thisEnd = `${y}-${mth}-${String(lastOfThis).padStart(2, '0')}`;
+                const prev = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+                const py = prev.getFullYear(), pm = String(prev.getMonth() + 1).padStart(2, '0');
+                const lastOfPrev = new Date(prev.getFullYear(), prev.getMonth() + 1, 0).getDate();
+                const lastStart = `${py}-${pm}-01`, lastEnd = `${py}-${pm}-${String(lastOfPrev).padStart(2, '0')}`;
+                const isThisMonth = stmtFrom === thisStart && stmtTo === thisEnd;
+                const isLastMonth = stmtFrom === lastStart && stmtTo === lastEnd;
+                const isAllTime   = !stmtFrom && !stmtTo;
+                const badgeFor = (k) => ({
+                  INV: { bg: '#dcfce7', fg: '#166534' },
+                  PAY: { bg: '#dbeafe', fg: '#1d4ed8' },
+                  CN:  { bg: '#fef3c7', fg: '#92400e' },
+                }[k] || { bg: '#f1f5f9', fg: '#334155' });
+                return (
+                  <>
+                    {/* Header meta */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14, gap: 16, flexWrap: 'wrap' }}>
+                      <div style={{ fontSize: 13, color: '#334155' }}>
+                        <div><strong>Statement Date:</strong> {stmtDateStr}</div>
+                        <div style={{ marginTop: 2 }}><strong>Supplier:</strong> {supplierName}</div>
+                      </div>
+                      <div style={{ fontSize: 11, color: '#64748b', maxWidth: 360, textAlign: 'right', lineHeight: 1.5 }}>
+                        <div><strong>Convention:</strong> invoices in Debit (+), payments + CNs in Credit (−).</div>
+                        <div>Balance is signed: positive = you owe supplier, negative = supplier owes you.</div>
+                      </div>
+                    </div>
+
+                    {/* Statement window */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '10px 14px', marginBottom: 14 }}>
+                      <span style={{ fontSize: 12, fontWeight: 600, color: '#334155' }}>Statement window:</span>
+                      <label style={{ fontSize: 11, color: '#64748b' }}>From
+                        <input type="date" value={stmtFrom} onChange={e => setStmtFrom(e.target.value)}
+                          style={{ marginLeft: 6, padding: '3px 6px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4 }} />
+                      </label>
+                      <label style={{ fontSize: 11, color: '#64748b' }}>To
+                        <input type="date" value={stmtTo} onChange={e => setStmtTo(e.target.value)}
+                          style={{ marginLeft: 6, padding: '3px 6px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4 }} />
+                      </label>
+                      <span onClick={setThisMonth} style={chip(isThisMonth)}>This Month</span>
+                      <span onClick={setLastMonth} style={chip(isLastMonth)}>Last Month</span>
+                      <span onClick={setAllTime}   style={chip(isAllTime)}>All Time</span>
+                      <span style={{ marginLeft: 'auto', fontSize: 11, color: '#64748b', fontStyle: 'italic' }}>{windowLabel}</span>
+                    </div>
+
+                    {/* Ledger */}
+                    <div style={{ border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden' }}>
+                      <table className="phone-cards" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                         <thead>
-                          <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                            <th style={{ textAlign: 'left', padding: '7px 10px', fontWeight: 600 }}>Delivery #</th>
-                            <th style={{ textAlign: 'left', padding: '7px 10px', fontWeight: 600 }}>Date</th>
-                            <th style={{ textAlign: 'left', padding: '7px 10px', fontWeight: 600 }}>Fuel</th>
-                            <th style={{ textAlign: 'right', padding: '7px 10px', fontWeight: 600 }}>Amount</th>
+                          <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#334155' }}>
+                            <th style={{ padding: '8px 10px', textAlign: 'left',  fontWeight: 700 }}>Date</th>
+                            <th style={{ padding: '8px 10px', textAlign: 'left',  fontWeight: 700 }}>Doc #</th>
+                            <th style={{ padding: '8px 10px', textAlign: 'left',  fontWeight: 700 }}>Type</th>
+                            <th style={{ padding: '8px 10px', textAlign: 'left',  fontWeight: 700 }}>Reference</th>
+                            <th style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, color: '#15803d' }}>Debit (+)</th>
+                            <th style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, color: '#b91c1c' }}>Credit (−)</th>
+                            <th style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700 }}>Balance</th>
+                            <th style={{ padding: '8px 10px' }}></th>
                           </tr>
                         </thead>
                         <tbody>
-                          {breakdown.deliveries.map(d => (
-                            <tr key={d.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                              <td style={{ padding: '7px 10px', color: '#64748b' }}>{d.delivery_number}</td>
-                              <td style={{ padding: '7px 10px' }}>{formatDate(d.date)}</td>
-                              <td style={{ padding: '7px 10px' }}>{Number(d.litres_delivered || 0).toLocaleString()} L {d.grade_name || ''}{d.invoice_number ? ` · inv ${d.invoice_number}` : ''}</td>
-                              <td style={{ padding: '7px 10px', textAlign: 'right', fontWeight: 600 }}>K{parseFloat(d.total_cost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                          {Math.abs(opening) > 0.01 && (
+                            <tr style={{ background: '#fffbeb', borderBottom: '1px solid #fde68a', fontStyle: 'italic', color: '#92400e' }}>
+                              <td style={{ padding: '7px 10px' }}>—</td>
+                              <td style={{ padding: '7px 10px' }}>Opening balance</td>
+                              <td style={{ padding: '7px 10px' }}></td>
+                              <td style={{ padding: '7px 10px' }}>Before {stmtFrom || 'window'}</td>
+                              <td style={{ padding: '7px 10px' }}></td>
+                              <td style={{ padding: '7px 10px' }}></td>
+                              <td style={{ padding: '7px 10px', textAlign: 'right', fontWeight: 700 }}>{curSym}{fmt(opening)}</td>
+                              <td></td>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </>
-                  )}
-
-                  {/* GRNs */}
-                  <h3 style={{ fontSize: 14, fontWeight: 700, color: '#334155', marginBottom: 10 }}>Purchases (GRN)</h3>
-                  {breakdown.grns?.length === 0 ? (
-                    <p style={{ fontSize: 13, color: '#64748b', marginBottom: 18 }}>No GRNs.</p>
-                  ) : (
-                    <table className="phone-cards" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, marginBottom: 20 }}>
-                      <thead>
-                        <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                          <th style={{ textAlign: 'left', padding: '7px 10px', fontWeight: 600 }}>GRN #</th>
-                          <th style={{ textAlign: 'left', padding: '7px 10px', fontWeight: 600 }}>Date</th>
-                          <th style={{ textAlign: 'right', padding: '7px 10px', fontWeight: 600 }}>Amount</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {breakdown.grns.map(g => (
-                          <tr key={g.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                            <td style={{ padding: '7px 10px', color: '#64748b' }}>{g.grn_number}</td>
-                            <td style={{ padding: '7px 10px' }}>{formatDate(g.date)}</td>
-                            <td style={{ padding: '7px 10px', textAlign: 'right', fontWeight: 600 }}>K{(parseFloat(g.total_amount) + parseFloat(g.cn_amount || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                          </tr>
-                        ))}
-                        <tr style={{ background: '#f0fdf4', fontWeight: 700 }}>
-                          <td colSpan="2" style={{ padding: '7px 10px', textAlign: 'right' }}>Total GRNs:</td>
-                          <td style={{ padding: '7px 10px', textAlign: 'right', color: '#dc2626' }}>K{breakdown.grns.reduce((s, g) => s + parseFloat(g.total_amount) + parseFloat(g.cn_amount || 0), 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  )}
-
-                  {/* Payments */}
-                  <h3 style={{ fontSize: 14, fontWeight: 700, color: '#334155', marginBottom: 10 }}>Payments Made (AP)</h3>
-                  {breakdown.payments?.length === 0 ? (
-                    <p style={{ fontSize: 13, color: '#64748b', marginBottom: 18 }}>No payments yet.</p>
-                  ) : (
-                    <table className="phone-cards" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, marginBottom: 20 }}>
-                      <thead>
-                        <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                          <th style={{ textAlign: 'left', padding: '7px 10px', fontWeight: 600 }}>Ref #</th>
-                          <th style={{ textAlign: 'left', padding: '7px 10px', fontWeight: 600 }}>Date</th>
-                          <th style={{ textAlign: 'left', padding: '7px 10px', fontWeight: 600 }}>Description</th>
-                          <th style={{ textAlign: 'right', padding: '7px 10px', fontWeight: 600 }}>Amount</th>
-                          <th style={{ padding: '7px 10px' }}></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {breakdown.payments.map(p => (
-                          editingPayment?.id === p.id ? (
-                            <tr key={p.id} style={{ borderBottom: '1px solid #f1f5f9', background: '#fffbeb' }}>
-                              <td style={{ padding: '7px 10px', color: '#64748b', fontSize: 12 }}>{p.payment_number}</td>
-                              <td style={{ padding: '4px 6px' }}>
-                                <input type="date" value={editingPayment.date} onChange={e => setEditingPayment(ep => ({ ...ep, date: e.target.value }))}
-                                  style={{ padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: 4, fontSize: 12, width: '100%' }} />
-                              </td>
-                              <td style={{ padding: '4px 6px' }}>
-                                <input type="text" value={editingPayment.description} onChange={e => setEditingPayment(ep => ({ ...ep, description: e.target.value }))}
-                                  style={{ padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: 4, fontSize: 12, width: '100%' }} />
-                              </td>
-                              <td style={{ padding: '4px 6px' }}>
-                                <input type="number" value={editingPayment.amount} onChange={e => setEditingPayment(ep => ({ ...ep, amount: e.target.value }))}
-                                  style={{ padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: 4, fontSize: 12, width: 80, textAlign: 'right' }} />
-                              </td>
-                              <td style={{ padding: '4px 6px', whiteSpace: 'nowrap' }}>
-                                <button onClick={handleSaveEdit} disabled={editSaving} style={{ background: '#16a34a', color: '#fff', border: 'none', borderRadius: 4, padding: '3px 8px', cursor: 'pointer', fontSize: 12, marginRight: 4 }}>
-                                  {editSaving ? '...' : <FiSave size={12} />}
-                                </button>
-                                <button onClick={() => { setEditingPayment(null); setEditError(''); }} style={{ background: '#f1f5f9', border: 'none', borderRadius: 4, padding: '3px 8px', cursor: 'pointer', fontSize: 12 }}>
-                                  <FiX size={12} />
-                                </button>
-                              </td>
+                          )}
+                          {walked.length === 0 && (
+                            <tr>
+                              <td colSpan="8" style={{ padding: 24, textAlign: 'center', color: '#64748b', fontStyle: 'italic' }}>No activity in this window.</td>
                             </tr>
-                          ) : (
-                          <tr key={p.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                            <td style={{ padding: '7px 10px', color: '#64748b' }}>{p.payment_number}</td>
-                            <td style={{ padding: '7px 10px' }}>{formatDate(p.date)}</td>
-                            <td style={{ padding: '7px 10px', color: '#64748b' }}>{p.description || '—'}</td>
-                            <td style={{ padding: '7px 10px', textAlign: 'right', color: '#15803d', fontWeight: 600 }}>K{parseFloat(p.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                            <td style={{ padding: '7px 10px', whiteSpace: 'nowrap' }}>
-                              {/* 2026-11-28 — a 1Card offset is undone by deleting its ticket, not here */}
-                              {p.paid_from === '1Card' ? <span style={{ fontSize: 11, fontWeight: 700, color: '#0e7490' }}>1Card</span> : <>
-                              {hasPermission('AccountPayables:Edit') && (
-                              <button onClick={() => { setEditingPayment({ id: p.id, amount: p.amount, date: p.date, description: p.description || '', paid_from: p.paid_from || '' }); setEditError(''); }}
-                                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', marginRight: 6 }}>
-                                <FiEdit2 size={13} />
-                              </button>
-                              )}
-                              {hasPermission('AccountPayables:Delete') && (
-                              <button onClick={() => handleDeletePayment(p.id)}
-                                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#dc2626' }}>
-                                <FiTrash2 size={13} />
-                              </button>
-                              )}
-                              </>}
-                            </td>
-                          </tr>
-                          )
-                        ))}
-                        <tr style={{ background: '#f0fdf4', fontWeight: 700 }}>
-                          <td colSpan="3" style={{ padding: '7px 10px', textAlign: 'right' }}>Total Paid:</td>
-                          <td style={{ padding: '7px 10px', textAlign: 'right', color: '#15803d' }}>K{breakdown.payments.reduce((s, p) => s + parseFloat(p.amount), 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  )}
-
-                  {editError && <div style={{ color: '#dc2626', fontSize: 12, marginBottom: 8 }}>{editError}</div>}
-
-                  {/* Credit Notes section — supplier discounts + crate/bottle returns.
-                      Same effect on the balance as payments. Shown as a third section
-                      so the user can see exactly how the supplier credited them. */}
-                  {breakdown.credits && breakdown.credits.length > 0 && (
-                    <div style={{ marginBottom: 16 }}>
-                      <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 8, color: '#0369a1' }}>Credit Notes</h3>
-                      <table className="phone-cards" style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
-                        <thead>
-                          <tr style={{ background: '#f0f9ff' }}>
-                            <th style={{ padding: '7px 10px', textAlign: 'left', color: '#0369a1' }}>CN #</th>
-                            <th style={{ padding: '7px 10px', textAlign: 'left', color: '#0369a1' }}>Date</th>
-                            <th style={{ padding: '7px 10px', textAlign: 'left', color: '#0369a1' }}>Reason</th>
-                            <th style={{ padding: '7px 10px', textAlign: 'left', color: '#0369a1' }}>Reference</th>
-                            <th style={{ padding: '7px 10px', textAlign: 'right', color: '#0369a1' }}>Amount</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {breakdown.credits.map(cn => (
-                            <tr key={cn.id} style={{ borderBottom: '1px solid #e0f2fe' }}>
-                              <td style={{ padding: '7px 10px', fontWeight: 500 }}>{cn.credit_note_number}</td>
-                              <td style={{ padding: '7px 10px' }}>{formatDate(cn.date)}</td>
-                              <td style={{ padding: '7px 10px' }}>
-                                <span style={{ padding: '1px 8px', borderRadius: 8, fontSize: 11, fontWeight: 700,
-                                  background: cn.reason === 'Discount' ? '#dcfce7' : '#dbeafe',
-                                  color: cn.reason === 'Discount' ? '#166534' : '#1d4ed8' }}>{cn.reason}</span>
-                              </td>
-                              <td style={{ padding: '7px 10px', color: '#64748b' }}>{cn.reference || '—'}</td>
-                              <td style={{ padding: '7px 10px', textAlign: 'right', color: '#0369a1', fontWeight: 600 }}>
-                                {curSym}{parseFloat(cn.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                              </td>
-                            </tr>
-                          ))}
-                          <tr style={{ background: '#f0f9ff', fontWeight: 700 }}>
-                            <td colSpan="4" style={{ padding: '7px 10px', textAlign: 'right' }}>Total Credits:</td>
-                            <td style={{ padding: '7px 10px', textAlign: 'right', color: '#0369a1' }}>
-                              {curSym}{breakdown.credits.reduce((s, c) => s + parseFloat(c.amount), 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            </td>
+                          )}
+                          {walked.map((r, i) => {
+                            const b = badgeFor(r.kind);
+                            const isEditing = r._payment && editingPayment?.id === r._payment.id;
+                            if (isEditing) {
+                              const p = r._payment;
+                              return (
+                                <tr key={`${r.kind}-${r.doc}-${i}`} style={{ borderBottom: '1px solid #f1f5f9', background: '#fffbeb' }}>
+                                  <td style={{ padding: '4px 6px' }}>
+                                    <input type="date" value={editingPayment.date} onChange={e => setEditingPayment(ep => ({ ...ep, date: e.target.value }))}
+                                      style={{ padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: 4, fontSize: 12, width: '100%' }} />
+                                  </td>
+                                  <td style={{ padding: '7px 10px', color: '#64748b', fontSize: 11 }}>{p.payment_number}</td>
+                                  <td style={{ padding: '7px 10px' }}><span style={{ padding: '2px 8px', borderRadius: 4, fontSize: 10, fontWeight: 700, background: b.bg, color: b.fg }}>{r.kind}</span></td>
+                                  <td style={{ padding: '4px 6px' }}>
+                                    <input type="text" value={editingPayment.description} onChange={e => setEditingPayment(ep => ({ ...ep, description: e.target.value }))}
+                                      style={{ padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: 4, fontSize: 12, width: '100%' }} />
+                                  </td>
+                                  <td></td>
+                                  <td style={{ padding: '4px 6px' }}>
+                                    <input type="number" value={editingPayment.amount} onChange={e => setEditingPayment(ep => ({ ...ep, amount: e.target.value }))}
+                                      style={{ padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: 4, fontSize: 12, width: 90, textAlign: 'right' }} />
+                                  </td>
+                                  <td></td>
+                                  <td style={{ padding: '4px 6px', whiteSpace: 'nowrap' }}>
+                                    <button onClick={handleSaveEdit} disabled={editSaving} style={{ background: '#16a34a', color: '#fff', border: 'none', borderRadius: 4, padding: '3px 8px', cursor: 'pointer', fontSize: 12, marginRight: 4 }}>
+                                      {editSaving ? '...' : <FiSave size={12} />}
+                                    </button>
+                                    <button onClick={() => { setEditingPayment(null); setEditError(''); }} style={{ background: '#f1f5f9', border: 'none', borderRadius: 4, padding: '3px 8px', cursor: 'pointer', fontSize: 12 }}>
+                                      <FiX size={12} />
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            }
+                            return (
+                              <tr key={`${r.kind}-${r.doc}-${i}`} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                                <td style={{ padding: '7px 10px', whiteSpace: 'nowrap' }}>{formatDate(r.date)}</td>
+                                <td style={{ padding: '7px 10px', color: '#64748b', fontSize: 11 }}>
+                                  {r.docLink ? <span style={{ color: '#2563eb' }}>{r.doc}</span> : r.doc}
+                                </td>
+                                <td style={{ padding: '7px 10px' }}>
+                                  <span style={{ padding: '2px 8px', borderRadius: 4, fontSize: 10, fontWeight: 700, background: b.bg, color: b.fg }}>{r.kind}</span>
+                                </td>
+                                <td style={{ padding: '7px 10px', color: '#334155' }}>{r.reference}</td>
+                                <td style={{ padding: '7px 10px', textAlign: 'right', color: '#15803d', fontWeight: r.debit ? 600 : 400 }}>{r.debit ? `+${curSym}${fmt(r.debit)}` : ''}</td>
+                                <td style={{ padding: '7px 10px', textAlign: 'right', color: '#b91c1c', fontWeight: r.credit ? 600 : 400 }}>{r.credit ? `−${curSym}${fmt(r.credit)}` : ''}</td>
+                                <td style={{ padding: '7px 10px', textAlign: 'right', fontWeight: 700, color: r.balance > 0.01 ? '#b91c1c' : r.balance < -0.01 ? '#15803d' : '#334155' }}>{curSym}{fmt(r.balance)}</td>
+                                <td style={{ padding: '7px 10px', whiteSpace: 'nowrap', textAlign: 'right' }}>
+                                  {r._payment && r._payment.paid_from !== '1Card' && hasPermission('AccountPayables:Edit') && (
+                                    <button onClick={() => { setEditingPayment({ id: r._payment.id, amount: r._payment.amount, date: r._payment.date, description: r._payment.description || '', paid_from: r._payment.paid_from || '' }); setEditError(''); }}
+                                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', marginRight: 4 }}>
+                                      <FiEdit2 size={12} />
+                                    </button>
+                                  )}
+                                  {r._payment && r._payment.paid_from !== '1Card' && hasPermission('AccountPayables:Delete') && (
+                                    <button onClick={() => handleDeletePayment(r._payment.id)}
+                                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#dc2626' }}>
+                                      <FiTrash2 size={12} />
+                                    </button>
+                                  )}
+                                  {r._payment && r._payment.paid_from === '1Card' && (
+                                    <span style={{ fontSize: 10, fontWeight: 700, color: '#0e7490' }}>1Card</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                          <tr style={{ background: '#f8fafc', fontWeight: 700, borderTop: '2px solid #cbd5e1' }}>
+                            <td colSpan="4" style={{ padding: '9px 10px', textAlign: 'right' }}>Window totals:</td>
+                            <td style={{ padding: '9px 10px', textAlign: 'right', color: '#15803d' }}>+{curSym}{fmt(totalDebit)}</td>
+                            <td style={{ padding: '9px 10px', textAlign: 'right', color: '#b91c1c' }}>−{curSym}{fmt(totalCredit)}</td>
+                            <td style={{ padding: '9px 10px', textAlign: 'right', color: closing > 0.01 ? '#b91c1c' : closing < -0.01 ? '#15803d' : '#334155' }}>{curSym}{fmt(closing)}</td>
+                            <td></td>
                           </tr>
                         </tbody>
                       </table>
                     </div>
-                  )}
 
-                  {/* Balance — reconciles Purchases − Paid − Credits.
-                      Same arithmetic the AP supplier-list row uses, so the two
-                      always match. The "(includes K… in credits)" hint makes it
-                      obvious why Outstanding moved when the user adds a CN. */}
-                  {(() => {
-                    // Gross: total_amount is final_payable, cn_amount is what was
-                    // taken off it. Adding it back lets the credit notes below be
-                    // deducted once, in view, instead of silently inside each GRN.
-                    const totalPurchases = (breakdown.grns?.reduce((s, g) => s + parseFloat(g.total_amount) + parseFloat(g.cn_amount || 0), 0) || 0)
-      + (breakdown.deliveries?.reduce((s, d) => s + parseFloat(d.total_cost || 0), 0) || 0);
-                    const totalPaid = breakdown.payments?.reduce((s, p) => s + parseFloat(p.amount), 0) || 0;
-                    const totalCredits = breakdown.credits?.reduce((s, c) => s + parseFloat(c.amount), 0) || 0;
-                    // Convention: balance > 0 = supplier paid in advance (we owe negative);
-                    // balance < 0 = we still owe.
-                    const balance = totalPaid + totalCredits - totalPurchases;
-                    return (
-                      <div style={{ background: balance > 0.01 ? '#f0fdf4' : balance < -0.01 ? '#fef2f2' : '#f8fafc', border: `1px solid ${balance > 0.01 ? '#bbf7d0' : balance < -0.01 ? '#fecaca' : '#e2e8f0'}`, borderRadius: 8, padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <div>
-                          <span style={{ fontWeight: 700, fontSize: 14 }}>
-                            {balance > 0.01 ? 'In credit (we paid ahead):' : balance < -0.01 ? 'We owe:' : 'Balance:'}
-                          </span>
-                          {totalCredits > 0.01 && (
-                            <div style={{ fontSize: 11, color: '#0369a1', marginTop: 3 }}>
-                              Purchases {curSym}{totalPurchases.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} − Paid {curSym}{totalPaid.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} − Credits {curSym}{totalCredits.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            </div>
-                          )}
-                        </div>
-                        <span style={{ fontWeight: 700, fontSize: 16, color: balance > 0.01 ? '#15803d' : balance < -0.01 ? '#dc2626' : '#334155' }}>{curSym}{Math.abs(balance).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                      </div>
-                    );
-                  })()}
-                </>
-              )}
+                    {editError && <div style={{ color: '#dc2626', fontSize: 12, marginTop: 8 }}>{editError}</div>}
+
+                    {/* Closing balance callout */}
+                    <div style={{ marginTop: 14, background: closing > 0.01 ? '#fef2f2' : closing < -0.01 ? '#f0fdf4' : '#f8fafc', border: `1px solid ${closing > 0.01 ? '#fecaca' : closing < -0.01 ? '#bbf7d0' : '#e2e8f0'}`, borderRadius: 8, padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontWeight: 700, fontSize: 14 }}>
+                        {closing > 0.01 ? 'We owe:' : closing < -0.01 ? 'Supplier owes us:' : 'Balanced:'}
+                      </span>
+                      <span style={{ fontWeight: 700, fontSize: 16, color: closing > 0.01 ? '#dc2626' : closing < -0.01 ? '#15803d' : '#334155' }}>{curSym}{fmt(Math.abs(closing))}</span>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
         </div>

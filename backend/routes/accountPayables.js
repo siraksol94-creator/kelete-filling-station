@@ -38,6 +38,7 @@ router.get('/breakdown/:supplierId', auth, readOnlyGuard, (req, res) => {
     // itself, exactly as the supplier's own statement does.
     const grns = db.prepare(`
       SELECT g.id, g.grn_number, g.date, g.total_amount, g.notes,
+             g.supplier_invoice_number,
              COALESCE((SELECT SUM(c.amount) FROM supplier_credit_notes c
                         WHERE c.grn_sync_id = g.sync_id AND c.deleted_at IS NULL
                           AND (c.raised_by_branch IS NULL OR c.branch_confirmed_at IS NOT NULL)), 0) AS cn_amount
