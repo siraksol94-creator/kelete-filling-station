@@ -1019,7 +1019,7 @@ router.post('/opening-balance', auth, async (req, res) => {
       `);
       for (const b of buckets) {
         const label = b.ref === 'OB-BANK' ? 'Opening Bank Balance'
-                    : b.ref === 'OB-MOMO' ? 'Opening MoMo Balance'
+                    : b.ref === 'OB-MOMO' ? 'Opening Mobile Money Balance'
                     : b.ref === 'OB-USD'  ? 'Opening USD Balance'
                     : b.ref === 'OB-FRA'  ? 'Opening FRA Balance'
                     : b.ref === 'OB-K'    ? 'Opening K Balance'

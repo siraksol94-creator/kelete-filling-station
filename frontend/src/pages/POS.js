@@ -360,7 +360,7 @@ const POS = () => {
         setNumpadValue(prev => prev.slice(0, -1));
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        const setter = numpadField === 'Mobile Money' ? setMomoIn : numpadField === 'bank' ? setBankIn : setCashIn;
+        const setter = numpadField === 'momo' ? setMomoIn : numpadField === 'bank' ? setBankIn : setCashIn;
         setter(numpadValue || '0');
         setShowNumpad(false);
       } else if (e.key === 'Escape') {
@@ -1348,12 +1348,12 @@ const POS = () => {
       // The walk-in Pay modal still passes legacy { cash, momo, bank }.
       // Guard against accidentally receiving the click event.
       const hasOverride = override && typeof override === 'object' && !override.nativeEvent
-        && ('cash' in override || 'Mobile Money' in override || 'bank' in override || 'usd' in override || 'fra' in override || 'k' in override);
+        && ('cash' in override || 'momo' in override || 'bank' in override || 'usd' in override || 'fra' in override || 'k' in override);
       const isCreditOverride = hasOverride && ('usd' in override || 'fra' in override || 'k' in override);
       const cashAmt = isCreditOverride
         ? parseFloat(override.usd || 0)
         : (hasOverride ? parseFloat(override.cash || 0) : parseFloat(cashIn || 0));
-      const momoAmt = isCreditOverride ? 0 : (hasOverride ? parseFloat(override["Mobile Money"] || 0) : parseFloat(momoIn || 0));
+      const momoAmt = isCreditOverride ? 0 : (hasOverride ? parseFloat(override.momo || 0) : parseFloat(momoIn || 0));
       const bankAmt = isCreditOverride ? 0 : (hasOverride ? parseFloat(override.bank || 0) : parseFloat(bankIn || 0));
       // FRA / K come from the credit override or, for walk-ins, from the Pay modal.
       const fraReceived = isCreditOverride
@@ -2639,7 +2639,7 @@ const POS = () => {
       const hasSplit = c + m + b > 0.001;
       if (!hasSplit) return `<tr class="amt"><td>Amt Received:</td><td></td><td></td><td style="text-align:right;">${curSym}${fmt(data.amountReceived)}</td></tr>`;
       return `${c > 0 ? `<tr><td>Cash:</td><td></td><td></td><td style="text-align:right;">${curSym}${fmt(c)}</td></tr>` : ''}
-              ${m > 0 ? `<tr><td>MoMo:</td><td></td><td></td><td style="text-align:right;">${curSym}${fmt(m)}</td></tr>` : ''}
+              ${m > 0 ? `<tr><td>Mobile Money:</td><td></td><td></td><td style="text-align:right;">${curSym}${fmt(m)}</td></tr>` : ''}
               ${b > 0 ? `<tr><td>Bank:</td><td></td><td></td><td style="text-align:right;">${curSym}${fmt(b)}</td></tr>` : ''}
               <tr class="amt"><td>Total Received:</td><td></td><td></td><td style="text-align:right;">${curSym}${fmt(data.amountReceived)}</td></tr>`;
     })()}
@@ -3724,18 +3724,18 @@ const POS = () => {
                       resolves to today (saleDate state hidden but harmless). */}
                   <div style={{ marginTop: 12 }}>
                     {/* v1.9.26 — Cash-only branches (payment_methods='cash_only')
-                        hide the MoMo + Bank columns and the matching "Pay
-                        full in MoMo / Bank" buttons. The Cash column expands
+                        hide the Mobile Money + Bank columns and the matching "Pay
+                        full in Mobile Money / Bank" buttons. The Cash column expands
                         to the full row width. */}
                     <label style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>
                       {hasMoMoBank ? 'Paying Now (split across methods — any can be 0)' : 'Paying Now'}
                     </label>
                     {/* 2026-09-11 — MoMo / Bank also follow System Settings →
                         Payment methods shown. */}
-                    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${1 + (hasMoMoBank && methodShown('Mobile Money') ? 1 : 0) + (hasMoMoBank && methodShown('bank') ? 1 : 0)}, 1fr)`, gap: 8, marginTop: 6 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${1 + (hasMoMoBank && methodShown('momo') ? 1 : 0) + (hasMoMoBank && methodShown('bank') ? 1 : 0)}, 1fr)`, gap: 8, marginTop: 6 }}>
                       {[
                         { key: 'cash', label: 'Cash', color: '#15803d', show: true },
-                        { key: 'Mobile Money', label: 'Mobile Money', color: '#f59e0b', show: hasMoMoBank && methodShown('Mobile Money') },
+                        { key: 'momo', label: 'Mobile Money', color: '#f59e0b', show: hasMoMoBank && methodShown('momo') },
                         { key: 'bank', label: 'Bank', color: '#2563eb', show: hasMoMoBank && methodShown('bank') },
                       ].filter(f => f.show).map((f, i) => (
                         <div key={f.key}>
@@ -3750,11 +3750,11 @@ const POS = () => {
                       ))}
                     </div>
                     <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
-                      <button onClick={() => setPayModal({ ...payModal, cash: total.toFixed(2), Mobile Money: '0', bank: '0' })}
+                      <button onClick={() => setPayModal({ ...payModal, cash: total.toFixed(2), momo: '0', bank: '0' })}
                         style={{ padding: '4px 12px', border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff', fontSize: 12, cursor: 'pointer' }}>Pay full in Cash</button>
-                      {hasMoMoBank && methodShown('Mobile Money') && (
+                      {hasMoMoBank && methodShown('momo') && (
                         <button onClick={() => setPayModal({ ...payModal, cash: '0', momo: total.toFixed(2), bank: '0' })}
-                          style={{ padding: '4px 12px', border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff', fontSize: 12, cursor: 'pointer' }}>Pay full in MoMo</button>
+                          style={{ padding: '4px 12px', border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff', fontSize: 12, cursor: 'pointer' }}>Pay full in Mobile Money</button>
                       )}
                       {hasMoMoBank && methodShown('bank') && (
                         <button onClick={() => setPayModal({ ...payModal, cash: '0', momo: '0', bank: total.toFixed(2) })}
@@ -4443,7 +4443,7 @@ const POS = () => {
                     {(() => {
                       const fields = hasMoMoBank ? [
                         { key: 'cash', label: 'Cash', color: '#15803d', step: '0.01', placeholder: '0.00', show: true },
-                        { key: 'Mobile Money', label: 'Mobile Money', color: '#f59e0b', step: '0.01', placeholder: '0.00', show: methodShown('Mobile Money') },
+                        { key: 'momo', label: 'Mobile Money', color: '#f59e0b', step: '0.01', placeholder: '0.00', show: methodShown('momo') },
                         { key: 'bank', label: 'Bank', color: '#2563eb', step: '0.01', placeholder: '0.00', show: methodShown('bank') },
                       ] : [
                         { key: 'usd', label: 'USD', color: '#15803d', step: '0.01', placeholder: '0.00', show: true },
@@ -4470,13 +4470,13 @@ const POS = () => {
                     <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                       {hasMoMoBank ? (
                         <>
-                          <button onClick={() => setCreditModal({ ...creditModal, cash: '0', "Mobile Money": '0', bank: '0' })}
+                          <button onClick={() => setCreditModal({ ...creditModal, cash: '0', momo: '0', bank: '0' })}
                             style={{ padding: '4px 12px', border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff', fontSize: 12, cursor: 'pointer' }}>Pay {curSym}0 (full credit)</button>
-                          <button onClick={() => setCreditModal({ ...creditModal, cash: total.toFixed(2), "Mobile Money": '0', bank: '0' })}
+                          <button onClick={() => setCreditModal({ ...creditModal, cash: total.toFixed(2), momo: '0', bank: '0' })}
                             style={{ padding: '4px 12px', border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff', fontSize: 12, cursor: 'pointer' }}>Pay full in Cash</button>
-                          {methodShown('Mobile Money') && (
-                            <button onClick={() => setCreditModal({ ...creditModal, cash: '0', "Mobile Money": total.toFixed(2), bank: '0' })}
-                              style={{ padding: '4px 12px', border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff', fontSize: 12, cursor: 'pointer' }}>Pay full in MoMo</button>
+                          {methodShown('momo') && (
+                            <button onClick={() => setCreditModal({ ...creditModal, cash: '0', momo: total.toFixed(2), bank: '0' })}
+                              style={{ padding: '4px 12px', border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff', fontSize: 12, cursor: 'pointer' }}>Pay full in Mobile Money</button>
                           )}
                           {methodShown('bank') && (
                             <button onClick={() => setCreditModal({ ...creditModal, cash: '0', momo: '0', bank: total.toFixed(2) })}

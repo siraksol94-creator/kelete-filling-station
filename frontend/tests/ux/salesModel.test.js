@@ -42,5 +42,5 @@ test('payment mix: largest first, empty parts dropped', () => {
 
 test('paid by', () => {
   assert.deepEqual(['Cash', 'MoMo', 'Bank', 'Credit', 'Partial-Credit', '', 'Voucher'].map((x) => paidBy({ payment_method: x }).label),
-    ['Cash', 'MoMo', 'Bank', 'Credit', 'Part credit', '—', 'Voucher']);
+    ['Cash', 'Mobile Money', 'Bank', 'Credit', 'Part credit', '—', 'Voucher']);
 });

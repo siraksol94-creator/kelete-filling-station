@@ -1584,7 +1584,7 @@ const SalesReport = () => {
       }
       if (isLiquorStyle) {
         return `${u > 0 ? `<tr><td>Cash:</td><td></td><td></td><td style="text-align:right;white-space:nowrap;">${curSym}${fmt2(u)}</td></tr>` : ''}
-                ${f > 0 ? `<tr><td>MoMo:</td><td></td><td></td><td style="text-align:right;white-space:nowrap;">${curSym}${fmt2(f)}</td></tr>` : ''}
+                ${f > 0 ? `<tr><td>Mobile Money:</td><td></td><td></td><td style="text-align:right;white-space:nowrap;">${curSym}${fmt2(f)}</td></tr>` : ''}
                 ${k > 0 ? `<tr><td>Bank:</td><td></td><td></td><td style="text-align:right;white-space:nowrap;">${curSym}${fmt2(k)}</td></tr>` : ''}
                 <tr class="amt"><td>Total Received:</td><td></td><td></td><td style="text-align:right;white-space:nowrap;">${curSym}${fmt2(amtRecv)}</td></tr>`;
       }
@@ -1930,7 +1930,7 @@ const SalesReport = () => {
         const mix = isLiquorStyle
           ? payMix([
               { key: 'cash', label: 'Cash', amount: totalCashReceived },
-              ...((methodShown('momo') || (parseFloat(totalMomoReceived) || 0) > 0.004) ? [{ key: 'momo', label: 'MoMo', amount: totalMomoReceived }] : []),
+              ...((methodShown('momo') || (parseFloat(totalMomoReceived) || 0) > 0.004) ? [{ key: 'momo', label: 'Mobile Money', amount: totalMomoReceived }] : []),
               ...((methodShown('bank') || (parseFloat(totalBankReceived) || 0) > 0.004) ? [{ key: 'bank', label: 'Bank', amount: totalBankReceived }] : []),
               { key: 'credit', label: 'On account', amount: totalCreditSales },
             ])
@@ -2421,7 +2421,7 @@ const SalesReport = () => {
                   <th style={{ padding: '10px 12px', textAlign: 'left' }}>Customer</th>
                   <th style={{ padding: '10px 12px', textAlign: 'right' }}>Total</th>
                   <th style={{ padding: '10px 12px', textAlign: 'right', color: '#15803d' }}>Cash</th>
-                  {showMomo && <th style={{ padding: '10px 12px', textAlign: 'right', color: '#c2410c' }}>MoMo</th>}
+                  {showMomo && <th style={{ padding: '10px 12px', textAlign: 'right', color: '#c2410c' }}>Mobile Money</th>}
                   {showBank && <th style={{ padding: '10px 12px', textAlign: 'right', color: '#2563eb' }}>Bank</th>}
                   <th style={{ padding: '10px 12px', textAlign: 'right', color: '#dc2626' }}>Credit</th>
                 </tr>
@@ -2756,7 +2756,7 @@ const SalesReport = () => {
                         const c = parseFloat(viewOrder.cash_received || 0);
                         const m = parseFloat(viewOrder.momo_received || 0);
                         const b = parseFloat(viewOrder.bank_received || 0);
-                        const methods = [c > 0 && 'Cash', m > 0 && 'MoMo', b > 0 && 'Bank'].filter(Boolean);
+                        const methods = [c > 0 && 'Cash', m > 0 && 'Mobile Money', b > 0 && 'Bank'].filter(Boolean);
                         return methods.length > 0 ? methods.join(' + ') : (viewOrder.payment_method || 'Cash');
                       })()],
                     ].map(([label, value]) => (

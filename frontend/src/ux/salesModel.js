@@ -141,7 +141,7 @@ export function paidBy(o = {}) {
   if (!pm) return { label: '—', tone: 'other' };
   const k = pm.toLowerCase();
   if (k === 'cash') return { label: 'Cash', tone: 'cash' };
-  if (k === 'momo' || k.includes('mobile')) return { label: 'MoMo', tone: 'momo' };
+  if (k === 'momo' || k.includes('mobile')) return { label: 'Mobile Money', tone: 'momo' };
   if (k === 'bank' || k.includes('card') || k.includes('swipe')) return { label: pm === 'Bank' ? 'Bank' : pm, tone: 'bank' };
   if (k === 'credit') return { label: 'Credit', tone: 'credit' };
   if (k === 'partial-credit') return { label: 'Part credit', tone: 'credit' };

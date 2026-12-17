@@ -380,7 +380,7 @@ const CapitalAccount = () => {
                     {[
                       { key: 'cash_amount', label: 'Cash', color: '#15803d' },
                       { key: 'bank_amount', label: 'Bank', color: '#2563eb' },
-                      { key: 'momo_amount', label: 'MoMo', color: '#f59e0b' },
+                      { key: 'momo_amount', label: 'Mobile Money', color: '#f59e0b' },
                     ].filter(f => methodShown(f.label) || parseFloat(form[f.key] || 0) > 0).map((f) => (
                       <div key={f.key}>
                         <label style={{ fontSize: 11, color: f.color, fontWeight: 700, textTransform: 'uppercase', marginBottom: 3, display: 'block' }}>{f.label}</label>
@@ -442,7 +442,7 @@ const CapitalAccount = () => {
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
                     <span>Cash: <strong>{curSym}{parseFloat(viewEntry.cash_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong></span>
                     <span>Bank: <strong>{curSym}{parseFloat(viewEntry.bank_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong></span>
-                    <span>MoMo: <strong>{curSym}{parseFloat(viewEntry.momo_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong></span>
+                    <span>Mobile Money: <strong>{curSym}{parseFloat(viewEntry.momo_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong></span>
                   </div>
                 </div>
                 {viewEntry.description && <div style={{ marginBottom: 12, padding: '10px 12px', background: '#f8fafc', borderLeft: '3px solid #94a3b8', fontSize: 13 }}>{viewEntry.description}</div>}

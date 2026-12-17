@@ -511,7 +511,7 @@ router.post('/print-receipt', auth, async (req, res) => {   // SEC-4: login requ
     const hasSplit = (cash + momo + bank) > 0.001;
     if (hasSplit) {
       if (cash > 0) lines.push(cols('Cash:', `${cur}${fmt(cash)}`));
-      if (momo > 0) lines.push(cols('MoMo:', `${cur}${fmt(momo)}`));
+      if (momo > 0) lines.push(cols('Mobile Money:', `${cur}${fmt(momo)}`));
       if (bank > 0) lines.push(cols('Bank:', `${cur}${fmt(bank)}`));
       lines.push(cols('Total Received:', `${cur}${fmt(amountReceived)}`));
     } else {

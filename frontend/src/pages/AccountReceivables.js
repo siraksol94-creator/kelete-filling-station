@@ -790,7 +790,7 @@ const AccountReceivables = () => {
                   v1.10.73 — Liquor branches show Cash / Mobile Money / Bank
                   instead (all in native K, no FX). Same field-to-column
                   mapping as CashReceipt.js: Cash→usd_amount,
-                  MoMo→fra_amount, Bank→k_amount — keeps the receipt row
+                  Mobile Money→fra_amount, Bank→k_amount — keeps the receipt row
                   compatible with the existing customer_payments schema and
                   Cash Book split logic. */}
               <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.5 }}>

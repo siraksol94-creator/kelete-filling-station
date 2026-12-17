@@ -55,7 +55,7 @@ const CashReport = () => {
     .filter(([, v]) => (parseFloat(v) || 0) > 0)
     .map(([m, v]) => `${m} ${kFmt(v)}`);
   // 2026-09-11 — "Cash + MoMo + Bank", less what this branch hides.
-  const methodsLabel = ['Cash', methodShown('momo') && 'MoMo', methodShown('bank') && 'Bank'].filter(Boolean).join(' + ');
+  const methodsLabel = ['Cash', methodShown('momo') && 'Mobile Money', methodShown('bank') && 'Bank'].filter(Boolean).join(' + ');
   const hasMoney = (...vals) => vals.some(v => Math.abs(parseFloat(v) || 0) > 0.004);
   // Decision 2026-11-20 — blind count on the Kwacha Cash / MoMo / Bank book:
   // a new report's counted boxes start empty, and the expected figure and
@@ -1301,7 +1301,7 @@ const CashReport = () => {
               'Expenses Paid From Drawer' row below — each card owns its
               own currency's PV view + add. */}
           {/* v1.9.30 — Liquor branches show 3 method counter cards
-              (Cash / MoMo / Bank); Kelete branches keep the per-currency
+              (Cash / Mobile Money / Bank); Kelete branches keep the per-currency
               cards (gated by currency_mode). Counter form keys still
               re-use the legacy *_received columns — backend repurposes
               them as method buckets on Liquor branches. */}
@@ -1359,14 +1359,14 @@ const CashReport = () => {
                   <div className="no-print" style={{ display: 'flex', gap: 6 }}>
                     <button
                       onClick={() => openExpensesList(c.ccy)}
-                      title={`View ${c.ccy} expenses`}
+                      title={`View ${c.ccy === 'MOMO' ? 'Mobile Money' : c.ccy} expenses`}
                       style={{ width: 26, height: 26, borderRadius: 6, border: '1px solid rgba(255,255,255,0.5)', background: 'rgba(255,255,255,0.15)', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       <FiEye size={13} />
                     </button>
                     <button
                       onClick={() => openVoucherForm(c.ccy)}
                       disabled={!selectedCashier}
-                      title={!selectedCashier ? 'Select a cashier first' : `Add ${c.ccy} expense voucher`}
+                      title={!selectedCashier ? 'Select a cashier first' : `Add ${c.ccy === 'MOMO' ? 'Mobile Money' : c.ccy} expense voucher`}
                       style={{ width: 26, height: 26, borderRadius: 6, border: '1px solid rgba(255,255,255,0.5)', background: selectedCashier ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.3)', color: selectedCashier ? c.color : '#fff', cursor: selectedCashier ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700 }}>
                       <FiPlus size={14} />
                     </button>
@@ -1880,7 +1880,7 @@ const CashReport = () => {
         <table className="data-table">
           <thead>
             {/* Report History columns.
-                Liquor style → Bank | MoMo | Cash | Expenses | Credit |
+                Liquor style → Bank | Mobile Money | Cash | Expenses | Credit |
                                Total | Expected | Diff | Status  (like reference Liquor).
                 Kelete style  → per-currency columns (unchanged). */}
             <tr>
@@ -1889,7 +1889,7 @@ const CashReport = () => {
                 <>
                   {/* 2026-09-11 — a hidden method's column shows only if a row has money on it. */}
                   {(methodShown('bank') || filteredReports.some(x => hasMoney(x.k_received || x.bank))) && <th style={{ color: '#2563eb' }}>Bank ({curSym})</th>}
-                  {(methodShown('momo') || filteredReports.some(x => hasMoney(x.fra_received || x.mobile_money))) && <th style={{ color: '#c2410c' }}>MoMo ({curSym})</th>}
+                  {(methodShown('momo') || filteredReports.some(x => hasMoney(x.fra_received || x.mobile_money))) && <th style={{ color: '#c2410c' }}>Mobile Money ({curSym})</th>}
                   <th style={{ color: '#15803d' }}>Cash ({curSym})</th>
                   <th style={{ color: '#dc2626' }}>Expenses ({curSym})</th>
                   <th>Credit Sales</th>
