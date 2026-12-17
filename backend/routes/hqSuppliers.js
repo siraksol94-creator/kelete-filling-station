@@ -22,6 +22,7 @@ const { getJwtSecret } = require('../config/secrets');
 const { randomUUID } = require('crypto');
 const { masterDb } = require('../config/masterDb');
 const db = require('../config/database');
+const { pushSupplierToBranches } = require('../services/supplierPool');
 
 // v1.10.76 — On this deploy HQ runs as the single-tenant "bare host"
 // (keletezm.com, no subdomain), which means the tenant middleware
@@ -204,6 +205,26 @@ function requireHqDb(res) {
   return hqDb;
 }
 
+// POST /api/hq/suppliers/pool/backfill — one-shot sweep that mirrors every
+// HQ supplier to the branches of its matching kind. Safe to re-run; the
+// pushSupplierToBranches UPSERT makes repeats idempotent. Normally new /
+// edited HQ suppliers mirror automatically; this covers legacy rows.
+router.post('/pool/backfill', hqAuth, (req, res) => {
+  try {
+    const hqDb = requireHqDb(res); if (!hqDb) return;
+    const rows = hqDb.prepare(`SELECT * FROM suppliers WHERE COALESCE(status,'Active') != 'Deleted' AND deleted_at IS NULL`).all();
+    let seen = 0, mirrored = 0, skipped = 0;
+    for (const row of rows) {
+      seen += 1;
+      const r = pushSupplierToBranches(row);
+      mirrored += r.mirrored; skipped += r.skipped;
+    }
+    res.json({ seen, mirrored, skipped });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // GET /api/hq/suppliers — list with AP balance per row.
 router.get('/', hqAuth, (req, res) => {
   try {
@@ -302,7 +323,11 @@ router.post('/', hqAuth, (req, res) => {
            randomUUID(), HQ_TENANT_ID, null, null);
     if (supplies) hqDb.prepare('UPDATE suppliers SET supplies = ? WHERE id = ?').run(supplies, info.lastInsertRowid);
     const row = hqDb.prepare(`SELECT * FROM suppliers WHERE id = ?`).get(info.lastInsertRowid);
-    res.status(201).json({ ...row, ...getBalances(row.id, row.name), ...withKind(row, new Map()) });
+    // Mirror into every branch of a matching kind so the 1Card / Fuel-delivery
+    // supplier dropdowns include this supplier without re-entering it.
+    let pool = { mirrored: 0, skipped: 0 };
+    try { pool = pushSupplierToBranches(row); } catch (_) {}
+    res.status(201).json({ ...row, ...getBalances(row.id, row.name), ...withKind(row, new Map()), pool_mirrored: pool.mirrored, pool_skipped: pool.skipped });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -337,6 +362,8 @@ router.put('/:id', hqAuth, (req, res) => {
     `).run(name.trim(), phone || null, email || null, address || null, contact_person || null,
            nextTpin, (status === 'Inactive' ? 'Inactive' : 'Active'), nextSupplies, req.params.id);
     const row = hqDb.prepare(`SELECT * FROM suppliers WHERE id = ?`).get(req.params.id);
+    // Propagate name/supplies/status changes to every mirror in the branches.
+    try { pushSupplierToBranches(row); } catch (_) {}
     res.json({ ...row, ...getBalances(row.id, row.name) });
   } catch (error) {
     res.status(500).json({ error: error.message });

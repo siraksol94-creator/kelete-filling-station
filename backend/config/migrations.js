@@ -2163,6 +2163,10 @@ function initTenantDb(db) {
   // approve endpoint 500s with "no such column: tpin" — surfaced during
   // §5.11 UAT-2 walkthrough.
   addCol('suppliers', 'tpin',              'TEXT');
+  // v1.13.240 — branches now store supplies ('fuel'|'shop'|'both') per supplier
+  // so HQ-mirrored suppliers can be filtered by the 1Card and fuel-delivery
+  // dropdowns the same way they are at HQ.
+  addCol('suppliers', 'supplies',          "TEXT NOT NULL DEFAULT 'both'");
   // v1.13.101 — snapshot the customer's address at sale time so the
   // ZRA tax invoice can print it (Part B Q4(vi) requires "customer's
   // name and address"). Walk-in sales (no customer_id) leave this
