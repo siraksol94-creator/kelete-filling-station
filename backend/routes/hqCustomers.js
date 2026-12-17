@@ -12,6 +12,7 @@ const { listTenants, masterDb } = require('../config/masterDb');
 const { getTenantDb } = require('../config/tenantDb');
 const { getJwtSecret } = require('../config/secrets');
 const businessTime = require('../config/businessTime');
+const { pushCustomerToPool } = require('../services/customerPool');
 
 // Same resolver middleware/tenant.js uses — masters.branches wins, then
 // per-branch sync_config, then any existing row's tenant_id. Needed so an
@@ -170,10 +171,42 @@ router.post('/', hqAuth, (req, res) => {
     );
     const row = bdb.prepare('SELECT * FROM customers WHERE id = ?').get(info.lastInsertRowid);
     const b = about(t, bdb);
+    // Phase 2 — mirror to every other branch of the same kind so the customer
+    // is visible at any shop (or any fuel station) they walk into. Mirrors
+    // carry opening_balance = 0; transactions remain per-branch.
+    let pool = { mirrored: 0, skipped: 0 };
+    try { pool = pushCustomerToPool(row, slug); } catch (_) {}
     res.status(201).json({
       ...row,
       branch_slug: slug, branch_name: b.name, branch_kind: b.kind,
+      pool_mirrored: pool.mirrored, pool_skipped: pool.skipped,
     });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /api/hq/customers/pool/backfill — one-shot sweep that mirrors every
+// existing customer to the other branches of its kind. Safe to re-run; the
+// UPSERT inside pushCustomerToPool makes repeats idempotent. Phase 2 only
+// handles new/edited customers automatically; this catches legacy rows.
+router.post('/pool/backfill', hqAuth, (req, res) => {
+  try {
+    const tenants = (listTenants() || []).filter(t => Number(t.is_active ?? 1) === 1 && String(t.slug || '').toLowerCase() !== 'local-only');
+    let seen = 0, mirrored = 0, skipped = 0;
+    for (const t of tenants) {
+      const slug = String(t.slug).toLowerCase();
+      let bdb;
+      try { bdb = getTenantDb(slug); } catch (_) { continue; }
+      const rows = bdb.prepare('SELECT * FROM customers WHERE deleted_at IS NULL').all();
+      for (const row of rows) {
+        seen += 1;
+        const originSlug = row.home_branch_slug || slug;
+        const r = pushCustomerToPool(row, originSlug);
+        mirrored += r.mirrored; skipped += r.skipped;
+      }
+    }
+    res.json({ seen, mirrored, skipped });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

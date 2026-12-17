@@ -4,6 +4,7 @@ const { auth, readOnlyGuard } = require('../middleware/auth');
 const syncConfig = require('../config/syncConfig');
 const { randomUUID } = require('crypto');
 const vsdc = require('../services/vsdcClient');
+const { pushCustomerToPool, slugFromTenantId } = require('../services/customerPool');
 
 // v1.13.128 — Fire-and-forget ZRA branch-customer registration. Called
 // after POST/PUT /customers when the row carries a TPIN. Walk-in
@@ -534,6 +535,13 @@ router.post('/', auth, (req, res) => {
     );
     const row = db.prepare('SELECT * FROM customers WHERE id = ?').get(info.lastInsertRowid);
     fireZraCustomerSync(tenantId, info.lastInsertRowid, req.user?.email || 'system');
+    // Phase 2 — mirror to every other branch of the same kind so the same
+    // customer is visible across shops (or across fuel stations). Never
+    // blocks the response; a sibling branch being offline is fine.
+    try {
+      const originSlug = slugFromTenantId(tenantId);
+      if (originSlug) pushCustomerToPool(row, originSlug);
+    } catch (_) {}
     res.status(201).json(row);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -557,6 +565,12 @@ router.put('/:id', auth, (req, res) => {
     );
     const row = db.prepare('SELECT * FROM customers WHERE id = ?').get(req.params.id);
     fireZraCustomerSync(req.user.tenantId, req.params.id, req.user?.email || 'system');
+    // Phase 2 — propagate the edit to mirror rows in every other branch of
+    // the same kind so the customer master stays in sync across the pool.
+    try {
+      const originSlug = slugFromTenantId(req.user.tenantId);
+      if (originSlug) pushCustomerToPool(row, originSlug);
+    } catch (_) {}
     res.json(row);
   } catch (error) {
     res.status(500).json({ error: error.message });
