@@ -431,7 +431,7 @@ export default function AttendantShifts() {
                     </span>
                     <select autoFocus value={openForm.attendant_user_id} onChange={e => setOpenForm({ ...openForm, attendant_user_id: e.target.value })} required style={S.input}>
                       <option value="">-- select --</option>
-                      {users.map(u => <option key={u.id} value={u.id}>{u.first_name} {u.last_name} ({u.role})</option>)}
+                      {users.filter(u => u.role === 'Attendant').map(u => <option key={u.id} value={u.id}>{u.first_name} {u.last_name}</option>)}
                     </select>
                   </label>
                   <label style={S.lbl}>Shift *

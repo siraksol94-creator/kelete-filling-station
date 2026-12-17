@@ -9,9 +9,13 @@ import Portal from '../utils/Portal';
 import useModalScrollLock from '../utils/useModalScrollLock';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
 import { matchTokens } from '../utils/tokenSearch';
+import { useCurrency } from '../context/CurrencyContext';
 
-const ROLES = ['Administrator', 'Manager', 'Cashier', 'Staff'];
-const roleColors = { Administrator: '#dc2626', Manager: '#2563eb', Cashier: '#16a34a', Staff: '#f59e0b' };
+// 'Attendant' is fuel-station only: a pump attendant who opens/closes shifts.
+// The Attendant Shifts dropdown filters to this role, so shop-only tenants
+// never see it in the role picker (nothing to open a shift for).
+const BASE_ROLES = ['Administrator', 'Manager', 'Cashier', 'Staff'];
+const roleColors = { Administrator: '#dc2626', Manager: '#2563eb', Cashier: '#16a34a', Staff: '#f59e0b', Attendant: '#0f766e' };
 const avatarColors = ['#dc2626', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#0891b2', '#be185d'];
 
 const ACTIONS = ['View', 'Add', 'Edit', 'Delete'];
@@ -185,6 +189,11 @@ const getInitials = (first, last) => `${(first || '')[0] || ''}${(last || '')[0]
 
 const Users = () => {
   const [dialog, ui] = useDialog();   // in-app boxes instead of browser pop-ups
+  const { businessType } = useCurrency();
+  const ROLES = React.useMemo(
+    () => (String(businessType || '').toLowerCase() === 'fuel' ? [...BASE_ROLES, 'Attendant'] : BASE_ROLES),
+    [businessType]
+  );
   const [stats, setStats] = useState({ totalUsers: 0, active: 0, inactive: 0, administrators: 0 });
   const [users, setUsers] = useState([]);
   const [search, setSearch] = useState('');
