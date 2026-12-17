@@ -6,9 +6,26 @@ const { auth, adminOnly } = require('../middleware/auth');
 // other roles can still READ them (the shift, credit-ticket and fuel cash
 // screens show prices, nozzles and tank levels).
 
+// 2026-12-17 — grades come from Item Details: a grade appears here only when
+// a product in a category flagged is_fuel=1 backs it (matched by code or by
+// name). Grades without a backing item are either stale seeds from an earlier
+// version or hand-created rows the tenant no longer wants to see; they are
+// hidden here and swept out by the migration one-shot cleanup.
 router.get('/', auth, (req, res) => {
   try {
-    const rows = db.prepare(`SELECT * FROM fuel_grades ORDER BY name`).all();
+    const rows = db.prepare(`
+      SELECT g.*
+        FROM fuel_grades g
+       WHERE EXISTS (
+         SELECT 1 FROM products p
+           JOIN categories c ON c.id = p.category_id
+          WHERE p.deleted_at IS NULL
+            AND c.is_fuel = 1
+            AND (UPPER(REPLACE(p.code, 'FUEL-', '')) = UPPER(g.code)
+                 OR LOWER(TRIM(p.name)) = LOWER(TRIM(g.name)))
+       )
+       ORDER BY g.name
+    `).all();
     res.json(rows);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });

@@ -2993,6 +2993,75 @@ function initTenantDb(db) {
     console.warn('[categories.is_fuel] backfill skipped:', e.message);
   }
 
+  // v1.13.237 — reconcile fuel_grades with Item Details. A grade only exists
+  // as the thing a fuel item backs; stale KELETE-001/KELETE-002 style seeds
+  // from earlier versions, and hand-created grades with no item, are swept
+  // out so they stop appearing in the Tank / Pump / Nozzle dropdowns.
+  // Safe: only deletes grades that nothing (tanks, nozzles, shift readings,
+  // deliveries, sales, credit tickets) references.
+  try {
+    const hasTable = (name) => {
+      try { return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?").get(name); }
+      catch (_) { return false; }
+    };
+    if (hasTable('fuel_grades')) {
+      // (a) Create a grade for any fuel item that doesn't yet have one, so
+      // PETROL2-style items appear in the dropdown without the user having
+      // to re-save them in Item Details.
+      const missing = db.prepare(`
+        SELECT p.id, p.code, p.name, p.selling_price, p.cost_price, p.status
+          FROM products p JOIN categories c ON c.id = p.category_id
+         WHERE c.is_fuel = 1 AND p.deleted_at IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM fuel_grades g
+              WHERE UPPER(REPLACE(p.code, 'FUEL-', '')) = UPPER(g.code)
+                 OR LOWER(TRIM(p.name)) = LOWER(TRIM(g.name))
+           )
+      `).all();
+      let created = 0;
+      for (const p of missing) {
+        const code = String(p.code || '').trim().toUpperCase().replace(/^FUEL-/, '');
+        if (!code) continue;
+        try {
+          db.prepare(`INSERT INTO fuel_grades (code, name, unit, selling_price, cost_price, status, sync_id)
+                      VALUES (?, ?, 'L', ?, ?, ?, lower(hex(randomblob(16))))`)
+            .run(code, p.name, Number(p.selling_price) || 0, Number(p.cost_price) || 0,
+                 String(p.status || 'Active') === 'Inactive' ? 'Inactive' : 'Active');
+          created += 1;
+        } catch (_) { /* duplicate code / name race — safe to skip */ }
+      }
+      if (created > 0) console.log(`[fuel_grades] created ${created} grade(s) from backing fuel items`);
+
+      // (b) Delete orphan grades — no backing item AND nothing references them.
+      const refClauses = [];
+      for (const [tbl, col] of [
+        ['tanks', 'fuel_grade_id'],
+        ['fuel_deliveries', 'fuel_grade_id'],
+        ['fuel_sales', 'fuel_grade_id'],
+        ['shift_credit_sales', 'fuel_grade_id'],
+      ]) {
+        if (hasTable(tbl)) refClauses.push(`AND NOT EXISTS (SELECT 1 FROM ${tbl} WHERE ${col} = g.id)`);
+      }
+      const sql = `
+        DELETE FROM fuel_grades
+         WHERE id IN (
+           SELECT g.id FROM fuel_grades g
+            WHERE NOT EXISTS (
+              SELECT 1 FROM products p JOIN categories c ON c.id = p.category_id
+               WHERE p.deleted_at IS NULL AND c.is_fuel = 1
+                 AND (UPPER(REPLACE(p.code, 'FUEL-', '')) = UPPER(g.code)
+                      OR LOWER(TRIM(p.name)) = LOWER(TRIM(g.name)))
+            )
+            ${refClauses.join(' ')}
+         )
+      `;
+      const del = db.prepare(sql).run();
+      if (del.changes > 0) console.log(`[fuel_grades] deleted ${del.changes} orphan grade(s)`);
+    }
+  } catch (e) {
+    console.warn('[fuel_grades] reconcile skipped:', e.message);
+  }
+
   // v1.13.128j — Fiscal snapshot columns on order_items. A tax invoice
   // MUST be immutable: once issued, reprints and reports must show the
   // exact figures the customer saw at the time of sale, regardless of
