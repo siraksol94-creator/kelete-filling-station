@@ -235,7 +235,13 @@ const SystemSettings = () => {
         depositTo: String(b.deposit_to_slug || '').toLowerCase(),
         // 2026-09-18 — most this depot may pay out in expenses in one day.
         dailyExpenseLimit: b.daily_expense_limit == null ? 5000 : (parseFloat(b.daily_expense_limit) || 0),
-        businessType: String(b.business_type || 'fuel').toLowerCase() === 'grocery' ? 'grocery' : 'fuel',
+        // v1.13.239 — don't paper over a missing value with the 'fuel' default:
+        // if business_type is NULL/empty in the DB, leave it empty so the Save
+        // bar lights up as soon as the admin picks a radio. Before this fix,
+        // picking 'Fuel station' on a fresh install was a no-op diff → Save
+        // button never appeared.
+        businessType: (b.business_type == null || b.business_type === '')
+          ? '' : (String(b.business_type).toLowerCase() === 'grocery' ? 'grocery' : 'fuel'),
         showZra: !!parseInt(b.show_zra || 0, 10),
         zraOn: !!parseInt(b.zra_enabled || 0, 10),
         showWeather: !!parseInt(b.show_weather || 0, 10),
