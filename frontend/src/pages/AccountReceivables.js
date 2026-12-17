@@ -599,10 +599,7 @@ const AccountReceivables = () => {
                     </td>
                     {onHq && (
                       <td>
-                        <div className="k-ar-stack">
-                          <div style={{ fontWeight: 600 }}>{r.branch_name || r.branch_slug || '—'}</div>
-                          {r.branch_kind && <div className="k-ar-sub" style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.4, color: r.branch_kind === 'shop' ? '#166534' : '#b45309' }}>{r.branch_kind}</div>}
-                        </div>
+                        <div style={{ fontWeight: 600 }}>{r.branch_name || r.branch_slug || '—'}</div>
                       </td>
                     )}
                     <td>

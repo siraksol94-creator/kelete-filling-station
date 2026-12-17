@@ -7,10 +7,31 @@
 const express = require('express');
 const router = express.Router();
 const jwt = require('jsonwebtoken');
-const { listTenants } = require('../config/masterDb');
+const { randomUUID } = require('crypto');
+const { listTenants, masterDb } = require('../config/masterDb');
 const { getTenantDb } = require('../config/tenantDb');
 const { getJwtSecret } = require('../config/secrets');
 const businessTime = require('../config/businessTime');
+
+// Same resolver middleware/tenant.js uses — masters.branches wins, then
+// per-branch sync_config, then any existing row's tenant_id. Needed so an
+// HQ-created customer carries the SAME tenant_id the branch filters by on
+// its own Customers screen; otherwise the row sits in the DB unseen.
+function resolveRealTenantId(slug, branchDb) {
+  try {
+    const r = masterDb?.prepare('SELECT tenant_id FROM branches WHERE slug = ? LIMIT 1').get(slug);
+    if (r?.tenant_id) return r.tenant_id;
+  } catch (_) {}
+  try {
+    const r = branchDb.prepare("SELECT value FROM sync_config WHERE key = 'tenant_id' OR key = ? ORDER BY (key = 'tenant_id') DESC LIMIT 1").get(`tenant:${slug}`);
+    if (r?.value) return r.value;
+  } catch (_) {}
+  try {
+    const r = branchDb.prepare("SELECT tenant_id FROM products WHERE tenant_id IS NOT NULL AND tenant_id != '' LIMIT 1").get();
+    if (r?.tenant_id) return r.tenant_id;
+  } catch (_) {}
+  return null;
+}
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -93,6 +114,65 @@ router.get('/', hqAuth, (req, res) => {
         overdue: rows.filter((c) => c.overdue).length,
         over_limit: rows.filter((c) => c.over_limit).length,
       },
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /api/hq/customers — create a customer in a specific branch's book.
+// Body: { name, phone?, email?, address?, tpin?, credit_limit?, payment_terms_days?,
+//         credit_status?, type?, home_branch_slug }
+// The customer is written into the picked branch's tenant DB with
+// home_branch_slug stamped (equal to the branch slug). This is the ONLY way
+// HQ can create a customer; HQ itself never owns customers.
+router.post('/', hqAuth, (req, res) => {
+  try {
+    const {
+      name, type, phone, email, address, tpin,
+      credit_limit, payment_terms_days, credit_status,
+      opening_balance,
+      home_branch_slug,
+    } = req.body || {};
+    const slug = String(home_branch_slug || '').toLowerCase().trim();
+    if (!slug) return res.status(400).json({ error: 'home_branch_slug required' });
+    if (!name || !String(name).trim()) return res.status(400).json({ error: 'name required' });
+
+    const t = listTenants().find(x => String(x.slug || '').toLowerCase() === slug);
+    if (!t || Number(t.is_active ?? 1) === 0) return res.status(404).json({ error: 'Branch not found or inactive' });
+    if (slug === 'local-only') return res.status(400).json({ error: 'HQ cannot own customers' });
+
+    let bdb;
+    try { bdb = getTenantDb(slug); } catch (_) { return res.status(404).json({ error: 'Branch not reachable' }); }
+
+    // The branch filters its own customers by tenant_id = JWT tenantId. That
+    // JWT value is NOT the URL slug — it is the real tenant_id stored in
+    // master.branches (or sync_config on older books). Using the slug here
+    // would write a row the branch cannot see. v1.13.235c.
+    const realTenantId = resolveRealTenantId(slug, bdb) || slug;
+
+    const info = bdb.prepare(
+      `INSERT INTO customers (name, type, phone, email, address, tpin,
+         credit_limit, payment_terms_days, credit_status, opening_balance,
+         sync_id, tenant_id, branch_id, device_id, home_branch_slug,
+         synced, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,datetime('now'),datetime('now'))`
+    ).run(
+      String(name).trim(),
+      type || 'Regular',
+      phone || null, email || null, address || null,
+      (tpin || '').trim() || null,
+      parseFloat(credit_limit || 0),
+      parseInt(payment_terms_days || 0),
+      credit_status || 'Active',
+      parseFloat(opening_balance || 0),
+      randomUUID(), realTenantId, null, null, slug
+    );
+    const row = bdb.prepare('SELECT * FROM customers WHERE id = ?').get(info.lastInsertRowid);
+    const b = about(t, bdb);
+    res.status(201).json({
+      ...row,
+      branch_slug: slug, branch_name: b.name, branch_kind: b.kind,
     });
   } catch (error) {
     res.status(500).json({ error: error.message });

@@ -2921,6 +2921,53 @@ function initTenantDb(db) {
   addCol('customers', 'zra_registered_at', 'TEXT');
   addCol('customers', 'zra_last_error',    'TEXT');
 
+  // v1.13.235 — Home branch tag on customers. Needed for the shared-pool
+  // model where shop customers are visible to all shop branches and HQ,
+  // but never crossed into fuel branches (and vice versa). The home branch
+  // is the branch the customer was first registered at; it decides pool
+  // visibility (via the branch's business type) and serves as the default
+  // branch when HQ reports on a customer. Backfill existing rows with
+  // their own tenant_id since that is the branch they were created at.
+  addCol('customers', 'home_branch_slug', 'TEXT');
+  try {
+    const bf = db.prepare(`
+      UPDATE customers
+         SET home_branch_slug = tenant_id
+       WHERE home_branch_slug IS NULL
+         AND tenant_id IS NOT NULL
+    `).run();
+    if (bf.changes > 0) {
+      console.log(`[customers.home_branch_slug] backfilled ${bf.changes} row(s)`);
+    }
+  } catch (e) {
+    console.warn('[customers.home_branch_slug] backfill skipped:', e.message);
+  }
+
+  // v1.13.235c — repair: the first HQ "New Customer" build stamped the row's
+  // tenant_id with the URL slug (e.g. "greateastshop") instead of the real
+  // tenant_id the branch filters by (lives in sync_config.tenant_id). The
+  // customer existed in the file but the branch's own Customers screen filtered
+  // it out. Opportunistic one-shot repair: if a row's tenant_id matches a URL
+  // slug via home_branch_slug AND this tenant has a real tenant_id in its own
+  // sync_config, rewrite the row to that real tenant_id.
+  try {
+    const real = db.prepare("SELECT value FROM sync_config WHERE key = 'tenant_id' LIMIT 1").get();
+    if (real?.value) {
+      const fx = db.prepare(`
+        UPDATE customers
+           SET tenant_id = ?, synced = 0, updated_at = datetime('now')
+         WHERE tenant_id = home_branch_slug
+           AND home_branch_slug IS NOT NULL
+           AND tenant_id != ?
+      `).run(real.value, real.value);
+      if (fx.changes > 0) {
+        console.log(`[customers.tenant_id] repaired ${fx.changes} HQ-created row(s)`);
+      }
+    }
+  } catch (e) {
+    console.warn('[customers.tenant_id] repair skipped:', e.message);
+  }
+
   // v1.13.128j — Fiscal snapshot columns on order_items. A tax invoice
   // MUST be immutable: once issued, reprints and reports must show the
   // exact figures the customer saw at the time of sale, regardless of
