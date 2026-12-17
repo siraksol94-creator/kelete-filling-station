@@ -2943,6 +2943,29 @@ function initTenantDb(db) {
     console.warn('[customers.home_branch_slug] backfill skipped:', e.message);
   }
 
+  // v1.13.238 — the earlier Phase-1/2 code wrote the branch's tenant_id (a
+  // UUID) into home_branch_slug by mistake. Map every UUID-looking value back
+  // to its real slug via master.branches.tenant_id, so pool filtering by kind
+  // (shop/fuel) works. Rows we cannot resolve are left untouched.
+  try {
+    const { masterDb } = require('./masterDb');
+    if (masterDb) {
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const uuidRows = db.prepare("SELECT id, home_branch_slug FROM customers WHERE home_branch_slug LIKE '________-____-____-____-____________'").all();
+      const lookup = masterDb.prepare('SELECT slug FROM branches WHERE tenant_id = ? LIMIT 1');
+      const upd = db.prepare("UPDATE customers SET home_branch_slug = ?, updated_at = datetime('now'), synced = 0 WHERE id = ?");
+      let fixed = 0;
+      for (const r of uuidRows) {
+        if (!uuidRe.test(r.home_branch_slug)) continue;
+        const slugRow = lookup.get(r.home_branch_slug);
+        if (slugRow?.slug) { upd.run(String(slugRow.slug).toLowerCase(), r.id); fixed += 1; }
+      }
+      if (fixed > 0) console.log(`[customers.home_branch_slug] mapped ${fixed} UUID(s) to slugs`);
+    }
+  } catch (e) {
+    console.warn('[customers.home_branch_slug UUID→slug] skipped:', e.message);
+  }
+
   // v1.13.235c — repair: the first HQ "New Customer" build stamped the row's
   // tenant_id with the URL slug (e.g. "greateastshop") instead of the real
   // tenant_id the branch filters by (lives in sync_config.tenant_id). The

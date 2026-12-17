@@ -192,8 +192,13 @@ router.post('/', hqAuth, (req, res) => {
 // handles new/edited customers automatically; this catches legacy rows.
 router.post('/pool/backfill', hqAuth, (req, res) => {
   try {
+    const { branchKindBySlug } = require('../services/customerPool');
     const tenants = (listTenants() || []).filter(t => Number(t.is_active ?? 1) === 1 && String(t.slug || '').toLowerCase() !== 'local-only');
-    let seen = 0, mirrored = 0, skipped = 0;
+    let seen = 0, mirrored = 0, skipped = 0, pruned = 0;
+    // Pass 1 — ensure every customer appears in every other branch of its
+    // kind. Pass 2 — remove mirrors sitting in branches of the WRONG kind
+    // (clean-up for the earlier default-to-fuel bug). Native rows at the
+    // customer's own home branch are always kept.
     for (const t of tenants) {
       const slug = String(t.slug).toLowerCase();
       let bdb;
@@ -206,7 +211,25 @@ router.post('/pool/backfill', hqAuth, (req, res) => {
         mirrored += r.mirrored; skipped += r.skipped;
       }
     }
-    res.json({ seen, mirrored, skipped });
+    for (const t of tenants) {
+      const slug = String(t.slug).toLowerCase();
+      const myKind = branchKindBySlug(slug);
+      if (!myKind) continue;
+      let bdb;
+      try { bdb = getTenantDb(slug); } catch (_) { continue; }
+      const rows = bdb.prepare("SELECT id, home_branch_slug FROM customers WHERE deleted_at IS NULL AND home_branch_slug IS NOT NULL AND home_branch_slug != ''").all();
+      for (const row of rows) {
+        const homeSlug = String(row.home_branch_slug).toLowerCase();
+        if (homeSlug === slug) continue; // native row, keep
+        const homeKind = branchKindBySlug(homeSlug);
+        if (!homeKind) continue; // cannot verify — do not delete
+        if (homeKind !== myKind) {
+          bdb.prepare('DELETE FROM customers WHERE id = ?').run(row.id);
+          pruned += 1;
+        }
+      }
+    }
+    res.json({ seen, mirrored, skipped, pruned });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

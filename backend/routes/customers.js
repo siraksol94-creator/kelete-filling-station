@@ -522,6 +522,10 @@ router.post('/', auth, (req, res) => {
     const { name, type, phone, email, address, tpin, credit_limit, payment_terms_days, credit_status } = req.body;
     const tenantId = syncConfig.getTenantId(req);
     const { branchId, deviceId } = syncConfig.getConfig();
+    // home_branch_slug must be the branch SLUG, not its tenant_id (that was
+    // the Phase-1 bug that put UUIDs in this column). The slug lets
+    // pushCustomerToPool resolve the branch's kind via business_settings.
+    const homeSlug = slugFromTenantId(tenantId) || tenantId;
     const info = db.prepare(
       `INSERT INTO customers (name, type, phone, email, address, tpin, credit_limit, payment_terms_days, credit_status, sync_id, tenant_id, branch_id, device_id, home_branch_slug, synced, created_at, updated_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,datetime('now'),datetime('now'))`
@@ -531,7 +535,7 @@ router.post('/', auth, (req, res) => {
       parseFloat(credit_limit || 0),
       parseInt(payment_terms_days || 0),
       credit_status || 'Active',
-      randomUUID(), tenantId, branchId, deviceId, tenantId
+      randomUUID(), tenantId, branchId, deviceId, homeSlug
     );
     const row = db.prepare('SELECT * FROM customers WHERE id = ?').get(info.lastInsertRowid);
     fireZraCustomerSync(tenantId, info.lastInsertRowid, req.user?.email || 'system');

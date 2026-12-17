@@ -15,16 +15,19 @@ const { getTenantDb } = require('../config/tenantDb');
 
 const kindOf = (bt) => String(bt || '').toLowerCase() === 'grocery' ? 'shop' : 'fuel';
 
+// Returns 'shop' | 'fuel' | null. null means "we could not read a settings row
+// for this branch"; the caller MUST skip in that case (defaulting to 'fuel'
+// was a Phase-2 bug that leaked shop customers into fuel branches whose
+// business_settings table was empty).
 function branchKindBySlug(slug) {
-  try {
-    const row = masterDb?.prepare('SELECT business_type FROM branches WHERE slug = ? LIMIT 1').get(slug);
-    if (row?.business_type) return kindOf(row.business_type);
-  } catch (_) {}
+  if (!slug) return null;
   try {
     const bdb = getTenantDb(slug);
     const bs = bdb.prepare('SELECT business_type FROM business_settings ORDER BY id ASC LIMIT 1').get();
-    return kindOf(bs?.business_type);
-  } catch (_) { return 'fuel'; }
+    if (!bs) return null;
+    if (bs.business_type == null || bs.business_type === '') return null;
+    return kindOf(bs.business_type);
+  } catch (_) { return null; }
 }
 
 function realTenantIdFor(slug, bdb) {
@@ -49,6 +52,9 @@ function pushCustomerToPool(customerRow, originSlug) {
   if (!origin || origin === 'local-only') return out;
 
   const myKind = branchKindBySlug(origin);
+  // Unknown origin kind = refuse to guess. Better to skip the push than to
+  // leak a customer into every branch of the WRONG kind.
+  if (!myKind) return out;
   const tenants = (listTenants() || []).filter(t => {
     const slug = String(t.slug || '').toLowerCase();
     return slug && slug !== 'local-only' && slug !== origin && Number(t.is_active ?? 1) === 1;
@@ -58,7 +64,8 @@ function pushCustomerToPool(customerRow, originSlug) {
     const slug = String(t.slug).toLowerCase();
     let bdb;
     try { bdb = getTenantDb(slug); } catch (_) { out.skipped += 1; continue; }
-    if (branchKindBySlug(slug) !== myKind) { out.skipped += 1; continue; }
+    const targetKind = branchKindBySlug(slug);
+    if (!targetKind || targetKind !== myKind) { out.skipped += 1; continue; }
 
     try {
       const existing = bdb.prepare('SELECT id FROM customers WHERE sync_id = ?').get(customerRow.sync_id);
