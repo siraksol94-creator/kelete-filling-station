@@ -345,15 +345,17 @@ const ItemDetails = () => {
   // number already in use. Matching \d+ at any width also means the legacy
   // three-digit codes (RS088..RS094) still count, and RS091 and RS0091 can
   // never both be issued.
+  // v1.13.238 — Kelete uses KLT, not RS (Red Sea fork). The regex still accepts
+  // legacy RS codes so the counter keeps climbing during a mixed-state rollover.
   const nextRsCode = (codes) => {
     const taken = new Set(Array.from(codes, c => String(c || '').trim().toUpperCase()));
     let max = 0;
     for (const c of taken) {
-      const m = /^RS(\d+)$/.exec(c);
+      const m = /^(?:KLT|RS)(\d+)$/.exec(c);
       if (m) { const n = parseInt(m[1], 10); if (n > max) max = n; }
     }
     let n = max + 1, code;
-    do { code = `RS${String(n).padStart(4, '0')}`; n++; } while (taken.has(code));
+    do { code = `KLT${String(n).padStart(4, '0')}`; n++; } while (taken.has(code));
     return code;
   };
 

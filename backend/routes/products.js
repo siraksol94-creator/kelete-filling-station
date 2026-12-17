@@ -392,26 +392,23 @@ function normaliseUnits(body) {
 // Branches no longer create products via this endpoint in the new HQ-owned
 // workflow, but the route stays for the legacy/local-only path so older
 // installs (Electron, single-tenant) continue to work.
-// v1.13.174 — every item code is RS + a four-digit number.
+// v1.13.238 — every item code is KLT + a four-digit number (Kelete).
+// Replaces the earlier RS prefix (Red Sea fork). The number continues from
+// the highest NUMBER in any existing code — KLT OR legacy RS — so a book
+// with mixed codes during the rename rolls on without a collision.
 //
-// The number continues from the highest NUMBER in any existing code, never the
-// highest string: sorted as text "RS091" sorts AFTER "RS0099", because at the
-// third character '9' beats '0'. Matching \d+ at any width means the legacy
-// three-digit codes (RS088..RS094) still count toward the maximum, so RS091
-// and RS0091 can never both be issued.
-//
-// Kept in step with nextRsCode() in frontend/src/pages/ItemDetails.js. The
+// Kept in step with nextItemCode() in frontend/src/pages/ItemDetails.js. The
 // client shows the code before saving, so the two must agree; this copy is
 // what CSV import uses and what the duplicate guard below falls back on.
 const nextRsCode = (codes) => {
   const taken = new Set(Array.from(codes, c => String(c || '').trim().toUpperCase()));
   let max = 0;
   for (const c of taken) {
-    const m = /^RS(\d+)$/.exec(c);
+    const m = /^(?:KLT|RS)(\d+)$/.exec(c);
     if (m) { const n = parseInt(m[1], 10); if (n > max) max = n; }
   }
   let n = max + 1, code;
-  do { code = `RS${String(n).padStart(4, '0')}`; n++; } while (taken.has(code));
+  do { code = `KLT${String(n).padStart(4, '0')}`; n++; } while (taken.has(code));
   return code;
 };
 
