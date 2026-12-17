@@ -2,10 +2,10 @@ import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   getCustomers, getArStats,
-  getCustomerStatement, createCustomerPayment,
+  getCustomerStatement, getCustomerPoolStatement, createCustomerPayment,
   getCustomerPayments, deleteCustomerPayment,
   getSettings, getOrder, getCurrentFxRate, getCustomerAging,
-  getHqCustomers, getHqCustomerStatement, isHqHost,
+  getHqCustomers, getHqCustomerStatement, getHqCustomerPoolStatement, isHqHost,
 } from '../services/api';
 // UX-11 — debt ageing and credit use; the shared page header.
 import { PageHero } from '../ux/ForecourtKit';
@@ -72,6 +72,8 @@ const AccountReceivables = () => {
     payment_date: todayStr(), reference: '', notes: '',
   });
   const [statementModal, setStatementModal] = useState(null);
+  // Phase 2: filter the pool-wide statement to one branch when set to a slug.
+  const [stBranch, setStBranch] = useState('all');
   // The statement's own date window. Empty = all time; anything before
   // "From" folds into a brought-forward row so the running balance holds.
   const [stFrom, setStFrom] = useState('');
@@ -352,11 +354,22 @@ const AccountReceivables = () => {
 
   const openStatement = async (c) => {
     try {
-      const res = onHq
-        ? await getHqCustomerStatement(c.sync_id, c.branch_slug)
-        : await getCustomerStatement(c.id);
+      // 2026-12-17 Phase 2: statement is pool-wide (every branch of the same
+      // kind + HQ payments). Falls back to the local-only endpoint only if
+      // the pool endpoint is missing (older server).
+      let res;
+      try {
+        res = onHq
+          ? await getHqCustomerPoolStatement(c.sync_id)
+          : await getCustomerPoolStatement(c.id);
+      } catch (_) {
+        res = onHq
+          ? await getHqCustomerStatement(c.sync_id, c.branch_slug)
+          : await getCustomerStatement(c.id);
+      }
       // Each customer opens on all time, not on the last one's window.
       setStFrom(''); setStTo('');
+      setStBranch('all');
       setStatementModal(res.data);
     } catch (err) { showToast('Failed to load statement', 'error'); }
   };
@@ -899,9 +912,15 @@ const AccountReceivables = () => {
         // was paid — so a sale settled at the till reads as sale-then-payment,
         // not the other way round.
         const RANK = { opening: 0, order: 1, payment: 2 };
-        const allEvs = entries.map((e, i) => {
+        // Phase 2: statement entries now carry branch_slug/branch_name
+        // (pool endpoint). Falls back to served_at_name (legacy HQ) and
+        // cust.branch_name (local-only legacy).
+        const branchOf = (e) => e.branch_name || e.served_at_name || cust.branch_name || '—';
+        const branchSlugOf = (e) => (e.branch_slug || cust.branch_slug || '').toLowerCase();
+        const filteredEntries = stBranch === 'all' ? entries : entries.filter(e => branchSlugOf(e) === stBranch);
+        const allEvs = filteredEntries.map((e, i) => {
           const amt  = parseFloat(e.amount) || 0;
-          const base = { key: `${e.type}-${e.id}-${i}`, date: day(e.date), sortKey: `${day(e.date)} ${RANK[e.type] ?? 3} ${e.date || ''}`, servedAt: e.served_at_name || null };
+          const base = { key: `${e.type}-${e.id}-${i}`, date: day(e.date), sortKey: `${day(e.date)} ${RANK[e.type] ?? 3} ${e.date || ''}`, servedAt: branchOf(e), branchSlug: branchSlugOf(e) };
           if (e.type === 'opening') {
             return { ...base, kind: 'OB', doc: '—', orderId: null,
                      reference: 'Opening balance — carried over, before this system',
@@ -1152,6 +1171,23 @@ const AccountReceivables = () => {
                   </span>
                 </div>
 
+                {/* Branch filter — narrow the pool-wide statement to one branch. */}
+                {Array.isArray(statementModal.branches) && statementModal.branches.length > 1 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, padding: '8px 12px', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 8, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: '#64748b' }}>Branch:</span>
+                    <select value={stBranch} onChange={e => setStBranch(e.target.value)}
+                      style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12 }}>
+                      <option value="all">All branches ({statementModal.branches.length})</option>
+                      {statementModal.branches.map(b => (
+                        <option key={b.slug} value={b.slug}>{b.name}{b.kind ? ` · ${b.kind === 'shop' ? 'shop' : 'fuel'}` : ''}</option>
+                      ))}
+                    </select>
+                    <span style={{ fontSize: 11, color: '#64748b', marginLeft: 'auto' }}>
+                      {stBranch === 'all' ? 'Pool-wide — every branch of the same kind' : `Showing only ${(statementModal.branches.find(b => b.slug === stBranch) || {}).name || stBranch}`}
+                    </span>
+                  </div>
+                )}
+
                 {/* The ledger */}
                 <table className="phone-cards" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5, marginBottom: 14 }}>
                   <thead>
@@ -1160,7 +1196,7 @@ const AccountReceivables = () => {
                       <th style={th('left')}>Doc #</th>
                       <th style={th('left')}>Type</th>
                       <th style={th('left')}>Reference</th>
-                      {onHq && <th style={th('left')}>Served at</th>}
+                      <th style={th('left')}>Served / Paid at</th>
                       <th style={th('right', '#dc2626')}>Debit (+)</th>
                       <th style={th('right', '#16a34a')}>Credit (−)</th>
                       <th style={th('right')}>Balance</th>
@@ -1169,7 +1205,7 @@ const AccountReceivables = () => {
                   <tbody>
                     {stFrom && Math.abs(bf) > 0.001 && (
                       <tr style={{ background: '#fefce8', borderBottom: '1px solid #fde68a' }}>
-                        <td colSpan={onHq ? 5 : 4} style={{ padding: '6px 10px', fontStyle: 'italic', color: '#a16207' }}>
+                        <td colSpan={5} style={{ padding: '6px 10px', fontStyle: 'italic', color: '#a16207' }}>
                           Balance brought forward (before {fmtD(stFrom)})
                         </td>
                         <td colSpan={2}></td>
@@ -1177,7 +1213,7 @@ const AccountReceivables = () => {
                       </tr>
                     )}
                     {rows.length === 0 && (
-                      <tr><td colSpan={onHq ? 8 : 7} style={{ textAlign: 'center', padding: 24, color: '#64748b' }}>No transactions in this window.</td></tr>
+                      <tr><td colSpan={8} style={{ textAlign: 'center', padding: 24, color: '#64748b' }}>No transactions in this window.</td></tr>
                     )}
                     {rows.map(r => {
                       const p = pill(r.kind);
@@ -1195,7 +1231,7 @@ const AccountReceivables = () => {
                             <span style={{ background: p.bg, color: p.fg, padding: '1px 7px', borderRadius: 3, fontSize: 10, fontWeight: 700 }}>{r.kind}</span>
                           </td>
                           <td style={{ padding: '6px 10px', color: r.kind === 'PAY' ? '#64748b' : '#0f172a', fontWeight: r.kind === 'PAY' ? 400 : 700 }}>{r.reference || '—'}</td>
-                          {onHq && <td style={{ padding: '6px 10px', color: '#334155', fontSize: 11 }}>{r.servedAt || cust.branch_name || '—'}</td>}
+                          <td style={{ padding: '6px 10px', color: '#334155', fontSize: 11 }}>{r.servedAt || '—'}</td>
                           <td style={{ padding: '6px 10px', textAlign: 'right', fontFamily: 'var(--k-font-mono)', color: r.debit > 0 ? '#dc2626' : '#cbd5e1' }}>
                             {r.debit > 0 ? `+${money(r.debit)}` : ''}
                           </td>

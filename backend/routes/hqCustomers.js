@@ -13,6 +13,7 @@ const { getTenantDb } = require('../config/tenantDb');
 const { getJwtSecret } = require('../config/secrets');
 const businessTime = require('../config/businessTime');
 const { pushCustomerToPool } = require('../services/customerPool');
+const { buildPoolStatement } = require('../services/customerStatementPool');
 
 // Same resolver middleware/tenant.js uses — masters.branches wins, then
 // per-branch sync_config, then any existing row's tenant_id. Needed so an
@@ -230,6 +231,17 @@ router.post('/pool/backfill', hqAuth, (req, res) => {
       }
     }
     res.json({ seen, mirrored, skipped, pruned });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// GET /api/hq/customers/:syncId/pool-statement — pool-wide statement for HQ.
+router.get('/:syncId/pool-statement', hqAuth, (req, res) => {
+  try {
+    const data = buildPoolStatement(String(req.params.syncId || ''));
+    if (!data) return res.status(404).json({ error: 'Customer not found' });
+    res.json(data);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

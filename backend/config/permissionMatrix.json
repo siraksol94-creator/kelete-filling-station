@@ -39,7 +39,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 486,
+ "endpoint_count": 488,
  "endpoints": [
   {
    "method": "GET",
@@ -1725,6 +1725,20 @@
   },
   {
    "method": "GET",
+   "path": "/customers/:p/pool-statement",
+   "perms": [
+    "AccountReceivables:Add",
+    "AccountReceivables:Delete",
+    "AccountReceivables:Edit",
+    "AccountReceivables:View",
+    "Accounting"
+   ],
+   "screens": [
+    "accounting/account-receivables"
+   ]
+  },
+  {
+   "method": "GET",
    "path": "/customers/:p/statement",
    "perms": [
     "AccountReceivables:Add",
@@ -2790,6 +2804,20 @@
    ],
    "screens": [
     "hq/consolidated-profit"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hq/customers/:p/pool-statement",
+   "perms": [
+    "AccountReceivables:Add",
+    "AccountReceivables:Delete",
+    "AccountReceivables:Edit",
+    "AccountReceivables:View",
+    "Accounting"
+   ],
+   "screens": [
+    "accounting/account-receivables"
    ]
   },
   {

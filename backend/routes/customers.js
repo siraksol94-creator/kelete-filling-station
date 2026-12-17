@@ -5,6 +5,7 @@ const syncConfig = require('../config/syncConfig');
 const { randomUUID } = require('crypto');
 const vsdc = require('../services/vsdcClient');
 const { pushCustomerToPool, slugFromTenantId } = require('../services/customerPool');
+const { buildPoolStatement } = require('../services/customerStatementPool');
 
 // v1.13.128 — Fire-and-forget ZRA branch-customer registration. Called
 // after POST/PUT /customers when the row carries a TPIN. Walk-in
@@ -512,6 +513,21 @@ router.get('/:id/statement', auth, readOnlyGuard, (req, res) => {
     combined.forEach(row => { running += parseFloat(row.amount); row.running_balance = running; });
 
     res.json({ customer, entries: combined, outstanding: running });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// GET /api/customers/:id/pool-statement — every pool branch's orders +
+// payments for this customer in one list, each tagged with branch_slug and
+// branch_name. The old /:id/statement is kept (local-only view, legacy).
+router.get('/:id/pool-statement', auth, readOnlyGuard, (req, res) => {
+  try {
+    const customer = db.prepare('SELECT sync_id FROM customers WHERE id = ? AND deleted_at IS NULL AND tenant_id = ?').get(req.params.id, req.user.tenantId);
+    if (!customer) return res.status(404).json({ error: 'Customer not found' });
+    const data = buildPoolStatement(customer.sync_id);
+    if (!data) return res.status(404).json({ error: 'Customer not found in pool' });
+    res.json(data);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

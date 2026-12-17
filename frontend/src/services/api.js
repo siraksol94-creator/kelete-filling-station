@@ -278,6 +278,7 @@ export const confirmDispatch = (id) => api.put(`/orders/${id}/confirm-dispatch`)
 // HQ — public list of registered branches for the login + sidebar picker.
 // 2026-12-09 — every branch's customers, for Head Office (read-only list).
 export const getHqCustomers = () => api.get('/hq/customers');
+export const getHqCustomerPoolStatement = (syncId) => api.get(`/hq/customers/${syncId}/pool-statement`);
 export const getHqCustomerStatement = (syncId, branchSlug) =>
   api.get(`/hq/customers/${encodeURIComponent(syncId)}/statement`, { params: { branch: branchSlug } });
 export const createHqCustomer = (payload) => api.post('/hq/customers', payload);
@@ -744,6 +745,7 @@ export const updateCustomer = (id, data) => api.put(`/customers/${id}`, data);
 export const deleteCustomer = (id, { cascadePayments = false } = {}) =>
   api.delete(`/customers/${id}${cascadePayments ? '?cascade=payments' : ''}`);
 export const getCustomerStatement = (id) => api.get(`/customers/${id}/statement`);
+export const getCustomerPoolStatement = (id) => api.get(`/customers/${id}/pool-statement`);
 export const getCustomerAging = () => api.get('/customers/aging');
 export const getArStats = (params) => api.get('/customers/ar-stats', { params });
 export const getCustomerInsights = (id) => api.get(`/customers/${id}/insights`);
