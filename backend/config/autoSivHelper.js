@@ -35,7 +35,10 @@ function createAutoSiv(db, grn, grnItems, req, syncConfig, { conversionToBase })
 
   // Stamp stock_movements with the GRN's business date (matches the SIV header),
   // not today — otherwise the Bin Card reorders rows to today and reports break.
-  const movementCreatedAt = grn.date + ' ' + new Date().toTimeString().slice(0, 8);
+  // 2026-12-16 — a real UTC time on that business day (created_at is UTC
+  // everywhere else). Was the GRN date + the MACHINE's clock: local time on a
+  // till, so the movement was stored two hours late.
+  const movementCreatedAt = require('./businessTime').businessStampUtc(grn.date);
 
   // Pre-compute selling price per line unit, so totals + per-line values match
   // the manual SIV behaviour (which uses selling_price × conversion). Stock value

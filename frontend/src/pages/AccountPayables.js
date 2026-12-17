@@ -15,6 +15,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { useLanguage } from '../context/LanguageContext';
 import StationPayables from '../ux/StationPayables';
+import { businessToday } from '../utils/businessDate';
 
 const getStatusBadge = (status) => {
   const map = { 'Paid': 'badge-green', 'Partial': 'badge-orange', 'Unpaid': 'badge-red', 'No Purchases': 'badge-gray' };
@@ -46,9 +47,10 @@ const AccountPayables = () => {
   const [apPayments, setApPayments] = useState([]);
   const [paymentSearch, setPaymentSearch] = useState('');
   // Date filter — default to first..last day of the current month (period view)
-  const _today = new Date();
-  const _firstOfMonth = `${_today.getFullYear()}-${String(_today.getMonth() + 1).padStart(2, '0')}-01`;
-  const _todayStr = _today.toISOString().split('T')[0];
+  // 2026-12-16 — the station's day (Zambia). toISOString() was the UTC day:
+  // yesterday before 02:00.
+  const _todayStr = businessToday();
+  const _firstOfMonth = `${_todayStr.slice(0, 8)}01`;
   // Default to All Time so suppliers with older-than-current-month GRNs don't
   // silently disappear from the list and the Outstanding total reflects what
   // they actually owe (not just this-month activity). User can still narrow

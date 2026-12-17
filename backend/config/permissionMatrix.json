@@ -39,7 +39,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 488,
+ "endpoint_count": 489,
  "endpoints": [
   {
    "method": "GET",
@@ -446,6 +446,20 @@
   {
    "method": "POST",
    "path": "/attendant-shifts/open",
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
+   "screens": [
+    "fuel/shifts"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/attendant-shifts/shifts-worked",
    "perms": [
     "Fuel",
     "Fuel:Add",

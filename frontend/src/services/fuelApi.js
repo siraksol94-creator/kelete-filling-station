@@ -63,6 +63,8 @@ export const deleteFuelDelivery = (id)      => api.delete(`/fuel-deliveries/${id
 
 // Attendant shifts
 export const getShifts          = (params)  => api.get('/attendant-shifts', { params });
+// 2026-12-16 — shifts worked per attendant (an overnight shift counts as 2).
+export const getShiftsWorked    = (params)  => api.get('/attendant-shifts/shifts-worked', { params });
 export const getCurrentShift    = ()        => api.get('/attendant-shifts/current');
 export const getShift           = (id)      => api.get(`/attendant-shifts/${id}`);
 export const openShift          = (d)       => api.post('/attendant-shifts/open', d);

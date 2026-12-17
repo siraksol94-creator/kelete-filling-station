@@ -33,6 +33,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import printHtml from '../utils/printHtml';
 import fmtInvoiceNo from '../utils/fmtInvoiceNo';
+import { fmtServerTime } from '../utils/zambiaTime';
 
 const FALLBACK_SELL   = 2900;
 const FALLBACK_BUY    = 2600;
@@ -538,7 +539,7 @@ export default function Cashier() {
                       </div>
                       {o.sales_at && (
                         <div style={{ marginTop: 4, fontSize: 10, color: '#64748b' }}>
-                          <FiClock size={10} style={{ verticalAlign: 'middle' }} /> {new Date(o.sales_at).toLocaleString()}
+                          <FiClock size={10} style={{ verticalAlign: 'middle' }} /> {fmtServerTime(o.sales_at)}
                           {o.sales_by_name ? ` · by ${o.sales_by_name}` : ''}
                         </div>
                       )}
@@ -580,7 +581,7 @@ export default function Cashier() {
                       </div>
                       {o.paid_at && (
                         <div style={{ marginTop: 4, fontSize: 10, color: '#64748b' }}>
-                          <FiClock size={10} style={{ verticalAlign: 'middle' }} /> {new Date(o.paid_at).toLocaleString()}
+                          <FiClock size={10} style={{ verticalAlign: 'middle' }} /> {fmtServerTime(o.paid_at)}
                           {o.cashier_name ? ` · by ${o.cashier_name}` : ''}
                         </div>
                       )}
@@ -1233,7 +1234,7 @@ export default function Cashier() {
                     ✓ Paid · Confirmed
                     {selected.paid_at && (
                       <div style={{ fontSize: 11, fontWeight: 500, marginTop: 4 }}>
-                        {new Date(selected.paid_at).toLocaleString()}
+                        {fmtServerTime(selected.paid_at)}
                         {selected.cashier_name ? ` · by ${selected.cashier_name}` : ''}
                       </div>
                     )}

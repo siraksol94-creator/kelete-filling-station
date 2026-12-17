@@ -32,6 +32,7 @@ import useModalScrollLock from '../utils/useModalScrollLock';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
 import { labelFromSlug } from '../utils/useDepositTarget';
 import { businessToday } from '../utils/businessDate';
+import { fmtServerTime, serverDate } from '../utils/zambiaTime';
 
 const todayStr = () => businessToday();
 
@@ -654,7 +655,7 @@ const HQDeposits = () => {
                           {canReceive
                             ? <FiArrowDownLeft size={14} color="#16a34a" title="Incoming" />
                             : <FiArrowUpRight  size={14} color="#d97706" title={`Outgoing to ${d.to_name || 'HQ'}`} />}
-                          {d.deposit_date || (d.created_at ? new Date(d.created_at).toLocaleDateString() : '—')}
+                          {d.deposit_date || (d.created_at ? serverDate(d.created_at)?.toLocaleDateString('en-GB') || '—' : '—')}
                         </span>
                       </td>
                       <td style={td}>{partyLabel(d)}</td>
@@ -693,13 +694,13 @@ const HQDeposits = () => {
                         )}
                       </td>
                       <td style={{ ...td, color: '#64748b', fontSize: 11 }}>
-                        <div>{d.created_at ? new Date(d.created_at).toLocaleString() : '—'}</div>
+                        <div>{fmtServerTime(d.created_at)}</div>
                         {d.created_by_name && <div style={{ fontSize: 10 }}>by {d.created_by_name}</div>}
                       </td>
                       <td style={{ ...td, color: '#64748b', fontSize: 11 }}>
                         {d.confirmed_at ? (
                           <>
-                            <div>{new Date(d.confirmed_at).toLocaleString()}</div>
+                            <div>{fmtServerTime(d.confirmed_at)}</div>
                             {d.confirmed_by_name && <div style={{ fontSize: 10 }}>by {d.confirmed_by_name}</div>}
                           </>
                         ) : '—'}

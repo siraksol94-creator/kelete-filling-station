@@ -11,6 +11,7 @@ import useModalScrollLock from '../utils/useModalScrollLock';
 import fmtInvoiceNo from '../utils/fmtInvoiceNo';
 import { businessToday } from '../utils/businessDate';
 import { useDialog, PageHero } from '../ux/ForecourtKit';
+import { fmtServerTime } from '../utils/zambiaTime';
 
 // Map a document reference number to the page that hosts its detail view.
 // Returns { path, ref } for clickable references, or null for plain text
@@ -844,7 +845,7 @@ const SalesBinCard = () => {
                     </div>
                   );
                   const when = (name, at) => (name || at)
-                    ? `${name || '—'}${at ? '  ·  ' + new Date(at).toLocaleString('en-GB', { hour12: false }) : ''}`
+                    ? `${name || '—'}${at ? '  ·  ' + fmtServerTime(at) : ''}`
                     : '—';
                   return (
                     <>

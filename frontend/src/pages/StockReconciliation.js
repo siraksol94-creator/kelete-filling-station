@@ -119,7 +119,7 @@ const StockReconciliation = () => {
       } catch (_) { /* ignore */ }
 
       const dateLabel = countDate
-        ? new Date(countDate + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+        ? new Date(countDate + 'T12:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
         : new Date().toLocaleDateString('en-GB');
       const printedAt = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
       const locLabel = location === 'sales' ? 'Sales Floor' : 'Store Floor';
@@ -243,7 +243,7 @@ const StockReconciliation = () => {
     const printedAt = new Date().toLocaleString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     const countedBy = `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || '—';
     const locLabel = location === 'sales' ? 'Sales Floor' : 'Store Floor';
-    const dateLabel = countDate ? new Date(countDate + 'T00:00:00').toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
+    const dateLabel = countDate ? new Date(countDate + 'T12:00:00').toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
 
     const rows = inStockProducts.map((p, idx) => {
       const c = counts[p.id] || {};

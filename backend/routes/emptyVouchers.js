@@ -246,7 +246,8 @@ router.put('/:id/void', auth, (req, res) => {
 // ─── helpers ────────────────────────────────────────────────────────
 function renderSlip(voucher, issuedByName) {
   const dt = new Date(voucher.issued_at + 'Z').toLocaleString('en-GB', {
-    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    timeZone: require('../config/businessTime').STATION_TZ,  // Zambian time, not the server's zone
   });
   const lines = [
     '=========================================',

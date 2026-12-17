@@ -16,6 +16,7 @@ import {
   getAwaitingGeneration, getHqReceipt, generateHqGrn,
 } from '../services/api';
 import { businessToday } from '../utils/businessDate';
+import { fmtServerTime } from '../utils/zambiaTime';
 
 const fmtMoney = (n) => `K${parseFloat(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtQty   = (n) => parseFloat(n || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -137,7 +138,7 @@ export default function HqConfirmGrn() {
                   <td style={td}>
                     {p.confirmed_by_branch_name || '—'}
                     {p.confirmed_at_branch && (
-                      <div style={{ fontSize: 11, color: '#64748b' }}>{new Date(p.confirmed_at_branch).toLocaleString()}</div>
+                      <div style={{ fontSize: 11, color: '#64748b' }}>{fmtServerTime(p.confirmed_at_branch)}</div>
                     )}
                   </td>
                   <td style={{ ...td, textAlign: 'right' }}>
@@ -298,7 +299,7 @@ function GenerateGrnModal({ purchase, items, extras, creditNotes, onClose, onGen
               )}
             </p>
             <p style={{ margin: '2px 0 0', fontSize: 11, color: '#64748b' }}>
-              Confirmed by {purchase.confirmed_by_branch_name || '—'} · {purchase.confirmed_at_branch ? new Date(purchase.confirmed_at_branch).toLocaleString() : ''}
+              Confirmed by {purchase.confirmed_by_branch_name || '—'} · {purchase.confirmed_at_branch ? fmtServerTime(purchase.confirmed_at_branch) : ''}
             </p>
           </div>
           <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', padding: 4, fontSize: 20 }}>×</button>

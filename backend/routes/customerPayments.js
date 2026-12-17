@@ -27,7 +27,7 @@ function mintReceipt({ customerPaymentId, customer, cash, bank, momo, date, note
   const used = [
     cash > 0 && { label: 'Cash',          amount: cash },
     bank > 0 && { label: 'Bank',          amount: bank },
-    momo > 0 && { label: 'MoMo',          amount: momo },
+    momo > 0 && { label: 'Mobile Money',          amount: momo },
   ].filter(Boolean);
   const isMixed = used.length > 1;
   const methodLabel = isMixed ? 'Mixed' : (cash > 0 ? 'Cash' : bank > 0 ? 'Bank Transfer' : 'Mobile Money');

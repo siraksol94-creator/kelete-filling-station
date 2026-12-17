@@ -15,6 +15,12 @@ import api from './services/api';
 import ActivityBar from './ux/ActivityBar';
 import { installActivity, listenForIntent } from './ux/activity';
 import installForceUppercase from './utils/forceUppercase';
+import { installZambiaTime } from './utils/zambiaTime';
+
+// 2026-12-16 — every date and time on screen and on printouts is Zambian
+// time (utils/zambiaTime.js), whatever time zone this device is set to.
+// First, before any screen formats a date.
+installZambiaTime();
 
 // 2026-09-16 — every text box types in capital letters (utils/forceUppercase.js).
 installForceUppercase();
