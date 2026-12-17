@@ -83,8 +83,8 @@ export default function HqCustomers() {
         subtitle="Every branch's customers and what each owes. Add a new customer from here (assign to a branch) or Open to edit."
         actions={
           <>
-            <button type="button" className="k-fc-btn" onClick={openNew} style={{ marginRight: 8 }}><FiPlus /> New Customer</button>
-            <button type="button" className="k-fc-btn-ghost" onClick={load}><FiRefreshCw /> Refresh</button>
+            <button type="button" onClick={openNew} style={{ ...btnPrimary, marginRight: 8 }}><FiPlus /> New Customer</button>
+            <button type="button" onClick={load} style={btnGhost}><FiRefreshCw /> Refresh</button>
           </>
         } />
       {err && <p role="alert" style={{ color: '#b91c1c', fontWeight: 700 }}>{err}</p>}
