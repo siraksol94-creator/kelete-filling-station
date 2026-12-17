@@ -150,11 +150,10 @@ router.post('/', auth, (req, res) => {
       : 'SELECT id, posted_adjustment_id FROM tank_dips WHERE tank_id = ? AND dip_date = DATE(?) AND shift_type IS NULL';
     const existingParams = (tankId) => t ? [tankId, date, t] : [tankId, date];
 
-    // Refuse if ANY member's dip in this scope is already posted.
-    for (const id of ids) {
-      const ex = db.prepare(existingSql).get(...existingParams(id));
-      if (ex?.posted_adjustment_id) throw new Error('Dip already posted for a tank in this scope — cannot edit');
-    }
+    // 2026-12-17 — editing a posted dip is now allowed: the save loop
+    // reverses the prior adjustment and posts the new one, keeping the
+    // ledger consistent. Shift approval still blocks edits (checked
+    // above against fuel_shift_approvals).
 
     const results = [];
     for (const m of members) {
@@ -163,20 +162,56 @@ router.post('/', auth, (req, res) => {
       const book = Number(m.current_volume);
       const variance = Number((measured - book).toFixed(2));
       const existing = db.prepare(existingSql).get(...existingParams(m.id));
+      // 2026-12-17 — the Book column (tanks.current_volume) must move to
+      // the measured value the moment the dip is saved, not wait for an
+      // admin to approve the shift. On re-save of an already-posted dip
+      // we reverse the old adjustment first (tank_movements is append-
+      // only — no edit, no delete, so reversal is the only way to keep
+      // the audit trail honest) and post the fresh one. Shift approval
+      // still locks the cash side and will skip these dips since they
+      // already carry a posted_adjustment_id.
+      if (existing && existing.posted_adjustment_id) {
+        const old = db.prepare('SELECT variance FROM tank_dips WHERE id = ?').get(existing.id);
+        const oldVar = Number(old?.variance || 0);
+        if (oldVar !== 0) {
+          recordTankMovement(db, {
+            tank_id: m.id, litres: -oldVar, type: 'reversal',
+            ref_table: 'tank_dips', ref_id: existing.id,
+            notes: `Dip edit ${date}${t ? ' ' + t : ''}: reversing prior variance ${oldVar} L`,
+            created_by: req.user?.id || null,
+            movement_date: date,
+          });
+        }
+      }
+      let movId = null;
+      if (variance !== 0) {
+        movId = recordTankMovement(db, {
+          tank_id: m.id, litres: variance, type: 'dip_adjustment',
+          ref_table: 'tank_dips', ref_id: existing?.id || null,   // back-filled below for brand-new inserts
+          notes: `${t ? t + ' shift ' : ''}dip ${date}: measured ${measured} vs book ${book}`,
+          created_by: req.user?.id || null,
+          movement_date: date,
+        });
+      }
       if (existing) {
         db.prepare(`
           UPDATE tank_dips
              SET measured_litres = ?, book_litres = ?, variance = ?,
-                 notes = ?, taken_by_user_id = ?, updated_at = datetime('now')
+                 notes = ?, taken_by_user_id = ?, posted_adjustment_id = ?, updated_at = datetime('now')
            WHERE id = ?
-        `).run(measured, book, variance, notes || null, req.user?.id || null, existing.id);
+        `).run(measured, book, variance, notes || null, req.user?.id || null, movId, existing.id);
         results.push(existing.id);
       } else {
         const info = db.prepare(`
-          INSERT INTO tank_dips (tank_id, shift_type, dip_date, measured_litres, book_litres, variance, taken_by_user_id, notes)
-          VALUES (?,?,?,?,?,?,?,?)
-        `).run(m.id, t, date, measured, book, variance, req.user?.id || null, notes || null);
+          INSERT INTO tank_dips (tank_id, shift_type, dip_date, measured_litres, book_litres, variance, taken_by_user_id, notes, posted_adjustment_id)
+          VALUES (?,?,?,?,?,?,?,?,?)
+        `).run(m.id, t, date, measured, book, variance, req.user?.id || null, notes || null, movId);
         results.push(info.lastInsertRowid);
+        // Back-fill ref_id on the movement so the ledger row points back
+        // to the dip (recordTankMovement already wrote the row).
+        if (movId) {
+          try { db.prepare('UPDATE tank_movements SET ref_id = ? WHERE id = ?').run(info.lastInsertRowid, movId); } catch (_) {}
+        }
       }
     }
     return { dip_ids: results, member_count: members.length, group_variance: Number((totalMeasured - groupBook).toFixed(2)) };
