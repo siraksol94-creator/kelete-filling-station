@@ -27,6 +27,12 @@ router.get('/', auth, (req, res) => {
         FROM nozzles n
         LEFT JOIN tanks t ON t.id = n.tank_id
         LEFT JOIN fuel_grades fg ON fg.id = t.fuel_grade_id
+          AND EXISTS (
+            SELECT 1 FROM products pr JOIN categories c ON c.id = pr.category_id
+             WHERE pr.deleted_at IS NULL AND c.is_fuel = 1
+               AND (UPPER(REPLACE(pr.code, 'FUEL-', '')) = UPPER(fg.code)
+                    OR LOWER(TRIM(pr.name)) = LOWER(TRIM(fg.name)))
+          )
         ${whereActive}
        ORDER BY n.code
     `).all();
@@ -88,6 +94,11 @@ router.get('/nozzles/list', auth, (req, res) => {
   try {
     const includeInactive = req.query.include_inactive === '1' || req.query.include_inactive === 'true';
     const whereActive = includeInactive ? '' : "WHERE COALESCE(t.status, 'Active') = 'Active'";
+    // 2026-12-17 — the fuel_grade JOIN is conditional on the grade being
+    // backed by a fuel item (category.is_fuel = 1 and matching product).
+    // A tank still linked to a ghost grade comes back with grade_id = null,
+    // so Credit Sales / 1Card Sales / Fuel Sales dropdowns (which .filter by
+    // grade_id) silently drop it until an admin re-points the tank.
     const rows = db.prepare(`
       SELECT n.*, p.code AS pump_code, p.name AS pump_name,
              t.code AS tank_code, t.status AS tank_status,
@@ -98,6 +109,12 @@ router.get('/nozzles/list', auth, (req, res) => {
         LEFT JOIN pumps p ON p.id = n.pump_id
         LEFT JOIN tanks t ON t.id = n.tank_id
         LEFT JOIN fuel_grades fg ON fg.id = t.fuel_grade_id
+          AND EXISTS (
+            SELECT 1 FROM products pr JOIN categories c ON c.id = pr.category_id
+             WHERE pr.deleted_at IS NULL AND c.is_fuel = 1
+               AND (UPPER(REPLACE(pr.code, 'FUEL-', '')) = UPPER(fg.code)
+                    OR LOWER(TRIM(pr.name)) = LOWER(TRIM(fg.name)))
+          )
         ${whereActive}
        ORDER BY p.code, n.code
     `).all();
