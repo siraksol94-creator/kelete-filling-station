@@ -41,11 +41,15 @@ function realTenantIdFor(slug, bdb) {
 
 const SUPPLIES_OK = new Set(['fuel', 'shop', 'both']);
 
+// Returns true only when the HQ supplier has an explicit, matching supplies
+// value. A NULL / empty / unknown supplies no longer defaults to 'both' — the
+// old default pushed shop-only suppliers into fuel branches when the admin
+// had not yet classified the supplier. The admin now has to tick a kind.
 function wantsKind(supplies, branchKind) {
   const s = String(supplies || '').toLowerCase();
-  const normalised = SUPPLIES_OK.has(s) ? s : 'both';
-  if (normalised === 'both') return true;
-  return normalised === branchKind;
+  if (!SUPPLIES_OK.has(s)) return false;
+  if (s === 'both') return true;
+  return s === branchKind;
 }
 
 function pushSupplierToBranches(supplierRow) {

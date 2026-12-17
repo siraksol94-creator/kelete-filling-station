@@ -75,17 +75,23 @@ const CUSTOMERS = `
    WHERE c.deleted_at IS NULL
    ORDER BY c.name COLLATE NOCASE`;
 
-// GET /api/hq/customers — every active branch's customers.
+// GET /api/hq/customers — one row per unique customer (deduped by sync_id).
+// After Phase 2 shared-pool mirrors, the same customer exists in every branch
+// of its kind; HQ should still read as "one customer, one line" with the
+// home branch shown and outstanding aggregated across the pool.
 router.get('/', hqAuth, (req, res) => {
   try {
     const today = businessTime.businessDate();
-    const rows = [];
+    const bySync = new Map();   // sync_id -> aggregated customer row
     const branches = [];
+    const tenantMeta = new Map(); // slug -> { name, kind }
+
     for (const t of listTenants()) {
       if (Number(t.is_active ?? 1) === 0) continue;
       let bdb;
       try { bdb = getTenantDb(t.slug); } catch (_) { continue; }
       const b = about(t, bdb);
+      tenantMeta.set(t.slug, b);
       let list = [];
       try { list = bdb.prepare(CUSTOMERS).all(); } catch (_) { list = []; }
       let owed = 0;
@@ -94,19 +100,51 @@ router.get('/', hqAuth, (req, res) => {
         const terms = Number(c.payment_terms_days) || 0;
         const days = c.oldest_unpaid_date ? Math.floor((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${c.oldest_unpaid_date}T00:00:00Z`)) / 86400000) : 0;
         const limit = Number(c.credit_limit) || 0;
-        rows.push({
-          branch_slug: t.slug, branch_name: b.name, branch_kind: b.kind,
-          id: c.id, sync_id: c.sync_id, name: c.name, type: c.type, phone: c.phone, email: c.email,
-          credit_limit: limit, payment_terms_days: terms, credit_status: c.credit_status || 'Active',
-          total_sold: r2(c.total_sold), total_paid: r2(c.total_paid), outstanding,
-          oldest_unpaid_date: c.oldest_unpaid_date || null,
-          overdue: outstanding > 0.004 && terms > 0 && days > terms,
-          over_limit: limit > 0 && outstanding > limit + 0.004,
-        });
+        const homeSlug = String(c.home_branch_slug || t.slug).toLowerCase();
+
+        if (!bySync.has(c.sync_id)) {
+          bySync.set(c.sync_id, {
+            sync_id: c.sync_id, name: c.name, type: c.type, phone: c.phone, email: c.email,
+            credit_limit: limit, payment_terms_days: terms, credit_status: c.credit_status || 'Active',
+            // branch_* fields point at the HOME branch so AR landing rows still open the home book.
+            branch_slug: homeSlug,
+            branch_name: (tenantMeta.get(homeSlug) || b).name,
+            branch_kind: (tenantMeta.get(homeSlug) || b).kind,
+            id: c.id,           // local id at the home branch (filled below if different)
+            total_sold: 0, total_paid: 0, outstanding: 0,
+            oldest_unpaid_date: null,
+            pool_branches: [],
+          });
+        }
+        const agg = bySync.get(c.sync_id);
+        if (homeSlug === t.slug) { agg.id = c.id; }
+        agg.total_sold  = r2(agg.total_sold  + r2(c.total_sold));
+        agg.total_paid  = r2(agg.total_paid  + r2(c.total_paid));
+        agg.outstanding = r2(agg.outstanding + outstanding);
+        if (c.oldest_unpaid_date && (!agg.oldest_unpaid_date || c.oldest_unpaid_date < agg.oldest_unpaid_date)) {
+          agg.oldest_unpaid_date = c.oldest_unpaid_date;
+        }
+        if (!agg.pool_branches.some(p => p.slug === t.slug)) {
+          agg.pool_branches.push({ slug: t.slug, name: b.name, outstanding });
+        }
+
         if (outstanding > 0) owed += outstanding;
       }
       branches.push({ slug: t.slug, name: b.name, kind: b.kind, customers: list.length, owed: r2(owed) });
     }
+
+    const rows = [];
+    for (const agg of bySync.values()) {
+      const terms = Number(agg.payment_terms_days) || 0;
+      const days = agg.oldest_unpaid_date ? Math.floor((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${agg.oldest_unpaid_date}T00:00:00Z`)) / 86400000) : 0;
+      const limit = Number(agg.credit_limit) || 0;
+      rows.push({
+        ...agg,
+        overdue: agg.outstanding > 0.004 && terms > 0 && days > terms,
+        over_limit: limit > 0 && agg.outstanding > limit + 0.004,
+      });
+    }
+
     res.json({
       customers: rows,
       branches,

@@ -212,14 +212,41 @@ function requireHqDb(res) {
 router.post('/pool/backfill', hqAuth, (req, res) => {
   try {
     const hqDb = requireHqDb(res); if (!hqDb) return;
+    const { branchKindBySlug } = require('../services/supplierPool');
+    const { listTenants } = require('../config/masterDb');
+    const { getTenantDb } = require('../config/tenantDb');
     const rows = hqDb.prepare(`SELECT * FROM suppliers WHERE COALESCE(status,'Active') != 'Deleted' AND deleted_at IS NULL`).all();
-    let seen = 0, mirrored = 0, skipped = 0;
+    let seen = 0, mirrored = 0, skipped = 0, pruned = 0;
     for (const row of rows) {
       seen += 1;
       const r = pushSupplierToBranches(row);
       mirrored += r.mirrored; skipped += r.skipped;
     }
-    res.json({ seen, mirrored, skipped });
+    // Prune: remove any mirror row sitting in a branch whose kind no longer
+    // matches the HQ supplier's supplies (e.g. the earlier default-to-'both'
+    // bug seeded shop suppliers into fuel branches). A mirror is identified
+    // by its sync_id matching an HQ supplier.
+    const hqBySync = new Map(rows.map(r => [r.sync_id, r]));
+    const tenants = (listTenants() || []).filter(t => Number(t.is_active ?? 1) === 1 && String(t.slug || '').toLowerCase() !== 'local-only');
+    for (const t of tenants) {
+      const slug = String(t.slug).toLowerCase();
+      const kind = branchKindBySlug(slug);
+      if (!kind) continue;
+      let bdb;
+      try { bdb = getTenantDb(slug); } catch (_) { continue; }
+      const mirrors = bdb.prepare("SELECT id, sync_id FROM suppliers WHERE deleted_at IS NULL").all();
+      for (const m of mirrors) {
+        const hqRow = hqBySync.get(m.sync_id);
+        if (!hqRow) continue; // not an HQ mirror, leave alone
+        const s = String(hqRow.supplies || '').toLowerCase();
+        const wanted = s === 'both' || s === kind;
+        if (!wanted) {
+          bdb.prepare('DELETE FROM suppliers WHERE id = ?').run(m.id);
+          pruned += 1;
+        }
+      }
+    }
+    res.json({ seen, mirrored, skipped, pruned });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
