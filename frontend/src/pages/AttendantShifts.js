@@ -431,7 +431,13 @@ export default function AttendantShifts() {
                     </span>
                     <select autoFocus value={openForm.attendant_user_id} onChange={e => setOpenForm({ ...openForm, attendant_user_id: e.target.value })} required style={S.input}>
                       <option value="">-- select --</option>
-                      {users.filter(u => u.role === 'Attendant').map(u => <option key={u.id} value={u.id}>{u.first_name} {u.last_name}</option>)}
+                      {(() => {
+                        // An attendant with an OPEN shift of the picked type is hidden:
+                        // DAY+NIGHT at once is allowed, two DAYs (or two NIGHTs) are not.
+                        const pickedType = String(openForm.shift_type || 'DAY').toUpperCase();
+                        const busy = new Set(shifts.filter(s => s.status === 'Open' && String(s.shift_type || '').toUpperCase() === pickedType).map(s => s.attendant_user_id));
+                        return users.filter(u => u.role === 'Attendant' && !busy.has(u.id)).map(u => <option key={u.id} value={u.id}>{u.first_name} {u.last_name}</option>);
+                      })()}
                     </select>
                   </label>
                   <label style={S.lbl}>Shift *

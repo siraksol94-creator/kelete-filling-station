@@ -356,9 +356,6 @@ router.post('/open', auth, (req, res) => {
     const { attendant_user_id, nozzle_ids = [], branch_id = null, notes = '', shift_type = null } = req.body;
     if (!attendant_user_id) throw new Error('attendant_user_id is required');
     if (!Array.isArray(nozzle_ids) || nozzle_ids.length === 0) throw new Error('nozzle_ids (array) is required');
-    // Block if attendant has an open shift
-    const open = db.prepare("SELECT id FROM attendant_shifts WHERE attendant_user_id = ? AND status = 'Open'").get(attendant_user_id);
-    if (open) throw new Error('Attendant already has an open shift');
     // F4 — a nozzle can be in only ONE open shift. Two shifts on one nozzle
     // start from the same meter reading, so the same litres would be counted
     // (and charged to attendants) twice.
@@ -378,6 +375,12 @@ router.post('/open', auth, (req, res) => {
     const t = (shift_type && ['DAY', 'NIGHT'].includes(String(shift_type).toUpperCase()))
       ? String(shift_type).toUpperCase()
       : inferType();
+
+    // One OPEN shift per attendant PER shift_type. DAY+NIGHT at the same time
+    // is fine (an attendant may bridge the changeover) but a second DAY (or a
+    // second NIGHT) must wait for the first to be closed.
+    const openSame = db.prepare("SELECT id FROM attendant_shifts WHERE attendant_user_id = ? AND status = 'Open' AND UPPER(shift_type) = ?").get(attendant_user_id, t);
+    if (openSame) throw new Error(`Attendant already has an open ${t} shift (#${openSame.id}). Close it first.`);
 
     const info = db.prepare(`
       INSERT INTO attendant_shifts (attendant_user_id, branch_id, opened_by, notes, shift_type, shift_date)
