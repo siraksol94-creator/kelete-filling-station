@@ -4,7 +4,7 @@ const { auth, readOnlyGuard } = require('../middleware/auth');
 const syncConfig = require('../config/syncConfig');
 const { randomUUID } = require('crypto');
 const vsdc = require('../services/vsdcClient');
-const { pushCustomerToPool, slugFromTenantId } = require('../services/customerPool');
+const { slugFromTenantId, listPoolCustomers } = require('../services/customerPool');
 const { buildPoolStatement } = require('../services/customerStatementPool');
 
 // v1.13.128 — Fire-and-forget ZRA branch-customer registration. Called
@@ -28,102 +28,19 @@ function fireZraCustomerSync(tenantId, customerId, actor) {
 // ── Customer list with outstanding balance + credit usage info ───────────────
 // from/to (optional): restrict orders and customer_payments to a date range.
 // Used by the AR page when the cashier wants a period view (totals = period activity).
+// 2026-12-17 — Live pool. A branch's Customers list is every customer whose
+// home branch is of the same kind (shop vs fuel). Outstanding, paid and
+// oldest-unpaid are summed across every same-kind branch's orders and
+// payments. There are no mirror rows — see services/customerPool.js for why.
+// The ?from / ?to date window is ignored here because the aggregator reads
+// across branches; the UI's date picker already drives the Statement view,
+// which keeps its own period logic.
 router.get('/', auth, readOnlyGuard, (req, res) => {
   try {
-    const { type, search, from, to } = req.query;
-    // Order rows are filtered by their business day (UTC dates fix); payments by payment_date.
-    const orderDateClause = (from ? ' AND COALESCE(business_date, DATE(created_at)) >= ?' : '') + (to ? ' AND COALESCE(business_date, DATE(created_at)) <= ?' : '');
-    const payDateClause   = (from ? ' AND payment_date >= ?' : '') + (to ? ' AND payment_date <= ?' : '');
-    const dateArgsOrders  = [...(from ? [from] : []), ...(to ? [to] : [])];
-    const dateArgsPay     = [...(from ? [from] : []), ...(to ? [to] : [])];
-
-    let query = `
-      SELECT c.*,
-        COALESCE(orders_agg.total_sold, 0)       AS total_sold,
-        COALESCE(orders_agg.cash_at_sale, 0)     AS cash_at_sale,
-        COALESCE(payments_agg.total_paid, 0)     AS total_paid,
-        -- AR owed = opening balance + full sales − cash paid at till
-        --           − later AR payments
-        -- 2026-09-07 — what the customer walked in owing.
-        --
-        -- Balances carried over from the old system have no orders behind
-        -- them here, and must never be entered as backdated sales: an order
-        -- goes through the ZRA fiscal chain, deducts stock and lands in the
-        -- Profit Report, so it would declare revenue twice for trade that
-        -- happened before go-live. This is an opening balance instead - a
-        -- statement of what was owed on day one, touching nothing else.
-        COALESCE(c.opening_balance, 0)
-          + COALESCE(orders_agg.total_sold, 0)
-          - COALESCE(orders_agg.cash_at_sale, 0)
-          - COALESCE(payments_agg.total_paid, 0) AS outstanding,
-        -- v1.8.57 — FRA / K equivalents of the outstanding, computed
-        -- using the FX rate captured at each order's sale time. Per
-        -- order: unpaid_usd × selling_rate_used. Then scaled by the
-        -- ratio of (current outstanding) / (sum of order unpaids before
-        -- AR payments) so AR payments reduce all three views together.
-        COALESCE(orders_agg.unpaid_fra_at_sale, 0) AS unpaid_fra_at_sale,
-        COALESCE(orders_agg.unpaid_k_at_sale, 0)   AS unpaid_k_at_sale,
-        COALESCE(orders_agg.unpaid_usd_for_ratio, 0) AS unpaid_usd_for_ratio,
-        oldest_unpaid.oldest_order_date AS oldest_unpaid_date
-      FROM customers c
-      LEFT JOIN (
-        SELECT customer_sync_id,
-          SUM(total_amount)                  AS total_sold,
-          -- cap each line's cash_at_sale at the order total — over-tender came back as change
-          SUM(CASE WHEN COALESCE(amount_received, 0) > total_amount
-                   THEN total_amount
-                   ELSE COALESCE(amount_received, 0) END)  AS cash_at_sale,
-          -- Per-order unpaid at sale time, valued in FRA and K using
-          -- the rate snapshot from when the order was placed.
-          SUM(CASE WHEN total_amount > COALESCE(amount_received, 0)
-                   THEN (total_amount - COALESCE(amount_received, 0)) * COALESCE(selling_rate_used, 0)
-                   ELSE 0 END) AS unpaid_fra_at_sale,
-          SUM(CASE WHEN total_amount > COALESCE(amount_received, 0)
-                   THEN (total_amount - COALESCE(amount_received, 0)) * COALESCE(selling_rate_k_used, 0)
-                   ELSE 0 END) AS unpaid_k_at_sale,
-          SUM(CASE WHEN total_amount > COALESCE(amount_received, 0)
-                   THEN (total_amount - COALESCE(amount_received, 0))
-                   ELSE 0 END) AS unpaid_usd_for_ratio
-        FROM orders
-        WHERE deleted_at IS NULL AND (status IS NULL OR status != 'Reversed')
-          AND customer_sync_id IS NOT NULL${orderDateClause}
-        GROUP BY customer_sync_id
-      ) orders_agg ON orders_agg.customer_sync_id = c.sync_id
-      LEFT JOIN (
-        SELECT customer_sync_id, SUM(amount) AS total_paid
-        FROM customer_payments
-        WHERE deleted_at IS NULL AND customer_sync_id IS NOT NULL${payDateClause}
-        GROUP BY customer_sync_id
-      ) payments_agg ON payments_agg.customer_sync_id = c.sync_id
-      LEFT JOIN (
-        SELECT customer_sync_id, MIN(COALESCE(business_date, DATE(created_at))) AS oldest_order_date
-        FROM orders
-        WHERE deleted_at IS NULL AND (status IS NULL OR status != 'Reversed')
-          AND customer_sync_id IS NOT NULL${orderDateClause}
-        GROUP BY customer_sync_id
-      ) oldest_unpaid ON oldest_unpaid.customer_sync_id = c.sync_id
-      WHERE c.deleted_at IS NULL AND c.tenant_id = ?`;
-    const params = [...dateArgsOrders, ...dateArgsPay, ...dateArgsOrders, req.user.tenantId];
-    if (type && type !== 'All Types') {
-      params.push(type);
-      query += ` AND c.type = ?`;
-    }
-    if (search) {
-      params.push(`%${search}%`, `%${search}%`);
-      query += ` AND (c.name LIKE ? OR c.phone LIKE ?)`;
-    }
-    query += ' ORDER BY c.name';
-    const rows = db.prepare(query).all(...params);
-    // v1.8.57 — scale per-currency unpaid totals by ratio of
-    // current_outstanding / sum_of_order_unpaids_at_sale, so AR
-    // payments reduce FRA/K equivalents in lockstep with USD.
-    for (const r of rows) {
-      const ratioDenom = parseFloat(r.unpaid_usd_for_ratio || 0);
-      const outstanding = Math.max(0, parseFloat(r.outstanding || 0));
-      const ratio = ratioDenom > 0 ? Math.min(1, outstanding / ratioDenom) : 0;
-      r.outstanding_fra = parseFloat(r.unpaid_fra_at_sale || 0) * ratio;
-      r.outstanding_k   = parseFloat(r.unpaid_k_at_sale   || 0) * ratio;
-    }
+    const { type, search } = req.query;
+    const mySlug = slugFromTenantId(req.user.tenantId);
+    if (!mySlug) return res.json([]);
+    const rows = listPoolCustomers(mySlug, { type, search });
     res.json(rows);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -538,9 +455,9 @@ router.post('/', auth, (req, res) => {
     const { name, type, phone, email, address, tpin, credit_limit, payment_terms_days, credit_status } = req.body;
     const tenantId = syncConfig.getTenantId(req);
     const { branchId, deviceId } = syncConfig.getConfig();
-    // home_branch_slug must be the branch SLUG, not its tenant_id (that was
-    // the Phase-1 bug that put UUIDs in this column). The slug lets
-    // pushCustomerToPool resolve the branch's kind via business_settings.
+    // home_branch_slug must be the branch SLUG, not its tenant_id. The live
+    // pool reader (listPoolCustomers) uses this slug to look the row's branch
+    // up via business_settings, so it must be the lowercase slug.
     const homeSlug = slugFromTenantId(tenantId) || tenantId;
     const info = db.prepare(
       `INSERT INTO customers (name, type, phone, email, address, tpin, credit_limit, payment_terms_days, credit_status, sync_id, tenant_id, branch_id, device_id, home_branch_slug, synced, created_at, updated_at)
@@ -555,13 +472,6 @@ router.post('/', auth, (req, res) => {
     );
     const row = db.prepare('SELECT * FROM customers WHERE id = ?').get(info.lastInsertRowid);
     fireZraCustomerSync(tenantId, info.lastInsertRowid, req.user?.email || 'system');
-    // Phase 2 — mirror to every other branch of the same kind so the same
-    // customer is visible across shops (or across fuel stations). Never
-    // blocks the response; a sibling branch being offline is fine.
-    try {
-      const originSlug = slugFromTenantId(tenantId);
-      if (originSlug) pushCustomerToPool(row, originSlug);
-    } catch (_) {}
     res.status(201).json(row);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -585,12 +495,6 @@ router.put('/:id', auth, (req, res) => {
     );
     const row = db.prepare('SELECT * FROM customers WHERE id = ?').get(req.params.id);
     fireZraCustomerSync(req.user.tenantId, req.params.id, req.user?.email || 'system');
-    // Phase 2 — propagate the edit to mirror rows in every other branch of
-    // the same kind so the customer master stays in sync across the pool.
-    try {
-      const originSlug = slugFromTenantId(req.user.tenantId);
-      if (originSlug) pushCustomerToPool(row, originSlug);
-    } catch (_) {}
     res.json(row);
   } catch (error) {
     res.status(500).json({ error: error.message });

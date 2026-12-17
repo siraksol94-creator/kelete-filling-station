@@ -8,6 +8,8 @@ const { normalisePhone, isPhone, isAccountNumber, isEmail } = require('../servic
 const { ledgerRows, ledgerTotals, supplierStatement, hasTable } = require('../services/supplierLedger');
 const { termsDays, dueBuckets } = require('../services/supplierDue');
 const { businessDate } = require('../config/businessTime');
+const { slugFromTenantId } = require('../services/customerPool');
+const { branchKindBySlug, listHqSuppliersForKind } = require('../services/supplierPool');
 
 // 2026-11-28 — Suppliers rebuild. One cleaner for create and edit: name is
 // required and unique (ignoring case and spaces) among living suppliers;
@@ -56,16 +58,18 @@ function cleanSupplier(body, existing, tenantId) {
 // 2026-11-28 — balances come from the same ledger as Account Payables
 // (services/supplierLedger.js): GRNs + fuel deliveries - payments (incl. 1Card
 // offsets) - credit notes. `outstanding` > 0: we owe them; < 0: in credit.
+//
+// 2026-12-17 — Live HQ-supplier pool. Branches now read HQ suppliers directly
+// from the HQ tenant DB on each request, filtered by `supplies` matching this
+// branch's kind (shop vs fuel). The union is deduped by sync_id so a legacy
+// local row and its HQ twin collapse into one. No mirrors.
 router.get('/', auth, readOnlyGuard, (req, res) => {
   try {
     const ledger = new Map(ledgerRows(db, req.user.tenantId, { activeOnly: false }).map((r) => [r.id, r]));
     const rows = db.prepare('SELECT * FROM suppliers WHERE deleted_at IS NULL AND tenant_id = ? ORDER BY name').all(req.user.tenantId);
     const today = businessDate();
-    res.json(rows.map((s) => {
+    const local = rows.map((s) => {
       const l = ledger.get(s.id) || {};
-      // When the money is due (services/supplierDue.js), from the statement's
-      // own lines so it always adds up to the statement. Only for suppliers
-      // we owe; the rest are settled or in credit.
       let due = { terms_days: termsDays(s.payment_terms), overdue: 0, due_soon: 0, later: 0, no_terms: 0, oldest_overdue_days: 0, next_due_date: null };
       if ((l.balance || 0) > 0.004) {
         const st = supplierStatement(db, req.user.tenantId, s.id);
@@ -81,8 +85,23 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
         total_credits: l.total_credits || 0,
         outstanding: l.balance || 0,
         last_purchase_date: l.last_purchase_date || null,
+        _source: 'local',
       };
-    }));
+    });
+    // Union with HQ suppliers of a matching kind.
+    const mySlug = slugFromTenantId(req.user.tenantId);
+    const myKind = mySlug ? branchKindBySlug(mySlug) : null;
+    const seenSync = new Set(local.map((s) => s.sync_id).filter(Boolean));
+    const hqExtras = myKind ? listHqSuppliersForKind(myKind).filter((s) => !seenSync.has(s.sync_id)).map((s) => ({
+      ...s,
+      terms_days: termsDays(s.payment_terms),
+      overdue: 0, due_soon: 0, later: 0, no_terms: 0, oldest_overdue_days: 0, next_due_date: null,
+      total_purchases: 0, fuel_purchases: 0, total_paid: 0, offset_1card: 0, total_credits: 0,
+      outstanding: 0, last_purchase_date: null,
+      _source: 'hq',
+    })) : [];
+    const all = [...local, ...hqExtras].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    res.json(all);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

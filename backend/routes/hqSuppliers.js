@@ -22,7 +22,6 @@ const { getJwtSecret } = require('../config/secrets');
 const { randomUUID } = require('crypto');
 const { masterDb } = require('../config/masterDb');
 const db = require('../config/database');
-const { pushSupplierToBranches } = require('../services/supplierPool');
 
 // v1.10.76 — On this deploy HQ runs as the single-tenant "bare host"
 // (keletezm.com, no subdomain), which means the tenant middleware
@@ -205,48 +204,39 @@ function requireHqDb(res) {
   return hqDb;
 }
 
-// POST /api/hq/suppliers/pool/backfill — one-shot sweep that mirrors every
-// HQ supplier to the branches of its matching kind. Safe to re-run; the
-// pushSupplierToBranches UPSERT makes repeats idempotent. Normally new /
-// edited HQ suppliers mirror automatically; this covers legacy rows.
-router.post('/pool/backfill', hqAuth, (req, res) => {
+// POST /api/hq/suppliers/pool/cleanup-mirrors — one-shot sweep that deletes
+// every legacy branch mirror row of an HQ supplier. A mirror is identified by
+// its sync_id matching an HQ supplier; after the live-pool rewrite (2026-12-17)
+// branches read HQ suppliers directly on each request, so no mirror is needed.
+// Safe to re-run; subsequent calls report 0 pruned. Replaces the old
+// pool/backfill endpoint.
+router.post('/pool/cleanup-mirrors', hqAuth, (req, res) => {
   try {
     const hqDb = requireHqDb(res); if (!hqDb) return;
-    const { branchKindBySlug } = require('../services/supplierPool');
     const { listTenants } = require('../config/masterDb');
     const { getTenantDb } = require('../config/tenantDb');
-    const rows = hqDb.prepare(`SELECT * FROM suppliers WHERE COALESCE(status,'Active') != 'Deleted' AND deleted_at IS NULL`).all();
-    let seen = 0, mirrored = 0, skipped = 0, pruned = 0;
-    for (const row of rows) {
-      seen += 1;
-      const r = pushSupplierToBranches(row);
-      mirrored += r.mirrored; skipped += r.skipped;
-    }
-    // Prune: remove any mirror row sitting in a branch whose kind no longer
-    // matches the HQ supplier's supplies (e.g. the earlier default-to-'both'
-    // bug seeded shop suppliers into fuel branches). A mirror is identified
-    // by its sync_id matching an HQ supplier.
-    const hqBySync = new Map(rows.map(r => [r.sync_id, r]));
+    const hqSyncIds = new Set(hqDb.prepare(`SELECT sync_id FROM suppliers WHERE sync_id IS NOT NULL`).all().map(r => r.sync_id));
     const tenants = (listTenants() || []).filter(t => Number(t.is_active ?? 1) === 1 && String(t.slug || '').toLowerCase() !== 'local-only');
+    let pruned = 0;
+    const perBranch = {};
     for (const t of tenants) {
       const slug = String(t.slug).toLowerCase();
-      const kind = branchKindBySlug(slug);
-      if (!kind) continue;
       let bdb;
       try { bdb = getTenantDb(slug); } catch (_) { continue; }
-      const mirrors = bdb.prepare("SELECT id, sync_id FROM suppliers WHERE deleted_at IS NULL").all();
-      for (const m of mirrors) {
-        const hqRow = hqBySync.get(m.sync_id);
-        if (!hqRow) continue; // not an HQ mirror, leave alone
-        const s = String(hqRow.supplies || '').toLowerCase();
-        const wanted = s === 'both' || s === kind;
-        if (!wanted) {
-          bdb.prepare('DELETE FROM suppliers WHERE id = ?').run(m.id);
-          pruned += 1;
+      let n = 0;
+      try {
+        const mirrors = bdb.prepare("SELECT id, sync_id FROM suppliers WHERE deleted_at IS NULL").all();
+        for (const m of mirrors) {
+          if (hqSyncIds.has(m.sync_id)) {
+            bdb.prepare('DELETE FROM suppliers WHERE id = ?').run(m.id);
+            n += 1;
+          }
         }
-      }
+      } catch (_) {}
+      pruned += n;
+      perBranch[slug] = n;
     }
-    res.json({ seen, mirrored, skipped, pruned });
+    res.json({ pruned, perBranch });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -350,11 +340,10 @@ router.post('/', hqAuth, (req, res) => {
            randomUUID(), HQ_TENANT_ID, null, null);
     if (supplies) hqDb.prepare('UPDATE suppliers SET supplies = ? WHERE id = ?').run(supplies, info.lastInsertRowid);
     const row = hqDb.prepare(`SELECT * FROM suppliers WHERE id = ?`).get(info.lastInsertRowid);
-    // Mirror into every branch of a matching kind so the 1Card / Fuel-delivery
-    // supplier dropdowns include this supplier without re-entering it.
-    let pool = { mirrored: 0, skipped: 0 };
-    try { pool = pushSupplierToBranches(row); } catch (_) {}
-    res.status(201).json({ ...row, ...getBalances(row.id, row.name), ...withKind(row, new Map()), pool_mirrored: pool.mirrored, pool_skipped: pool.skipped });
+    // 2026-12-17 — Live pool. Branches read HQ suppliers directly on each
+    // request (filtered by supplies == their kind), so there is nothing to
+    // push here.
+    res.status(201).json({ ...row, ...getBalances(row.id, row.name), ...withKind(row, new Map()) });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -389,8 +378,6 @@ router.put('/:id', hqAuth, (req, res) => {
     `).run(name.trim(), phone || null, email || null, address || null, contact_person || null,
            nextTpin, (status === 'Inactive' ? 'Inactive' : 'Active'), nextSupplies, req.params.id);
     const row = hqDb.prepare(`SELECT * FROM suppliers WHERE id = ?`).get(req.params.id);
-    // Propagate name/supplies/status changes to every mirror in the branches.
-    try { pushSupplierToBranches(row); } catch (_) {}
     res.json({ ...row, ...getBalances(row.id, row.name) });
   } catch (error) {
     res.status(500).json({ error: error.message });

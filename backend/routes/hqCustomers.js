@@ -12,7 +12,6 @@ const { listTenants, masterDb } = require('../config/masterDb');
 const { getTenantDb } = require('../config/tenantDb');
 const { getJwtSecret } = require('../config/secrets');
 const businessTime = require('../config/businessTime');
-const { pushCustomerToPool } = require('../services/customerPool');
 const { buildPoolStatement } = require('../services/customerStatementPool');
 
 // Same resolver middleware/tenant.js uses — masters.branches wins, then
@@ -210,65 +209,49 @@ router.post('/', hqAuth, (req, res) => {
     );
     const row = bdb.prepare('SELECT * FROM customers WHERE id = ?').get(info.lastInsertRowid);
     const b = about(t, bdb);
-    // Phase 2 — mirror to every other branch of the same kind so the customer
-    // is visible at any shop (or any fuel station) they walk into. Mirrors
-    // carry opening_balance = 0; transactions remain per-branch.
-    let pool = { mirrored: 0, skipped: 0 };
-    try { pool = pushCustomerToPool(row, slug); } catch (_) {}
+    // 2026-12-17 — Live pool. The customer lives once at its home branch;
+    // every same-kind branch's Customers screen reads it on request. No
+    // mirror push, no backfill.
     res.status(201).json({
       ...row,
       branch_slug: slug, branch_name: b.name, branch_kind: b.kind,
-      pool_mirrored: pool.mirrored, pool_skipped: pool.skipped,
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
 
-// POST /api/hq/customers/pool/backfill — one-shot sweep that mirrors every
-// existing customer to the other branches of its kind. Safe to re-run; the
-// UPSERT inside pushCustomerToPool makes repeats idempotent. Phase 2 only
-// handles new/edited customers automatically; this catches legacy rows.
-router.post('/pool/backfill', hqAuth, (req, res) => {
+// POST /api/hq/customers/pool/cleanup-mirrors — one-shot sweep that deletes
+// every legacy mirror row left over from the old push-based pool. A row is a
+// mirror when its home_branch_slug points at a DIFFERENT branch than the one
+// it is sitting in; native rows (home_branch_slug equal to the branch slug,
+// or blank — the row IS this branch's own customer) are left alone. Safe to
+// re-run; after the first run subsequent calls report 0 pruned. Replaces the
+// old pool/backfill endpoint, which is gone.
+router.post('/pool/cleanup-mirrors', hqAuth, (req, res) => {
   try {
-    const { branchKindBySlug } = require('../services/customerPool');
     const tenants = (listTenants() || []).filter(t => Number(t.is_active ?? 1) === 1 && String(t.slug || '').toLowerCase() !== 'local-only');
-    let seen = 0, mirrored = 0, skipped = 0, pruned = 0;
-    // Pass 1 — ensure every customer appears in every other branch of its
-    // kind. Pass 2 — remove mirrors sitting in branches of the WRONG kind
-    // (clean-up for the earlier default-to-fuel bug). Native rows at the
-    // customer's own home branch are always kept.
+    let pruned = 0;
+    const perBranch = {};
     for (const t of tenants) {
       const slug = String(t.slug).toLowerCase();
       let bdb;
       try { bdb = getTenantDb(slug); } catch (_) { continue; }
-      const rows = bdb.prepare('SELECT * FROM customers WHERE deleted_at IS NULL').all();
-      for (const row of rows) {
-        seen += 1;
-        const originSlug = row.home_branch_slug || slug;
-        const r = pushCustomerToPool(row, originSlug);
-        mirrored += r.mirrored; skipped += r.skipped;
-      }
+      let n = 0;
+      try {
+        const info = bdb.prepare(`
+          DELETE FROM customers
+           WHERE deleted_at IS NULL
+             AND home_branch_slug IS NOT NULL
+             AND home_branch_slug != ''
+             AND LOWER(home_branch_slug) != ?
+        `).run(slug);
+        n = info.changes || 0;
+      } catch (_) {}
+      pruned += n;
+      perBranch[slug] = n;
     }
-    for (const t of tenants) {
-      const slug = String(t.slug).toLowerCase();
-      const myKind = branchKindBySlug(slug);
-      if (!myKind) continue;
-      let bdb;
-      try { bdb = getTenantDb(slug); } catch (_) { continue; }
-      const rows = bdb.prepare("SELECT id, home_branch_slug FROM customers WHERE deleted_at IS NULL AND home_branch_slug IS NOT NULL AND home_branch_slug != ''").all();
-      for (const row of rows) {
-        const homeSlug = String(row.home_branch_slug).toLowerCase();
-        if (homeSlug === slug) continue; // native row, keep
-        const homeKind = branchKindBySlug(homeSlug);
-        if (!homeKind) continue; // cannot verify — do not delete
-        if (homeKind !== myKind) {
-          bdb.prepare('DELETE FROM customers WHERE id = ?').run(row.id);
-          pruned += 1;
-        }
-      }
-    }
-    res.json({ seen, mirrored, skipped, pruned });
+    res.json({ pruned, perBranch });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
