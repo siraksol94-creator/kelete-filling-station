@@ -734,6 +734,12 @@
 .k-fc-band-ok { color: #14532d; background: #f0fdf4; border-color: #bbf7d0; }
 .k-fc-band-watch { color: #78350f; background: #fffbeb; border-color: #fde68a; }
 .k-fc-band-high { color: #7f1d1d; background: #fef2f2; border-color: #fecaca; }
+/* direction modifiers: short = less fuel than the book (loss, red/orange),
+   over = more fuel than the book (unexplained surplus, blue/purple). */
+.k-fc-band-watch.k-fc-band-short { color: #7c2d12; background: #fff7ed; border-color: #fed7aa; }
+.k-fc-band-high.k-fc-band-short  { color: #7f1d1d; background: #fef2f2; border-color: #fecaca; }
+.k-fc-band-watch.k-fc-band-over  { color: #1e3a8a; background: #eff6ff; border-color: #bfdbfe; }
+.k-fc-band-high.k-fc-band-over   { color: #4c1d95; background: #f5f3ff; border-color: #ddd6fe; }
 .k-fc-num { font-variant-numeric: tabular-nums; }
 .k-page :is(td, th) { font-variant-numeric: tabular-nums; }
 .k-page button:focus-visible, .k-page input:focus-visible, .k-page select:focus-visible { outline: 3px solid #f59e0b; outline-offset: 1px; }

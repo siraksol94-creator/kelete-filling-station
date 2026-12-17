@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import NumberField from '../ux/NumberField';
-import { FiDollarSign, FiCheckCircle, FiRefreshCw, FiShield, FiUnlock, FiLock } from 'react-icons/fi';
+import { FiDollarSign, FiCheckCircle, FiRefreshCw, FiShield, FiUnlock, FiLock, FiExternalLink } from 'react-icons/fi';
 import { getDailyRollup, finalizeShift, getDaySummary, approveShift, unApproveShift, getShifts } from '../services/fuelApi';
 import { useAuth } from '../context/AuthContext';
 import { S, shade } from './fuelStyles';
@@ -14,6 +15,7 @@ import { profileFor, milestones } from '../ux/attendantLevel';
 // UX-10 — shared header, in-app dialogs, the station-day ring.
 import { PageHero, EmptyState, useDialog } from '../ux/ForecourtKit';
 import StationDay from '../ux/StationDay';
+import { stationClock } from '../utils/zambiaTime';
 
 // "YYYY-MM-DD" ± n days, on the calendar (no time zone involved).
 function shiftDate(ymd, n) {
@@ -24,10 +26,18 @@ function shiftDate(ymd, n) {
 
 const today = () => businessToday(); // station's day, not the UTC date
 
+// Pick DAY or NIGHT by the station clock (07:00–15:00 = DAY, 15:00–07:00 = NIGHT).
+function defaultShiftFilter() {
+  try { const h = stationClock().hour; return (h >= 7 && h < 15) ? 'DAY' : 'NIGHT'; }
+  catch (_) { const h = new Date().getHours(); return (h >= 7 && h < 15) ? 'DAY' : 'NIGHT'; }
+}
+
 export default function FuelCashReport() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'Administrator';
   const [date, setDate] = useState(today());
+  // DAY / NIGHT / '' (= All). Default picks the shift currently on duty.
+  const [shiftFilter, setShiftFilter] = useState(defaultShiftFilter());
   const [rows, setRows] = useState([]);
   const [summary, setSummary] = useState(null);
   // Approval is now PER SHIFT; each row's .approval field carries it.
@@ -48,7 +58,7 @@ export default function FuelCashReport() {
   const load = async () => {
     setMsg('');
     try {
-      const [r, sm] = await Promise.all([getDailyRollup(date), getDaySummary(date)]);
+      const [r, sm] = await Promise.all([getDailyRollup(date), getDaySummary(date, shiftFilter || null)]);
       setRows(r.data || []);
       setSummary(sm.data || null);
       // Prefill inputs from already-saved values (so closed shifts show their reconciled amounts)
@@ -66,7 +76,7 @@ export default function FuelCashReport() {
     } catch (e) { setMsg('Load failed: ' + (e.response?.data?.error || e.message)); }
     setLoaded(true);
   };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [date]);
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [date, shiftFilter]);
 
   // UX-1 — day progress (closed → cash entered → approved), from saved figures.
   const progress = useMemo(() => dayProgress(rows), [rows]);
@@ -159,6 +169,13 @@ export default function FuelCashReport() {
         subtitle="Count each attendant's cash against the meters, then approve the shift"
         actions={<>
           <label className="k-fc-hero-date"><span>Date</span><input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
+          <label className="k-fc-hero-date"><span>Shift</span>
+            <select value={shiftFilter} onChange={e => setShiftFilter(e.target.value)} aria-label="Filter the report by shift">
+              <option value="DAY">DAY shift</option>
+              <option value="NIGHT">NIGHT shift</option>
+              <option value="">All shifts</option>
+            </select>
+          </label>
           <button type="button" onClick={load} className="k-fc-btn-ghost"><FiRefreshCw /> Refresh</button>
           <ShortcutHint onClick={() => setHelpOpen(true)} />
         </>} />
@@ -192,11 +209,12 @@ export default function FuelCashReport() {
       ) : rows.length === 0 ? (
         <div style={{ ...S.card, padding: 0 }}><EmptyState art={<FiDollarSign size={44} color="#b45309" />} title="No shifts on this day" text="Pick another date with the arrows ([ and ]) or the date box, or open a shift on Attendant Shifts." /></div>
       ) : (
-        ['DAY', 'NIGHT'].map(shiftType => {
+        (shiftFilter ? [shiftFilter] : ['DAY', 'NIGHT']).map(shiftType => {
           const windowShifts = rows.filter(r => (r.shift_type || 'DAY') === shiftType);
           if (windowShifts.length === 0) return null;
           const approval = windowShifts.find(r => r.approval)?.approval || null;
           const anyOpen = windowShifts.some(r => r.status === 'Open');
+          const blockers = approvalBlockers({ windowShifts, shiftType });
           return (
             <section key={shiftType} className={`k-cr-window${approval ? ' is-approved' : ''}`} aria-label={`${shiftType} shift`}>
               <header className="k-cr-window-head">
@@ -216,13 +234,27 @@ export default function FuelCashReport() {
                         <FiUnlock /> Un-approve {shiftType}
                       </button>
                     ) : (
-                      <button onClick={() => approve(shiftType)} disabled={approving === shiftType || anyOpen} style={{ ...S.btnPrimary, background: '#15803d' }} title={anyOpen ? 'Close + finalize all ' + shiftType + ' shifts first' : ''}>
+                      <button onClick={() => approve(shiftType)} disabled={approving === shiftType || blockers.length > 0} style={{ ...S.btnPrimary, background: '#15803d' }} title={blockers.length ? blockers.map(b => b.text).join(' · ') : ''}>
                         <FiShield /> {approving === shiftType ? 'Approving…' : `Approve ${shiftType}`}
                       </button>
                     )
                   )}
                 </div>
               </header>
+              {!approval && blockers.length > 0 && (
+                <div className="k-cr-blockers" role="status" aria-label={`Steps still needed to approve the ${shiftType} shift`}
+                  style={{ margin: '10px 0 0', padding: '10px 14px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 10, fontSize: 13, color: '#78350f' }}>
+                  <strong style={{ letterSpacing: '0.04em', textTransform: 'uppercase', fontSize: 11 }}>Before approving ({blockers.length} step{blockers.length === 1 ? '' : 's'} left)</strong>
+                  <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                    {blockers.map((b, i) => (
+                      <li key={i} style={{ marginTop: 3 }}>
+                        {b.text}
+                        {b.to && <>&nbsp;·&nbsp;<Link to={b.to} style={{ color: '#9a3412', fontWeight: 700 }}>Go to {b.page} <FiExternalLink size={12} /></Link></>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <div className="k-cr-cards">
                 {windowShifts.map(s => {
                   const ip = inputs[s.id] || {};
@@ -315,7 +347,7 @@ export default function FuelCashReport() {
       )}
 
       {summary && (rows.length > 0 || (summary.pumpGrades || []).length > 0) && (
-        <DaySummaryPanel summary={summary} liveOverride={liveTotals(rows, inputs)} />
+        <DaySummaryPanel summary={summary} liveOverride={liveTotals(rows, inputs)} shiftFilter={shiftFilter} />
       )}
       {celebrate && <Celebration who={celebrate.who} items={celebrate.items} onDone={() => setCelebrate(null)} />}
       {dialog}
@@ -347,7 +379,26 @@ function liveTotals(rows, inputs) {
 function fmtK(n)   { return (Number(n || 0) < 0 ? '−' : '') + 'K' + Math.abs(Number(n || 0)).toLocaleString('en-ZM', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function fmtL(n)   { return Number(n || 0).toLocaleString('en-ZM', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' L'; }
 
-function DaySummaryPanel({ summary, liveOverride }) {
+// Build the "before approving" punch-list for a shift. Each item names
+// the missing step and (where it makes sense) a page link to go fix it.
+// Keeps the Approve button honest instead of just "disabled, no reason".
+function approvalBlockers({ windowShifts, shiftType }) {
+  const list = [];
+  const openOnes = windowShifts.filter(s => s.status === 'Open');
+  if (openOnes.length) list.push({
+    text: `${openOnes.length} ${shiftType} shift${openOnes.length === 1 ? ' is' : 's are'} still open — close ${openOnes.length === 1 ? 'it' : 'them'} with the meters.`,
+    page: 'Attendant Shifts', to: '/fuel/attendant-shifts',
+  });
+  const noCash = windowShifts.filter(s => s.status === 'Closed' && (s.payment_cash == null || s.payment_cash === '' || Number(s.payment_cash) === 0) && Number(s.expected_cash) > 0);
+  if (noCash.length) list.push({
+    text: `Cash not counted on ${noCash.length} closed ${shiftType} shift${noCash.length === 1 ? '' : 's'} — type the cash counted below.`,
+  });
+  // Dip step: at least one tank_dips row for this (date, shift_type).
+  // The caller's summary already carries the per-tank detail.
+  return list;
+}
+
+function DaySummaryPanel({ summary, liveOverride, shiftFilter }) {
   const { pumpGrades = [], dips = [], credits = [], onecards = [], deductions = {}, totals = {} } = summary;
 
   // Swap in the live typed amounts (if any) and recompute totals so the
@@ -393,9 +444,10 @@ function DaySummaryPanel({ summary, liveOverride }) {
   const line = { display: 'flex', justifyContent: 'space-between', gap: 8, padding: '4px 0', fontSize: 13, color: '#0f172a', fontVariantNumeric: 'tabular-nums' };
   const totLine = { ...line, marginTop: 8, paddingTop: 8, borderTop: '1px solid #e2e8f0', fontWeight: 800, fontSize: 14 };
 
+  const scopeLabel = shiftFilter === 'DAY' ? 'DAY shift' : shiftFilter === 'NIGHT' ? 'NIGHT shift' : 'all shifts';
   return (
     <div style={{ marginTop: 20 }}>
-      <h3 className="k-cr-section">Day summary · all shifts</h3>
+      <h3 className="k-cr-section">Day summary · {scopeLabel}</h3>
 
       {/* Per-grade totals banner — the 'how much Petrol / Diesel today' answer */}
       {gradeList.length > 0 && (

@@ -99,11 +99,13 @@ router.get('/all-tickets', auth, (req, res) => {
     const sql = `
       SELECT cs.*,
              s.attendant_user_id, u.first_name || ' ' || u.last_name AS attendant_name, s.status AS shift_status, s.opened_at,
-             fg.name AS grade_name, fg.color AS grade_color
+             fg.name AS grade_name, fg.color AS grade_color,
+             sup.name AS supplier_name
         FROM shift_credit_sales cs
         LEFT JOIN attendant_shifts s ON s.id = cs.shift_id
         LEFT JOIN users u ON u.id = s.attendant_user_id
         LEFT JOIN fuel_grades fg ON fg.id = cs.fuel_grade_id
+        LEFT JOIN suppliers sup ON sup.id = cs.supplier_id
        ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
        ORDER BY cs.created_at DESC
        LIMIT 1000
@@ -159,12 +161,19 @@ router.get('/day-summary', auth, (req, res) => {
   try {
     const { date } = req.query;
     if (!date) return res.status(400).json({ error: 'date (YYYY-MM-DD) is required' });
+    // Optional DAY/NIGHT filter. Null = both shifts. When provided we
+    // scope every figure (nozzle reads, tickets, tank dips) to that
+    // shift window — the summary then matches what the operator sees
+    // above it for the chosen shift.
+    const t = req.query.shift_type ? String(req.query.shift_type).toUpperCase() : null;
+    if (t && !['DAY', 'NIGHT'].includes(t)) return res.status(400).json({ error: "shift_type must be 'DAY' or 'NIGHT'" });
 
     const shifts = db.prepare(`
-      SELECT id, status, payment_cash, payment_mobile, payment_swipes, payment_other, expected_cash
+      SELECT id, status, payment_cash, payment_mobile, payment_swipes, payment_other, expected_cash, shift_type
         FROM attendant_shifts
        WHERE ${SHIFT_DATE} = DATE(?)
-    `).all(date);
+         AND (? IS NULL OR UPPER(COALESCE(shift_type, 'DAY')) = ?)
+    `).all(date, t, t);
     const shiftIds = shifts.map(s => s.id);
     const placeholders = shiftIds.map(() => '?').join(',') || "''";
 
@@ -209,39 +218,47 @@ router.get('/day-summary', auth, (req, res) => {
     const readMap = Object.fromEntries(readingByGrade.map(r => [r.grade_id, { name: r.grade_name, color: r.grade_color, read: Number(r.reading_total) }]));
 
     // Per-tank dip detail — the "TANK DIPS" strip at the top of the paper
-    // form. One row per tank with today's measured level, the opening
-    // baseline (previous dip when available, else the ledger's running
-    // balance at the start of the day), and today's deliveries so the
-    // UI can show the raw dip + the day's physical disappearance.
+    // form. One row per tank with the CLOSING dip for the window, the
+    // opening baseline (the window's prior dip — previous shift on the
+    // same day for NIGHT, previous day's last dip for DAY / All), and
+    // the deliveries that landed inside the window.
+    //
+    // Dip formula (physical, per tank): opening_dip + deliveries − closing_dip.
+    // If there is no prior dip we cannot know opening, so dip_total stays
+    // null (the UI shows "needs 2+ dips"). No ledger fallback: the
+    // ledger's opening can be 0 on a fresh tank, which used to yield
+    // "−closing_dip" as the variance (what the user saw as −44,000 L).
     const tankDipsDetail = db.prepare(`
       SELECT t.id AS tank_id, t.code AS tank_code, t.name AS tank_name, t.group_code,
              fg.id AS grade_id, fg.name AS grade_name, fg.color AS grade_color,
-             d.measured_litres AS closing_dip,
              (
                SELECT dp.measured_litres FROM tank_dips dp
-                WHERE dp.tank_id = t.id AND dp.dip_date < DATE(?)
-                ORDER BY dp.dip_date DESC LIMIT 1
-             ) AS prior_dip,
+                WHERE dp.tank_id = t.id AND dp.dip_date = DATE(?)
+                  AND (? IS NULL OR UPPER(COALESCE(dp.shift_type, 'DAY')) = ?)
+                ORDER BY dp.id DESC LIMIT 1
+             ) AS closing_dip,
              (
-               SELECT COALESCE(SUM(m.litres), 0) FROM tank_movements m
-                WHERE m.tank_id = t.id AND m.movement_date < DATE(?)
-             ) AS ledger_opening,
+               SELECT dp.measured_litres FROM tank_dips dp
+                WHERE dp.tank_id = t.id
+                  AND (
+                    dp.dip_date < DATE(?)
+                    OR (dp.dip_date = DATE(?) AND ? = 'NIGHT' AND UPPER(COALESCE(dp.shift_type, 'DAY')) = 'DAY')
+                  )
+                ORDER BY dp.dip_date DESC, (CASE UPPER(COALESCE(dp.shift_type, 'DAY')) WHEN 'NIGHT' THEN 2 ELSE 1 END) DESC, dp.id DESC
+                LIMIT 1
+             ) AS prior_dip,
              (
                SELECT COALESCE(SUM(fd.litres_delivered), 0) FROM fuel_deliveries fd
                 WHERE fd.tank_id = t.id AND DATE(fd.delivery_date) = DATE(?)
              ) AS deliveries
         FROM tanks t
         LEFT JOIN fuel_grades fg ON fg.id = t.fuel_grade_id
-        LEFT JOIN tank_dips d ON d.tank_id = t.id AND d.dip_date = DATE(?)
        WHERE t.status = 'Active'
        ORDER BY t.code
-    `).all(date, date, date, date);
-    // Normalise opening — prior dip wins (physical truth), else fall back
-    // to the ledger balance at start of day (book truth) so day-one dips
-    // still produce a variance.
-    for (const t of tankDipsDetail) {
-      t.opening_dip = t.prior_dip != null ? Number(t.prior_dip) : Number(t.ledger_opening || 0);
-      t.opening_source = t.prior_dip != null ? 'dip' : 'ledger';
+    `).all(date, t, t, date, date, t, date);
+    for (const row of tankDipsDetail) {
+      row.opening_dip = row.prior_dip != null ? Number(row.prior_dip) : null;
+      row.opening_source = row.prior_dip != null ? 'dip' : null;
     }
 
     // Roll per-tank drops into per-grade DIP totals, but only count tanks
@@ -388,12 +405,20 @@ router.post('/open', auth, (req, res) => {
       ? String(shift_type).toUpperCase()
       : inferType();
 
+    // Station-wide window rule (2026-12-17): only one shift window is open
+    // at a time. If any DAY shift is still Open you can't open a NIGHT
+    // (and vice versa) — close the current window out first. Keeps the
+    // cash + meter counts bound to their own window; otherwise mixed-type
+    // shifts stack up and the Fuel Cash Report can't tell them apart.
+    const other = t === 'DAY' ? 'NIGHT' : 'DAY';
+    const crossOpen = db.prepare("SELECT id FROM attendant_shifts WHERE status = 'Open' AND UPPER(COALESCE(shift_type, 'DAY')) = ?").get(other);
+    if (crossOpen) {
+      throw new Error(`A ${other} shift (#${crossOpen.id}) is still open. Close every ${other} shift before opening a ${t} shift.`);
+    }
+
     // Attendant-level check first (400) so a re-open attempt by the same
     // attendant on the same nozzle returns the attendant error rather than
     // the lower-level nozzle-409. One OPEN shift per attendant PER shift_type.
-    // DAY+NIGHT at the same time is fine (an attendant may bridge the
-    // changeover) but a second DAY (or a second NIGHT) must wait for the
-    // first to be closed.
     const openSame = db.prepare("SELECT id FROM attendant_shifts WHERE attendant_user_id = ? AND status = 'Open' AND UPPER(shift_type) = ?").get(attendant_user_id, t);
     if (openSame) throw new Error(`Attendant already has an open ${t} shift (#${openSame.id}). Close it first.`);
 

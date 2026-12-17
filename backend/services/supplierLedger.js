@@ -38,7 +38,25 @@ function ledgerRows(db, tenantId, { from, to, activeOnly = true } = {}) {
         WHERE supplier_id IS NOT NULL AND COALESCE(status, 'Received') NOT IN ('Cancelled', 'Void')${range('delivery_date')}
         GROUP BY supplier_id`
     : 'SELECT NULL AS supplier_id, 0 AS amount, 0 AS n, NULL AS last_date WHERE 0';
-  const params = [...rp, ...(hasTable(db, 'fuel_deliveries') ? rp : []), ...rp, ...rp, tenantId];
+  // 1Card tickets drawn on the supplier's card. Each ticket is an invoice
+  // (DEBIT) against the supplier; the auto AP payment that follows is the
+  // credit. We need the debit side counted here, otherwise "bought" would
+  // be zero yet "paid" would carry the 1Card offsets — a false in-credit.
+  const onecard = hasTable(db, 'shift_credit_sales') && hasColumn(db, 'shift_credit_sales', 'supplier_sync_id')
+    ? `SELECT supplier_sync_id, SUM(amount) AS amount, COUNT(*) AS n, MAX(COALESCE(date, DATE(created_at))) AS last_date
+         FROM shift_credit_sales
+        WHERE payment_method = '1Card' AND supplier_sync_id IS NOT NULL${range('COALESCE(date, DATE(created_at))')}
+        GROUP BY supplier_sync_id`
+    : "SELECT NULL AS supplier_sync_id, 0 AS amount, 0 AS n, NULL AS last_date WHERE 0";
+  const hasOneCard = hasTable(db, 'shift_credit_sales') && hasColumn(db, 'shift_credit_sales', 'supplier_sync_id');
+  const params = [
+    ...rp,                                    // grn range
+    ...(hasTable(db, 'fuel_deliveries') ? rp : []),  // fuel range
+    ...(hasOneCard ? rp : []),               // 1card range
+    ...rp,                                    // ap_payments range
+    ...rp,                                    // credits range
+    tenantId,
+  ];
   const rows = db.prepare(`
     SELECT s.id, s.sync_id, s.name AS supplier_name, s.phone, s.status AS supplier_status,
       COALESCE(g.amount, 0) + COALESCE(c.attached, 0) AS grn_purchases,
@@ -48,6 +66,9 @@ function ledgerRows(db, tenantId, { from, to, activeOnly = true } = {}) {
       COALESCE(f.amount, 0)     AS fuel_purchases,
       COALESCE(f.n, 0)          AS fuel_count,
       f.last_date               AS last_fuel_date,
+      COALESCE(oc.amount, 0)    AS onecard_purchases,
+      COALESCE(oc.n, 0)         AS onecard_count,
+      oc.last_date              AS last_onecard_date,
       COALESCE(a.paid, 0)       AS total_paid,
       COALESCE(a.offset_1card, 0) AS offset_1card,
       COALESCE(a.n, 0)          AS pv_count,
@@ -59,6 +80,7 @@ function ledgerRows(db, tenantId, { from, to, activeOnly = true } = {}) {
         FROM grn WHERE deleted_at IS NULL${range('date')} GROUP BY supplier_sync_id
     ) g ON g.supplier_sync_id = s.sync_id
     LEFT JOIN (${fuel}) f ON f.supplier_id = s.id
+    LEFT JOIN (${onecard}) oc ON oc.supplier_sync_id = s.sync_id
     LEFT JOIN (
       SELECT supplier_sync_id, SUM(amount) AS paid, COUNT(*) AS n,
              SUM(CASE WHEN COALESCE(paid_from, '') = '1Card' THEN amount ELSE 0 END) AS offset_1card
@@ -75,13 +97,13 @@ function ledgerRows(db, tenantId, { from, to, activeOnly = true } = {}) {
     WHERE s.deleted_at IS NULL AND s.tenant_id = ?${activeOnly ? " AND s.status = 'Active'" : ''}
   `).all(...params);
   return rows.map((r) => {
-    const total_purchases = r.grn_purchases + r.fuel_purchases;
+    const total_purchases = r.grn_purchases + r.fuel_purchases + r.onecard_purchases;
     const balance = Math.round((total_purchases - r.total_paid - r.total_credits) * 100) / 100;
     let status = 'Unpaid';
     if (total_purchases === 0) status = 'No Purchases';
     else if (balance <= 0) status = 'Paid';
     else if (r.total_paid > 0 || r.total_credits > 0) status = 'Partial';
-    const last = [r.last_grn_date, r.last_fuel_date].filter(Boolean).sort().pop() || null;
+    const last = [r.last_grn_date, r.last_fuel_date, r.last_onecard_date].filter(Boolean).sort().pop() || null;
     return { ...r, total_purchases, balance, status, last_purchase_date: last };
   }).sort((x, y) => y.balance - x.balance || x.supplier_name.localeCompare(y.supplier_name));
 }
@@ -91,6 +113,7 @@ function ledgerTotals(rows) {
   return {
     totalPurchases: sum('total_purchases'),
     fuelPurchases: sum('fuel_purchases'),
+    onecardPurchases: sum('onecard_purchases'),
     totalPaid: sum('total_paid'),
     offset1Card: sum('offset_1card'),
     totalCredits: sum('total_credits'),
@@ -135,6 +158,32 @@ function supplierStatement(db, tenantId, supplierId, { from, to } = {}) {
       e.push({ date: d.date, kind: 'fuel', ref: d.delivery_number, what: `Fuel delivery · ${litres} L${d.grade ? ` ${d.grade}` : ''}${d.invoice_number ? ` · inv ${d.invoice_number}` : ''}`, owed: d.total_cost || 0, paid: 0 });
     }
   }
+  // 2026-12-17 — every 1Card ticket drawn against this supplier books as a
+  // DEBIT (invoice) too, so the statement shows the full trail: the ticket
+  // the customer took on the supplier's card + the auto-posted payment
+  // that cleared it. Net balance change is zero (same amount in both
+  // columns), but the activity is no longer invisible.
+  if (hasTable(db, 'shift_credit_sales') && hasColumn(db, 'shift_credit_sales', 'supplier_sync_id')) {
+    let tix = [];
+    try {
+      tix = db.prepare(`
+        SELECT cs.id, COALESCE(cs.date, DATE(cs.created_at)) AS date, cs.amount,
+               cs.customer_name, cs.card_number, cs.vehicle_registration, cs.litres,
+               fg.name AS grade
+          FROM shift_credit_sales cs
+          LEFT JOIN fuel_grades fg ON fg.id = cs.fuel_grade_id
+         WHERE cs.supplier_sync_id = ? AND cs.payment_method = '1Card'
+      `).all(s.sync_id);
+    } catch (_) { tix = []; }
+    for (const t of tix) {
+      const litres = Number(t.litres || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+      const cardTag = t.card_number ? ` · card ${t.card_number}` : '';
+      const veh = t.vehicle_registration ? ` · ${t.vehicle_registration}` : '';
+      e.push({ date: t.date, kind: 'onecard_bill', ref: `INV-${String(t.id).padStart(5, '0')}`,
+               what: `1Card invoice · ${t.customer_name || 'card holder'}${cardTag}${veh} · ${litres} L${t.grade ? ` ${t.grade}` : ''}`,
+               owed: Number(t.amount || 0), paid: 0 });
+    }
+  }
   for (const a of db.prepare(`SELECT payment_number, date, amount, description, paid_from FROM ap_payments
                                WHERE supplier_sync_id = ? AND deleted_at IS NULL`).all(s.sync_id)) {
     const oneCard = String(a.paid_from || '') === '1Card';
@@ -146,7 +195,7 @@ function supplierStatement(db, tenantId, supplierId, { from, to } = {}) {
                                WHERE c.supplier_sync_id = ? AND c.deleted_at IS NULL AND ${confirmed}`).all(s.sync_id)) {
     e.push({ date: c.date, kind: 'credit', ref: c.credit_note_number, what: `Credit note${c.reason ? ` · ${c.reason}` : ''}`, owed: 0, paid: c.amount || 0 });
   }
-  const order = { grn: 0, fuel: 0, payment: 1, offset: 1, credit: 2 };
+  const order = { grn: 0, fuel: 0, onecard_bill: 0, payment: 1, offset: 1, credit: 2 };
   e.sort((x, y) => String(x.date || '').localeCompare(String(y.date || '')) || order[x.kind] - order[y.kind] || String(x.ref || '').localeCompare(String(y.ref || '')));
   const r2 = (n) => Math.round(n * 100) / 100;
   let bal = 0, opening = 0;

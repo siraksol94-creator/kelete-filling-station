@@ -29,6 +29,7 @@ export default function TankDips({ embedded = false } = {}) {
   const [saving, setSaving] = useState(null);
   const [msg, setMsg] = useState('');
   const [loaded, setLoaded] = useState(false);   // UX-1
+  const [shiftApproved, setShiftApproved] = useState(false);
 
   const rowKey = r => r.tank_ids.join('-');
   // UX-1 — a tank can't hold negative litres: say so at the box and don't send it.
@@ -40,6 +41,7 @@ export default function TankDips({ embedded = false } = {}) {
     try {
       const r = await getTankDips({ date, shift_type: shiftType });
       setRows(r.data?.rows || []);
+      setShiftApproved(!!r.data?.shift_approved);
       const seed = {};
       for (const row of (r.data?.rows || [])) {
         seed[rowKey(row)] = {
@@ -109,9 +111,11 @@ export default function TankDips({ embedded = false } = {}) {
           </div>
           <div className="k-dip-legend" aria-label="What the variance colours mean">
             <span className="k-fc-band k-fc-band-ok">Within 0.5%</span>
-            <span className="k-fc-band k-fc-band-watch">0.5–1% out</span>
-            <span className="k-fc-band k-fc-band-high">Over 1% out</span>
-            <span className="k-muted">of the book litres · the variance is always shown in full</span>
+            <span className="k-fc-band k-fc-band-watch k-fc-band-short">0.5–1% short</span>
+            <span className="k-fc-band k-fc-band-watch k-fc-band-over">0.5–1% over</span>
+            <span className="k-fc-band k-fc-band-high k-fc-band-short">Over 1% short</span>
+            <span className="k-fc-band k-fc-band-high k-fc-band-over">Over 1% over</span>
+            <span className="k-muted">short = less fuel than the book · over = more · the variance is always shown in full</span>
           </div>
           </div>
         </div>
@@ -137,7 +141,12 @@ export default function TankDips({ embedded = false } = {}) {
               const measured = Number(ip.measured);
               const liveVariance = isFinite(measured) && ip.measured !== '' ? (measured - Number(row.book_volume || 0)) : null;
               const band = liveVariance == null ? null : dipBand(liveVariance, row.book_volume);
-              const fullyPosted = row.posted_count === row.member_count && row.member_count > 0;
+              // Treat a dipped row as Posted when EITHER every member has a
+              // posted ledger entry (variance != 0) OR the whole shift is
+              // approved (a zero-variance dip is "posted" conceptually: the
+              // shift has been signed off, there's just nothing to move).
+              const fullyPosted = (row.posted_count === row.member_count && row.member_count > 0)
+                || (shiftApproved && row.dip_rows.length > 0);
               return (
                 <tr key={key} style={{ borderBottom: '1px solid #f1f5f9', background: fullyPosted ? '#f8fafc' : '#fff' }}>
                   <td style={{ ...S.td, whiteSpace: 'nowrap' }}>
@@ -166,7 +175,7 @@ export default function TankDips({ embedded = false } = {}) {
                     {liveVariance != null ? (
                       <div className="k-dip-var">
                         <span>{fmtSignedL(liveVariance)}</span>
-                        {band && <span className={`k-fc-band k-fc-band-${band.level}`}>{band.label}</span>}
+                        {band && <span className={`k-fc-band k-fc-band-${band.level}${band.dir ? ' k-fc-band-' + band.dir : ''}`}>{band.label}</span>}
                       </div>
                     ) : <span className="k-muted">—</span>}
                   </td>

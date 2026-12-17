@@ -106,7 +106,15 @@ router.get('/', auth, (req, res) => {
         member_count: g.tank_ids.length,
       });
     }
-    res.json({ date, rows: out });
+    // Shift-level approval flag: a zero-variance dip never writes a
+    // tank_movements row (nothing to post), so its posted_adjustment_id
+    // stays NULL — the UI would show it as "Pending" alongside its
+    // sibling that did post. Tell the UI the whole shift is signed off
+    // so it can show all dips in that scope as Posted/Locked.
+    const shiftApproval = t ? db.prepare(`
+      SELECT approved_at FROM fuel_shift_approvals WHERE approval_date = DATE(?) AND shift_type = ?
+    `).get(date, t) : null;
+    res.json({ date, shift_type: t, shift_approved: !!shiftApproval, rows: out });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 

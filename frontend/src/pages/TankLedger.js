@@ -204,18 +204,34 @@ export default function TankLedger({ embedded = false } = {}) {
                 {displayRows.map((r, idx) => {
                   const t = TYPE_COLORS[r.type] || TYPE_COLORS.adjustment;
                   const positive = Number(r.litres) >= 0;
+                  const isDip = r.type === 'dip_adjustment';
+                  // Pull measured/book figures out of the auto-generated note so
+                  // the variance reads as a proper figure, not buried in prose.
+                  const dipParts = isDip ? parseDipNote(r.notes) : null;
                   return (
                     <tr key={r.id ?? `agg-${idx}`} style={{ borderBottom: '1px solid #f1f5f9' }}>
                       <td style={{ ...S.td, whiteSpace: 'nowrap' }}>{fmtDate(r.movement_date)}</td>
                       {data.tank?.group_code && <td style={{ ...S.td, whiteSpace: 'nowrap', color: '#64748b', fontSize: 12 }}>{r.tank_code || '—'}</td>}
                       <td style={S.td}>
                         <span style={{ fontSize: 10, fontWeight: 700, padding: '3px 7px', borderRadius: 10, background: t.bg, color: t.fg, letterSpacing: '0.5px', whiteSpace: 'nowrap' }}>{t.label}</span>
+                        {isDip && (
+                          <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, padding: '3px 7px', borderRadius: 10, background: positive ? '#eff6ff' : '#fff7ed', color: positive ? '#1e40af' : '#9a3412', letterSpacing: '0.5px', whiteSpace: 'nowrap' }}>
+                            {positive ? 'OVER' : 'SHORT'} {fmtSignedL(r.litres, 2)}
+                          </span>
+                        )}
                       </td>
                       <td style={{ ...S.tdR, whiteSpace: 'nowrap', color: positive ? '#15803d' : '#dc2626', fontWeight: 600 }}>
                         {positive ? '+' : ''}{fmtL(r.litres)}
                       </td>
                       <td style={{ ...S.tdR, whiteSpace: 'nowrap', fontWeight: 700 }}>{fmtL(r.balance_after)}</td>
-                      <td style={S.td}>{r.notes || '—'}</td>
+                      <td style={S.td}>
+                        {isDip && dipParts ? (
+                          <div style={{ fontSize: 12, lineHeight: 1.4 }}>
+                            <div><strong>Variance:</strong> <span style={{ color: positive ? '#1e40af' : '#9a3412', fontWeight: 700 }}>{fmtSignedL(r.litres, 2)}</span></div>
+                            <div style={{ color: '#475569' }}>Measured <strong>{fmtL(dipParts.measured)}</strong> vs Book <strong>{fmtL(dipParts.book)}</strong>{dipParts.when ? ` · ${dipParts.when}` : ''}</div>
+                          </div>
+                        ) : (r.notes || '—')}
+                      </td>
                       <td style={{ ...S.td, whiteSpace: 'nowrap', color: '#64748b', fontSize: 12 }}>{r.created_by_name || '—'}</td>
                     </tr>
                   );
@@ -233,6 +249,18 @@ export default function TankLedger({ embedded = false } = {}) {
     </>
   );
   return embedded ? body : <div style={S.page} className="k-page">{body}</div>;
+}
+
+// The backend writes dip-adjustment notes like:
+//   "Dip adjustment 2026-12-17: measured 41500 vs book 40000"
+// or "DAY shift approval 2026-12-17: measured 41500 vs book 40000".
+// Pull measured + book out so the ledger shows them as proper figures.
+function parseDipNote(note) {
+  if (!note) return null;
+  const m = /measured\s+([0-9]+(?:\.[0-9]+)?)\s+vs\s+book\s+([0-9]+(?:\.[0-9]+)?)/i.exec(String(note));
+  if (!m) return null;
+  const whenMatch = /^(.*?)(?:\s*:\s*)/.exec(String(note));
+  return { measured: Number(m[1]), book: Number(m[2]), when: whenMatch ? whenMatch[1].trim() : '' };
 }
 
 function KeyStat({ label, value, highlight }) {

@@ -183,7 +183,14 @@ export default function AttendantShifts() {
   const startOpen = () => {
     const h = new Date().getHours();
     setErr('');
-    setOpenForm({ attendant_user_id: '', nozzle_ids: [], shift_type: (h >= 6 && h < 18) ? 'DAY' : 'NIGHT' });
+    // Default to the shift type by clock, but if that one is blocked by an
+    // open opposite-window shift, fall back to the only allowed value so
+    // the picker opens on a legal choice.
+    const openTypes = new Set((shifts || []).filter(s => s.status === 'Open').map(s => String(s.shift_type || 'DAY').toUpperCase()));
+    let shiftType = (h >= 6 && h < 18) ? 'DAY' : 'NIGHT';
+    if (shiftType === 'DAY' && openTypes.has('NIGHT') && !openTypes.has('DAY')) shiftType = 'NIGHT';
+    if (shiftType === 'NIGHT' && openTypes.has('DAY') && !openTypes.has('NIGHT')) shiftType = 'DAY';
+    setOpenForm({ attendant_user_id: '', nozzle_ids: [], shift_type: shiftType });
   };
   const anyModal = !!(openForm || closingShift || ticketShift || viewShift);
   const submitForm = (ref) => { const f = ref.current; if (f) (f.requestSubmit ? f.requestSubmit() : f.submit()); };
@@ -480,10 +487,24 @@ export default function AttendantShifts() {
                     </select>
                   </label>
                   <label style={S.lbl}>Shift *
-                    <select value={openForm.shift_type || 'DAY'} onChange={e => setOpenForm({ ...openForm, shift_type: e.target.value })} required style={S.input}>
-                      <option value="DAY">DAY</option>
-                      <option value="NIGHT">NIGHT</option>
-                    </select>
+                    {(() => {
+                      // Station-wide rule (2026-12-17): only one window open
+                      // at a time. If any DAY shift is currently open, hide
+                      // NIGHT from the picker (and the other way round), so
+                      // the choice matches what the server will accept.
+                      const openTypes = new Set((shifts || []).filter(s => s.status === 'Open').map(s => String(s.shift_type || 'DAY').toUpperCase()));
+                      const dayBlocked = openTypes.has('NIGHT');
+                      const nightBlocked = openTypes.has('DAY');
+                      const value = openForm.shift_type || 'DAY';
+                      return (
+                        <select value={value}
+                          onChange={e => setOpenForm({ ...openForm, shift_type: e.target.value })}
+                          required style={S.input}>
+                          <option value="DAY" disabled={dayBlocked}>DAY{dayBlocked ? ' — (close open NIGHT shift first)' : ''}</option>
+                          <option value="NIGHT" disabled={nightBlocked}>NIGHT{nightBlocked ? ' — (close open DAY shift first)' : ''}</option>
+                        </select>
+                      );
+                    })()}
                   </label>
                 </div>
                 <div style={{ marginTop: 16 }}>

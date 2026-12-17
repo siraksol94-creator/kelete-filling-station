@@ -600,5 +600,20 @@ module.exports = [
       `);
     },
   },
+  {
+    version: 28,
+    name: 'tank_dips_per_shift_unique',
+    // Older tenant DBs carry a FULL unique index on tank_dips(tank_id, dip_date)
+    // from the pre-DAY/NIGHT era. Because fuelSchema.js only ships a partial
+    // index under the same name (IF NOT EXISTS), the old one stayed put and
+    // blocked saving a NIGHT dip after a DAY dip. Drop both legacy indexes
+    // and rebuild partial per-shift uniqueness.
+    up(db) {
+      try { db.exec('DROP INDEX IF EXISTS idx_tank_dips_tank_date'); } catch (_) {}
+      try { db.exec('DROP INDEX IF EXISTS idx_tank_dips_tank_shift'); } catch (_) {}
+      try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_tank_dips_tank_date ON tank_dips(tank_id, dip_date) WHERE shift_type IS NULL"); } catch (_) {}
+      try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_tank_dips_tank_shift ON tank_dips(tank_id, dip_date, shift_type) WHERE shift_type IS NOT NULL"); } catch (_) {}
+    },
+  },
 ];
 

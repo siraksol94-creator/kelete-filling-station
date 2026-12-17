@@ -97,7 +97,7 @@ export function printTicket(t, method, seller = {}, logoUrl = '') {
 
     <div class="billto">
       <div>
-        <h4>BILL TO</h4>
+        <h4>${isCard ? 'CARD HOLDER' : 'BILL TO'}</h4>
         <div class="big">${esc(t.customer_name || '')}</div>
         ${isCard && t.card_number ? `<div class="ln">Card No. ${esc(t.card_number)}</div>` : ''}
       </div>
@@ -105,6 +105,11 @@ export function printTicket(t, method, seller = {}, logoUrl = '') {
         <h4>VEHICLE</h4>
         <div class="big">${esc(t.vehicle_registration || '—')}</div>
       </div>
+      ${isCard ? `<div style="grid-column: 1 / -1; border-top: 1px dashed #cbd5e1; padding-top: 8px;">
+        <h4>SUPPLIER (1CARD DRAWN ON)</h4>
+        <div class="big">${esc(t.supplier_name || '— not linked —')}</div>
+        <div class="ln">This invoice pays down the above supplier's Account Payable balance.</div>
+      </div>` : ''}
     </div>
 
     <table class="items">
@@ -155,6 +160,7 @@ export function printTicketList(rows, method, filter, seller = {}, logoUrl = '')
       <td>${esc(fmtDate(r.date || r.created_at))}</td>
       <td>${esc(invNo(r.id))}</td>
       <td>${esc(r.attendant_name || '')}</td>
+      ${isCard ? `<td>${esc(r.supplier_name || '')}</td>` : ''}
       <td>${esc(r.customer_name || '')}${isCard && r.card_number ? ' · ' + esc(r.card_number) : ''}</td>
       <td>${esc(r.vehicle_registration || '')}</td>
       <td>${esc(r.grade_name || '')}</td>
@@ -199,13 +205,15 @@ export function printTicketList(rows, method, filter, seller = {}, logoUrl = '')
   </div>
   <table class="r">
     <thead><tr>
-      <th>Date</th><th>Invoice #</th><th>Attendant</th><th>${isCard ? 'Card Holder · #' : 'Customer'}</th>
+      <th>Date</th><th>Invoice #</th><th>Attendant</th>
+      ${isCard ? '<th>Supplier</th>' : ''}
+      <th>${isCard ? 'Card Holder · #' : 'Customer'}</th>
       <th>Vehicle</th><th>Grade</th>
       <th class="r">Litres</th><th class="r">K/L</th><th class="r">Amount</th><th>Ref</th>
     </tr></thead>
-    <tbody>${rowsHtml || '<tr><td colspan="10" style="text-align:center;color:#64748b;padding:20px">No invoices</td></tr>'}</tbody>
+    <tbody>${rowsHtml || `<tr><td colspan="${isCard ? 11 : 10}" style="text-align:center;color:#64748b;padding:20px">No invoices</td></tr>`}</tbody>
     <tfoot><tr>
-      <td colspan="6" class="r">TOTALS</td>
+      <td colspan="${isCard ? 7 : 6}" class="r">TOTALS</td>
       <td class="r">${L(totLitres)}</td>
       <td></td>
       <td class="r">${K(totAmount)}</td>

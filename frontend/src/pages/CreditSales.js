@@ -37,6 +37,22 @@ export function TicketsPage({ method }) {
   const [dialog, ui] = useDialog();
   const [printed, setPrinted] = useState(null);   // brief "printed" stamp after a save
   useEffect(() => { if (!printed) return undefined; const t = setTimeout(() => setPrinted(null), 2800); return () => clearTimeout(t); }, [printed]);
+  // Vehicles the picked customer has used before — surfaced as a datalist
+  // on the Vehicle input so the operator can pick a plate they already
+  // know, but typing a brand-new plate still works (datalist is a
+  // suggestion, not a validator).
+  const [customerVehicles, setCustomerVehicles] = useState([]);
+  useEffect(() => {
+    if (isCard || !form.customer_id) { setCustomerVehicles([]); return; }
+    let cancelled = false;
+    getAllTickets({ customer_id: form.customer_id, method: 'Credit' })
+      .then(r => { if (cancelled) return;
+        const plates = Array.from(new Set((r.data || []).map(t => String(t.vehicle_registration || '').trim().toUpperCase()).filter(Boolean)));
+        setCustomerVehicles(plates);
+      })
+      .catch(() => setCustomerVehicles([]));
+    return () => { cancelled = true; };
+  }, [form.customer_id, isCard]);
 
   const load = async () => {
     try {
@@ -85,9 +101,11 @@ export function TicketsPage({ method }) {
       // state so the receipt reads properly without a round-trip
       const sh = openShifts.find(s => Number(s.id) === Number(form.shift_id));
       const g  = grades.find(x => Number(x.grade_id) === Number(form.fuel_grade_id));
+      const sp = isCard ? suppliers.find(x => Number(x.id) === Number(form.supplier_id)) : null;
       const saved = { ...(res.data || {}),
         attendant_name: sh?.attendant_name || '',
         grade_name: g?.grade_name || '',
+        supplier_name: sp?.name || '',
       };
       setShowForm(false); setForm(emptyForm); await load();
       printTicket(saved, method, seller, logoUrl);
@@ -159,6 +177,7 @@ export function TicketsPage({ method }) {
           <thead><tr>
             <th style={S.th}>Date</th>
             <th style={S.th}>Attendant / Shift</th>
+            {isCard && <th style={S.th}>Supplier</th>}
             <th style={S.th}>{isCard ? 'Card Holder · #' : 'Customer'}</th>
             <th style={S.th}>Vehicle</th>
             <th style={S.th}>Grade</th>
@@ -173,6 +192,7 @@ export function TicketsPage({ method }) {
               <tr key={r.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                 <td style={S.td}>{fmtDay(r.date || (r.created_at || '').slice(0, 10))}</td>
                 <td style={S.td}>{r.attendant_name || '-'} <span style={{ color: '#475569', fontSize: 12 }}>(shift #{r.shift_id})</span></td>
+                {isCard && <td style={S.td}><strong>{r.supplier_name || <span style={{ color: '#b91c1c' }}>— no supplier —</span>}</strong></td>}
                 <td style={S.td}><strong>{r.customer_name}</strong>{r.card_number ? <span style={{ color: '#475569' }}> · {r.card_number}</span> : null}</td>
                 <td style={S.td}>{r.vehicle_registration || '-'}</td>
                 <td style={S.td}><span style={S.pill(r.grade_color || '#64748b')}>{r.grade_name || '-'}</span></td>
@@ -188,7 +208,7 @@ export function TicketsPage({ method }) {
                 </td>
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan={10} style={{ padding: 0 }}><EmptyState art={<FiCreditCard size={40} color="#b45309" />} title="No tickets in this range" text={`Change the dates, or write a new ${isCard ? '1Card' : 'credit'} ticket for an attendant on an open shift.`} /></td></tr>}
+            {rows.length === 0 && <tr><td colSpan={isCard ? 11 : 10} style={{ padding: 0 }}><EmptyState art={<FiCreditCard size={40} color="#b45309" />} title="No tickets in this range" text={`Change the dates, or write a new ${isCard ? '1Card' : 'credit'} ticket for an attendant on an open shift.`} /></td></tr>}
           </tbody>
         </table>
       </div>
@@ -239,7 +259,16 @@ export function TicketsPage({ method }) {
                   </label>
                 )}
                 <label style={S.lbl}>Vehicle
-                  <input value={form.vehicle_registration} onChange={e => setForm({ ...form, vehicle_registration: e.target.value.toUpperCase() })} style={S.input} placeholder="e.g. CAA 3626" />
+                  <input list="cs-vehicle-list"
+                    value={form.vehicle_registration}
+                    onChange={e => setForm({ ...form, vehicle_registration: e.target.value.toUpperCase() })}
+                    style={S.input}
+                    placeholder={customerVehicles.length ? 'Pick a saved plate or type a new one' : 'e.g. CAA 3626'} />
+                  {customerVehicles.length > 0 && (
+                    <datalist id="cs-vehicle-list">
+                      {customerVehicles.map(v => <option key={v} value={v} />)}
+                    </datalist>
+                  )}
                 </label>
                 <label style={S.lbl}>Receipt #
                   <input value={form.receipt_number} onChange={e => setForm({ ...form, receipt_number: e.target.value })} style={S.input} />
