@@ -199,11 +199,26 @@ const AccountPayables = () => {
         reference: `${c.reason || 'Credit note'}${c.reference ? ' · ' + c.reference : ''}${grnRef}`,
         debit: 0, credit: parseFloat(c.amount) || 0 });
     }
+    // HQ breakdown also carries 1Card tickets and their branch-side offsets.
+    for (const t of (breakdown.onecard_tickets || [])) {
+      const litres = Number(t.litres || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+      const card = t.card_number ? ` · card ${t.card_number}` : '';
+      const veh = t.vehicle ? ` · ${t.vehicle}` : '';
+      rows.push({ kind: '1CARD', date: t.date, doc: t.invoice_number,
+        reference: `1Card invoice @ ${t.branch_name} · ${t.customer_name || 'card holder'}${card}${veh} · ${litres} L${t.grade_name ? ' ' + t.grade_name : ''}`,
+        debit: parseFloat(t.amount) || 0, credit: 0 });
+    }
+    for (const p of (breakdown.branch_payments || [])) {
+      const is1C = p.paid_from === '1Card';
+      rows.push({ kind: is1C ? '1CARD' : 'PAY', date: p.date, doc: p.payment_number,
+        reference: `${is1C ? '1Card offset' : 'Paid by HQ'} @ ${p.branch_name}${p.description ? ' · ' + String(p.description).replace(/^1Card Sale\s*[—-]\s*/i, '') : ''}`,
+        debit: 0, credit: parseFloat(p.amount) || 0 });
+    }
     rows.sort((a, b) => {
       const ad = String(a.date || ''), bd = String(b.date || '');
       if (ad !== bd) return ad < bd ? -1 : 1;
-      const rank = { INV: 0, CN: 1, PAY: 2 };
-      return (rank[a.kind] || 0) - (rank[b.kind] || 0);
+      const sideRank = (r) => r.debit ? 0 : (r.kind === 'CN' ? 1 : 2);
+      return sideRank(a) - sideRank(b);
     });
     const visible = rows.filter(r => {
       const d = String(r.date || '').slice(0, 10);
@@ -224,8 +239,8 @@ const AccountPayables = () => {
     const closing = opening + totalDebit - totalCredit;
     const windowLabel = (!stmtFrom && !stmtTo) ? 'All time'
       : `${stmtFrom || 'start'} → ${stmtTo || 'today'}`;
-    const kindBg = { INV: '#dcfce7', PAY: '#dbeafe', CN: '#fef3c7' };
-    const kindFg = { INV: '#166534', PAY: '#1d4ed8', CN: '#92400e' };
+    const kindBg = { INV: '#dcfce7', PAY: '#dbeafe', CN: '#fef3c7', '1CARD': '#ffedd5' };
+    const kindFg = { INV: '#166534', PAY: '#1d4ed8', CN: '#92400e', '1CARD': '#9a3412' };
 
     const bodyRows = (Math.abs(opening) > 0.01 ? `
       <tr style="background:#fffbeb;border-bottom:1px solid #fde68a;font-style:italic;color:#92400e">
@@ -724,22 +739,27 @@ const AccountPayables = () => {
                     debit: 0, credit: parseFloat(c.amount) || 0,
                   });
                 }
-                // 1Card tickets raised at any branch (invoice/debit side).
+                // 2026-12-18 — 1Card tickets raised at any branch (debit side).
+                // Type shows as "1CARD" not "INV" because INV = supplier billed us
+                // for something we took; a 1Card ticket is the opposite — we sold
+                // the supplier's fuel to their cardholder on their behalf, and the
+                // ticket is the paper trail for that draw-down.
                 for (const t of (breakdown.onecard_tickets || [])) {
                   const litres = Number(t.litres || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
                   const card = t.card_number ? ` · card ${t.card_number}` : '';
                   const veh = t.vehicle ? ` · ${t.vehicle}` : '';
                   rows.push({
-                    kind: 'INV', date: t.date, doc: t.invoice_number,
+                    kind: '1CARD', date: t.date, doc: t.invoice_number,
                     reference: `1Card invoice @ ${t.branch_name} · ${t.customer_name || 'card holder'}${card}${veh} · ${litres} L${t.grade_name ? ` ${t.grade_name}` : ''}`,
                     debit: parseFloat(t.amount) || 0, credit: 0,
                   });
                 }
                 // Branch 1Card / HQ-paid auto-payments (settlement/credit side).
                 for (const p of (breakdown.branch_payments || [])) {
+                  const is1C = p.paid_from === '1Card';
                   rows.push({
-                    kind: 'PAY', date: p.date, doc: p.payment_number,
-                    reference: `${p.paid_from === '1Card' ? '1Card offset' : 'Paid by HQ'} @ ${p.branch_name}${p.description ? ` · ${String(p.description).replace(/^1Card Sale\s*[—-]\s*/i, '')}` : ''}`,
+                    kind: is1C ? '1CARD' : 'PAY', date: p.date, doc: p.payment_number,
+                    reference: `${is1C ? '1Card offset' : 'Paid by HQ'} @ ${p.branch_name}${p.description ? ` · ${String(p.description).replace(/^1Card Sale\s*[—-]\s*/i, '')}` : ''}`,
                     debit: 0, credit: parseFloat(p.amount) || 0,
                   });
                 }
@@ -747,8 +767,9 @@ const AccountPayables = () => {
                   const ad = String(a.date || ''), bd = String(b.date || '');
                   if (ad !== bd) return ad < bd ? -1 : 1;
                   // Same day: invoices before credits so balance looks right.
-                  const rank = { INV: 0, CN: 1, PAY: 2 };
-                  return (rank[a.kind] || 0) - (rank[b.kind] || 0);
+                  // Debit side first (INV / 1CARD-invoice), then CN, then PAY.
+                  const sideRank = (r) => r.debit ? 0 : (r.kind === 'CN' ? 1 : 2);
+                  return sideRank(a) - sideRank(b);
                 });
                 // Window filter — only affects what's shown + the window balance.
                 const visible = rows.filter(r => {
@@ -804,9 +825,10 @@ const AccountPayables = () => {
                 const isLastMonth = stmtFrom === lastStart && stmtTo === lastEnd;
                 const isAllTime   = !stmtFrom && !stmtTo;
                 const badgeFor = (k) => ({
-                  INV: { bg: '#dcfce7', fg: '#166534' },
-                  PAY: { bg: '#dbeafe', fg: '#1d4ed8' },
-                  CN:  { bg: '#fef3c7', fg: '#92400e' },
+                  INV:     { bg: '#dcfce7', fg: '#166534' },
+                  PAY:     { bg: '#dbeafe', fg: '#1d4ed8' },
+                  CN:      { bg: '#fef3c7', fg: '#92400e' },
+                  '1CARD': { bg: '#ffedd5', fg: '#9a3412' },
                 }[k] || { bg: '#f1f5f9', fg: '#334155' });
                 return (
                   <>
