@@ -110,7 +110,7 @@ test('a 1Card ticket needs its fuel-card supplier', async () => {
 });
 
 test('a 1Card ticket is recorded on the shift (no receivable order) and offsets the supplier', async () => {
-  const sup = (await app.request('POST', '/api/suppliers', { token: T(), body: { name: 'Engen Zambia', type: 'Fuel', phone: '', email: '', address: '', contact_person: '' } })).body;
+  const sup = (await app.request('POST', '/api/suppliers', { token: T(), body: { name: 'Engen Zambia', type: 'Fuel', supplies: 'fuel', phone: '', email: '', address: '', contact_person: '' } })).body;
   const r = await app.request('POST', `/api/attendant-shifts/${shift.id}/credit-sales`, { token: T(),
     body: { payment_method: '1Card', supplier_id: sup.id, customer_name: 'Engen card', card_number: '7001', fuel_grade_id: fuel.diesel.id, litres: 20, price_per_litre: 24 } });
   assert.equal(r.status, 201, r.text);

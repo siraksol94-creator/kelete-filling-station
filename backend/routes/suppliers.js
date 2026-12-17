@@ -33,6 +33,8 @@ function cleanSupplier(body, existing, tenantId) {
     if (out.supplies === 'both' && String(existing?.supplies || '').toLowerCase() !== 'both') {
       return { error: 'Pick Fuel or Shop goods.' };
     }
+  } else if (!existing) {
+    return { error: 'Pick Fuel or Shop goods.' };
   }
   out.status = out.status === 'Inactive' ? 'Inactive' : 'Active';
   if (out.tpin && !/^\d{10}$/.test(out.tpin)) return { error: 'A TPIN is 10 digits.' };

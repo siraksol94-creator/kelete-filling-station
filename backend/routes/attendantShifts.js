@@ -377,11 +377,6 @@ router.post('/open', auth, (req, res) => {
     // start from the same meter reading, so the same litres would be counted
     // (and charged to attendants) twice.
     if (new Set(nozzle_ids.map(Number)).size !== nozzle_ids.length) throw new Error('The same nozzle is listed twice.');
-    const busy = nozzlesInOpenShifts(nozzle_ids.map(Number));
-    if (busy.length) {
-      throw Object.assign(new Error(`Nozzle ${busy.map(b => `${b.nozzle_code} (shift #${b.shift_id}, ${b.attendant})`).join(', ')} is already in an open shift. Close that shift first.`), { status: 409 });
-    }
-
 
     // Default DAY/NIGHT by current hour if the UI didn't supply one.
     const inferType = () => {
@@ -393,11 +388,22 @@ router.post('/open', auth, (req, res) => {
       ? String(shift_type).toUpperCase()
       : inferType();
 
-    // One OPEN shift per attendant PER shift_type. DAY+NIGHT at the same time
-    // is fine (an attendant may bridge the changeover) but a second DAY (or a
-    // second NIGHT) must wait for the first to be closed.
+    // Attendant-level check first (400) so a re-open attempt by the same
+    // attendant on the same nozzle returns the attendant error rather than
+    // the lower-level nozzle-409. One OPEN shift per attendant PER shift_type.
+    // DAY+NIGHT at the same time is fine (an attendant may bridge the
+    // changeover) but a second DAY (or a second NIGHT) must wait for the
+    // first to be closed.
     const openSame = db.prepare("SELECT id FROM attendant_shifts WHERE attendant_user_id = ? AND status = 'Open' AND UPPER(shift_type) = ?").get(attendant_user_id, t);
     if (openSame) throw new Error(`Attendant already has an open ${t} shift (#${openSame.id}). Close it first.`);
+
+    // F4 — a nozzle can be in only ONE open shift. Two shifts on one nozzle
+    // start from the same meter reading, so the same litres would be counted
+    // (and charged to attendants) twice.
+    const busy = nozzlesInOpenShifts(nozzle_ids.map(Number));
+    if (busy.length) {
+      throw Object.assign(new Error(`Nozzle ${busy.map(b => `${b.nozzle_code} (shift #${b.shift_id}, ${b.attendant})`).join(', ')} is already in an open shift. Close that shift first.`), { status: 409 });
+    }
 
     const info = db.prepare(`
       INSERT INTO attendant_shifts (attendant_user_id, branch_id, opened_by, notes, shift_type, shift_date)
@@ -472,7 +478,8 @@ router.post('/:id/credit-sales', auth, (req, res) => {
     if (shift.status !== 'Open') throw new Error('Shift already closed');
     assertNotApproved(shift, 'changed');   // F4
     const { payment_method = 'Credit',
-            customer_id = null, customer_name, card_number = '',
+            customer_id = null, customer_sync_id = null,
+            customer_name, card_number = '',
             supplier_id = null,
             vehicle_registration = '', fuel_grade_id = null,
             litres, price_per_litre, amount = null,
@@ -483,10 +490,21 @@ router.post('/:id/credit-sales', auth, (req, res) => {
     const qty = Number(litres);
     const amt = amount != null ? Number(amount) : Number((qty * ppl).toFixed(2));
 
-    // Resolve the standard customer row (sync_id is what Account Receivables joins on)
+    // Resolve the standard customer row (sync_id is what Account Receivables
+    // joins on). Local id-lookup first; if the customer lives at a sibling
+    // same-kind branch (shared pool, no local mirror) fall back to a sync_id
+    // lookup across the pool so an inter-branch Credit ticket still validates.
     let customer = null;
     if (customer_id) {
       customer = db.prepare('SELECT id, sync_id, name, credit_limit, credit_status FROM customers WHERE id = ? AND deleted_at IS NULL').get(customer_id);
+    }
+    if (!customer && customer_sync_id) {
+      const { slugFromTenantId, findPoolCustomer } = require('../services/customerPool');
+      const mySlug = slugFromTenantId(req.user.tenantId);
+      const found = mySlug ? findPoolCustomer(mySlug, customer_sync_id) : null;
+      if (found) {
+        customer = { id: null, sync_id: found.row.sync_id, name: found.row.name, credit_limit: found.row.credit_limit, credit_status: found.row.credit_status };
+      }
     }
     // F2 — a Credit ticket is money a customer owes. Without a customer
     // account it used to create NO receivable order, yet still counted as

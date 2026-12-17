@@ -256,6 +256,7 @@ export default function AttendantShifts() {
         payment_method: ticketMethod,
         customer_name: ticket.customer_name.trim(),
         customer_id: ticketMethod === 'Credit' ? (ticket.customer_id || null) : null,
+        customer_sync_id: ticketMethod === 'Credit' ? (ticket.customer_sync_id || null) : null,
         card_number: ticket.card_number || '',
         vehicle_registration: ticket.vehicle_registration || '',
         fuel_grade_id: ticket.fuel_grade_id || null,
@@ -668,7 +669,7 @@ export default function AttendantShifts() {
                   <label style={{ ...S.lbl, gridColumn: '1 / -1' }}>Customer *
                     <input list="ticket-customer-list" value={ticket.customer_name} onChange={e => {
                       const match = customers.find(c => c.name === e.target.value);
-                      setTicket({ ...ticket, customer_name: e.target.value, customer_id: match?.id || '' });
+                      setTicket({ ...ticket, customer_name: e.target.value, customer_id: match?.id || '', customer_sync_id: match?.sync_id || '' });
                     }} required style={S.input} placeholder="Type or pick a customer (same list as Suppliers & Customers)" />
                     <datalist id="ticket-customer-list">
                       {customers.map(c => <option key={c.id} value={c.name} />)}
