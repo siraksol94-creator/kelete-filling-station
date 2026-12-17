@@ -72,6 +72,7 @@ export function TicketsPage({ method }) {
         payment_method: method,
         customer_name: form.customer_name.trim(),
         customer_id: !isCard ? (form.customer_id || null) : null,
+        customer_sync_id: !isCard ? (form.customer_sync_id || null) : null,
         supplier_id: isCard ? (form.supplier_id || null) : null,
         card_number: isCard ? form.card_number : '',
         vehicle_registration: form.vehicle_registration,
@@ -230,7 +231,7 @@ export function TicketsPage({ method }) {
                   <label style={{ ...S.lbl, gridColumn: '1 / -1' }}>Customer *
                     <input list="cs-customer-list" value={form.customer_name} onChange={e => {
                       const match = customers.find(c => c.name === e.target.value);
-                      setForm({ ...form, customer_name: e.target.value, customer_id: match?.id || '' });
+                      setForm({ ...form, customer_name: e.target.value, customer_id: match?.id || '', customer_sync_id: match?.sync_id || '' });
                     }} required style={S.input} placeholder="Type or pick from Suppliers & Customers → Customers" />
                     <datalist id="cs-customer-list">
                       {customers.map(c => <option key={c.id} value={c.name} />)}
