@@ -2968,6 +2968,31 @@ function initTenantDb(db) {
     console.warn('[customers.tenant_id] repair skipped:', e.message);
   }
 
+  // v1.13.236 — categories.is_fuel. The whole "this item goes to tanks /
+  // nozzles / pumps" check used to be a case-insensitive match on the
+  // category's own display name ('fuel'). That meant a tenant who named
+  // their category 'Petroleum' or 'AGO' or in a local language would see
+  // their fuel items silently drop out of the fuel-grade bridge, the
+  // dashboard shop-profit exclusion and the HQ Purchase guard. The new
+  // flag is user-controlled on the Category edit dialog (visible only
+  // for sold_at='fuel' categories). Backfill rows named 'fuel' so no
+  // existing tenant notices a change in behaviour.
+  addCol('categories', 'is_fuel', 'INTEGER NOT NULL DEFAULT 0');
+  try {
+    const bf = db.prepare(`
+      UPDATE categories
+         SET is_fuel = 1, updated_at = datetime('now'), synced = 0
+       WHERE is_fuel = 0
+         AND LOWER(TRIM(COALESCE(name, ''))) = 'fuel'
+         AND deleted_at IS NULL
+    `).run();
+    if (bf.changes > 0) {
+      console.log(`[categories.is_fuel] backfilled ${bf.changes} row(s) named 'fuel'`);
+    }
+  } catch (e) {
+    console.warn('[categories.is_fuel] backfill skipped:', e.message);
+  }
+
   // v1.13.128j — Fiscal snapshot columns on order_items. A tax invoice
   // MUST be immutable: once issued, reprints and reports must show the
   // exact figures the customer saw at the time of sale, regardless of

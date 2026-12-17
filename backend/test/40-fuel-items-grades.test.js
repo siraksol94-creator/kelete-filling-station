@@ -14,7 +14,7 @@ const ok = (r, what) => { assert.ok(r.status < 300, `${what}: ${r.status} ${r.te
 
 before(async () => {
   app = await startApp(); staff = await seedStaff(app);
-  fuelCat = ok(await app.request('POST', '/api/categories', { token: T(), body: { name: 'Fuel', color: '#0e7490', sold_at: 'fuel' } }), 'cat');
+  fuelCat = ok(await app.request('POST', '/api/categories', { token: T(), body: { name: 'Fuel', color: '#0e7490', sold_at: 'fuel', is_fuel: 1 } }), 'cat');
 });
 after(async () => { await app.close(); });
 

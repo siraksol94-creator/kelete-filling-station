@@ -11,7 +11,7 @@ import useModalScrollLock from '../utils/useModalScrollLock';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
 import { SOLD_AT, SOLD_AT_LABEL, soldAtOf } from '../ux/itemRules';
 
-const emptyForm = { name: '', color: '#64748b', main_category_id: '', sold_at: '' };
+const emptyForm = { name: '', color: '#64748b', main_category_id: '', sold_at: '', is_fuel: 0 };
 const emptyMainForm = { name: '', color: '#64748b' };
 const emptyUnitForm = { name: '', abbreviation: '' };
 
@@ -210,6 +210,7 @@ const Categories = () => {
       // 2026-12-09 — "Both" is no longer a choice: a category that had it (or
       // none) asks for fuel stations or shops when it is next saved.
       sold_at: soldAtOf(cat.sold_at) === 'both' ? '' : soldAtOf(cat.sold_at),
+      is_fuel: Number(cat.is_fuel) === 1 ? 1 : 0,
     });
     setError('');
     setShowForm(true);
@@ -827,6 +828,19 @@ const Categories = () => {
                 <div style={{ marginTop: 6, fontSize: 11.5, color: '#475569' }}>
                   HQ Purchase offers this category's items only to these branches.
                 </div>
+                {form.sold_at === 'fuel' && (
+                  <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginTop: 10, padding: 10, border: '1px solid #cbd5e1', borderRadius: 8, background: '#f8fafc', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={Number(form.is_fuel) === 1}
+                      onChange={(e) => setForm(p => ({ ...p, is_fuel: e.target.checked ? 1 : 0 }))}
+                      style={{ marginTop: 2 }} />
+                    <span style={{ fontSize: 13, color: '#0f172a' }}>
+                      <b>This category is dispensed fuel</b>
+                      <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>
+                        Items in this category are the fuel grades: they go to tanks, pumps, shifts and deliveries. Lubricants and other fuel-station products should NOT tick this.
+                      </div>
+                    </span>
+                  </label>
+                )}
               </fieldset>
 
               <div className="form-group">

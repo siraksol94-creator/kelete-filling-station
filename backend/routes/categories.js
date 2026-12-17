@@ -51,14 +51,18 @@ router.post('/', auth, (req, res) => {
     if (soldAt === false) return res.status(400).json({ error: 'Sold at must be fuel stations or shops.' });
     // 2026-12-09 — a category is sold at fuel stations OR at shops; no new "both".
     if (soldAt === 'both') return res.status(400).json({ error: 'Pick fuel stations or shops.', code: 'SOLD_AT_BOTH' });
+    // 2026-12-16 — the is_fuel flag marks a Fuel-Station category whose items
+    // are the dispensed fuel grades (tanks/pumps/shifts). Only valid for
+    // sold_at='fuel'; silently ignored otherwise.
+    const isFuel = soldAt === 'fuel' && (req.body.is_fuel === 1 || req.body.is_fuel === true || req.body.is_fuel === '1') ? 1 : 0;
     const tenantId = syncConfig.getTenantId(req);
     const { branchId, deviceId } = syncConfig.getConfig();
     const mainCat = main_category_id ? db.prepare('SELECT sync_id FROM main_categories WHERE id = ?').get(main_category_id) : null;
     const mainCatSyncId = mainCat?.sync_id || null;
     const fromHq = isHqRequest(req);
     const info = db.prepare(
-      "INSERT INTO categories (name, color, sold_at, main_category_id, main_category_sync_id, is_hq_owned, sync_id, tenant_id, branch_id, device_id, synced, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,0,datetime('now'),datetime('now'))"
-    ).run(String(name).trim(), color, soldAt || null, main_category_id || null, mainCatSyncId, fromHq ? 1 : 0, randomUUID(), tenantId, branchId, deviceId);
+      "INSERT INTO categories (name, color, sold_at, is_fuel, main_category_id, main_category_sync_id, is_hq_owned, sync_id, tenant_id, branch_id, device_id, synced, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,0,datetime('now'),datetime('now'))"
+    ).run(String(name).trim(), color, soldAt || null, isFuel, main_category_id || null, mainCatSyncId, fromHq ? 1 : 0, randomUUID(), tenantId, branchId, deviceId);
     const row = db.prepare('SELECT * FROM categories WHERE id = ?').get(info.lastInsertRowid);
     if (fromHq) {
       try { pushCategoryToBranches(row, { listTenants, getTenantDb }); } catch (_) { /* best-effort */ }
@@ -75,7 +79,7 @@ router.put('/:id', auth, (req, res) => {
     if (!String(name || '').trim()) return res.status(400).json({ error: 'Give the category a name.' });
     const soldAt = soldAtOf(req.body.sold_at);
     if (soldAt === false) return res.status(400).json({ error: 'Sold at must be fuel stations or shops.' });
-    const existing = db.prepare('SELECT id, is_hq_owned, sync_id, sold_at FROM categories WHERE id = ?').get(req.params.id);
+    const existing = db.prepare('SELECT id, is_hq_owned, sync_id, sold_at, is_fuel FROM categories WHERE id = ?').get(req.params.id);
     if (!existing) return res.status(404).json({ error: 'Category not found' });
     // 2026-12-09 — "both" is no longer chosen; a category that already has it
     // (or none) keeps it until someone picks fuel stations or shops.
@@ -88,10 +92,16 @@ router.put('/:id', auth, (req, res) => {
     }
     const mainCat = main_category_id ? db.prepare('SELECT sync_id FROM main_categories WHERE id = ?').get(main_category_id) : null;
     const mainCatSyncId = mainCat?.sync_id || null;
+    // 2026-12-16 — is_fuel body value: accept only when sold_at is fuel; keep
+    // the existing flag when the body doesn't send it (older edit dialogs).
+    const nextSoldAt = soldAt === undefined ? (existing.sold_at || null) : soldAt;
+    const bodyHasFuel = req.body.is_fuel !== undefined;
+    const bodyFuel = (req.body.is_fuel === 1 || req.body.is_fuel === true || req.body.is_fuel === '1') ? 1 : 0;
+    const nextIsFuel = bodyHasFuel ? (nextSoldAt === 'fuel' ? bodyFuel : 0) : Number(existing.is_fuel) || 0;
     // sold_at left out of the body keeps what the category had (older screens).
     db.prepare(
-      "UPDATE categories SET name=?, color=?, sold_at=?, main_category_id=?, main_category_sync_id=?, updated_at=datetime('now'), synced=0 WHERE id=?"
-    ).run(String(name).trim(), color, soldAt === undefined ? (existing.sold_at || null) : soldAt, main_category_id || null, mainCatSyncId, req.params.id);
+      "UPDATE categories SET name=?, color=?, sold_at=?, is_fuel=?, main_category_id=?, main_category_sync_id=?, updated_at=datetime('now'), synced=0 WHERE id=?"
+    ).run(String(name).trim(), color, nextSoldAt, nextIsFuel, main_category_id || null, mainCatSyncId, req.params.id);
     const row = db.prepare('SELECT * FROM categories WHERE id = ?').get(req.params.id);
     if (fromHq) {
       try { pushCategoryToBranches(row, { listTenants, getTenantDb }); } catch (_) { /* best-effort */ }

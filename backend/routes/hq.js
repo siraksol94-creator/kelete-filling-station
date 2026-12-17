@@ -173,7 +173,7 @@ router.get('/overview', hqAuth, requirePagePerm('HQOverview'), (req, res) => {
           SELECT COUNT(*) AS n
             FROM products
            WHERE deleted_at IS NULL AND current_stock <= min_stock
-             AND COALESCE(category_id, 0) NOT IN (SELECT id FROM categories WHERE LOWER(TRIM(name)) = 'fuel'
+             AND COALESCE(category_id, 0) NOT IN (SELECT id FROM categories WHERE is_fuel = 1
                                                    OR LOWER(COALESCE(sold_at, '')) = ?)
         `, [otherSide])?.n || 0;
 

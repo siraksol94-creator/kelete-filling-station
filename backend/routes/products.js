@@ -104,7 +104,7 @@ function categoryProblem(categoryId) {
 router.get('/', auth, readOnlyGuard, (req, res) => {
   try {
     const { category, search } = req.query;
-    let query = `SELECT p.*, c.name as category_name, c.color as category_color, c.sold_at as category_sold_at, c.main_category_id,
+    let query = `SELECT p.*, c.name as category_name, c.color as category_color, c.sold_at as category_sold_at, c.is_fuel as category_is_fuel, c.main_category_id,
                    COALESCE(store_agg.store_balance, 0) as store_balance,
                    CASE
                      WHEN actual_agg.actual_balance IS NOT NULL THEN

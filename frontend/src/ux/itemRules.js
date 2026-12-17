@@ -86,11 +86,15 @@ export function sellsHere(item, kind) {
   return soldAtFits(item.category_sold_at, kind);
 }
 
-// 2026-12-09 — an item in category "Fuel" IS a fuel grade (backend
-// services/fuelItems.js): sold at the pumps, never on the shop till, and not
-// counted as shop stock. Item Details still lists it — that's where it's set up.
+// 2026-12-16 — an item whose category has is_fuel=1 IS a fuel grade (backend
+// services/fuelItems.js). Marked from the Category edit dialog, so a tenant
+// can name their category anything — "Fuel", "Petroleum", "AGO" — as long as
+// the flag is set. Falls back to the name match for older item payloads that
+// don't include the flag yet (older backends / before a cache refresh).
 export function isFuelItem(item) {
-  return String(item?.category_name || '').trim().toLowerCase() === 'fuel';
+  if (!item) return false;
+  if (item.category_is_fuel !== undefined) return Number(item.category_is_fuel) === 1;
+  return String(item.category_name || '').trim().toLowerCase() === 'fuel';
 }
 export function tillItems(items) {
   return shopItems(items).filter((i) => !isFuelItem(i));

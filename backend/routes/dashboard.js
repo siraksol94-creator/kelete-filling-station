@@ -55,7 +55,7 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
       // and not the other kind of branch's items (HQ's catalogue holds them here at 0)
       `SELECT p.name, p.current_stock, p.unit, p.min_stock FROM products p
        WHERE p.current_stock <= p.min_stock AND p.tenant_id = ?
-         AND COALESCE(p.category_id, 0) NOT IN (SELECT id FROM categories WHERE LOWER(TRIM(name)) = 'fuel'
+         AND COALESCE(p.category_id, 0) NOT IN (SELECT id FROM categories WHERE is_fuel = 1
                                                  OR LOWER(COALESCE(sold_at, '')) = ?)
        ORDER BY p.current_stock ASC LIMIT 5`
     ).all(tenantId, (() => {
@@ -121,7 +121,7 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
       GROUP BY c.name ORDER BY total DESC LIMIT 8`).all(day(30), tenantId);
     // 2026-12-09 — fuel items (category Fuel, = fuel grades) are not shelf stock either.
     const SHELF = "p.deleted_at IS NULL AND p.tenant_id = ? AND COALESCE(p.code, '') NOT LIKE 'FUEL-%'"
-      + " AND COALESCE(p.category_id, 0) NOT IN (SELECT id FROM categories WHERE LOWER(TRIM(name)) = 'fuel')";
+      + " AND COALESCE(p.category_id, 0) NOT IN (SELECT id FROM categories WHERE is_fuel = 1)";
     const stockHealth = db.prepare(`SELECT
         SUM(CASE WHEN COALESCE(p.current_stock,0) <= 0 THEN 1 ELSE 0 END) AS out,
         SUM(CASE WHEN COALESCE(p.current_stock,0) > 0 AND COALESCE(p.min_stock,0) > 0 AND p.current_stock <= p.min_stock THEN 1 ELSE 0 END) AS low,

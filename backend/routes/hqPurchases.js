@@ -217,14 +217,14 @@ function assertLinesFitBranches(lines) {
     try {
       // 2026-12-09 — by id OR sync id: an item saved at HQ may carry only its
       // category_id, and the sync-id-only join called it "no category".
-      row = hqDb.prepare(`SELECT p.name, p.category_id, c.sold_at, c.id AS cat_id, c.name AS cat_name
+      row = hqDb.prepare(`SELECT p.name, p.category_id, c.sold_at, c.is_fuel AS cat_is_fuel, c.id AS cat_id, c.name AS cat_name
                             FROM products p LEFT JOIN categories c ON (c.id = p.category_id OR (p.category_sync_id IS NOT NULL AND c.sync_id = p.category_sync_id)) AND c.deleted_at IS NULL
                            WHERE p.sync_id = ? AND p.deleted_at IS NULL`).get(l.product_sync_id);
     } catch (_) { row = null; }
     if (!row) continue;
     if (!row.category_id || !row.cat_id) throw badRequest(`"${row.name}" has no category. Give it one in Item Details before buying it.`);
-    // 2026-12-09 — fuel itself (category Fuel = a grade) reaches a station's tanks as a Fuel Delivery.
-    if (String(row.cat_name || '').trim().toLowerCase() === 'fuel') {
+    // 2026-12-09 — fuel itself (categories.is_fuel = 1, = a grade) reaches a station's tanks as a Fuel Delivery.
+    if (Number(row.cat_is_fuel) === 1) {
       throw badRequest(`"${row.name}" is fuel. Fuel is ordered as a Fuel Delivery at the station, not through HQ Purchase.`);
     }
     const sold = String(row.sold_at || '').toLowerCase();

@@ -9,7 +9,11 @@
 // till (frontend ux/itemRules isFuelItem).
 const { randomUUID } = require('crypto');
 
+// v1.13.236 — identification is now a flag (categories.is_fuel), not a
+// case-insensitive match on the category display name. isFuelCategoryName
+// stays only as a deprecated shim for callers that have not switched yet.
 const isFuelCategoryName = (name) => String(name || '').trim().toLowerCase() === 'fuel';
+const isFuelCategoryRow = (c) => !!(c && Number(c.is_fuel) === 1);
 const gradeCode = (code) => String(code || '').trim().toUpperCase().replace(/^FUEL-/, '');
 
 function hasFuelTables(db) {
@@ -17,13 +21,23 @@ function hasFuelTables(db) {
   catch (_) { return false; }
 }
 
+// The one category a tenant uses for dispensed fuel. Picked by the is_fuel
+// flag, with a one-off fallback to a category still named 'fuel' for a book
+// that somehow missed the backfill. Created when `create: true` and no row
+// qualifies, with is_fuel=1 stamped so the next call finds it directly.
 function fuelCategory(db, { create = false, tenantId = null } = {}) {
-  let c = db.prepare("SELECT * FROM categories WHERE LOWER(TRIM(name)) = 'fuel' AND deleted_at IS NULL ORDER BY id LIMIT 1").get();
+  let c = db.prepare("SELECT * FROM categories WHERE is_fuel = 1 AND deleted_at IS NULL ORDER BY id LIMIT 1").get();
+  if (!c) {
+    c = db.prepare("SELECT * FROM categories WHERE LOWER(TRIM(name)) = 'fuel' AND deleted_at IS NULL ORDER BY id LIMIT 1").get();
+    if (c && Number(c.is_fuel) !== 1) {
+      try { db.prepare('UPDATE categories SET is_fuel = 1, updated_at = datetime(\'now\'), synced = 0 WHERE id = ?').run(c.id); c.is_fuel = 1; } catch (_) {}
+    }
+  }
   if (!c && create) {
     let soldAt = true;
     try { db.prepare('SELECT sold_at FROM categories LIMIT 1').get(); } catch (_) { soldAt = false; }
-    const id = db.prepare(`INSERT INTO categories (name, color${soldAt ? ', sold_at' : ''}, sync_id, tenant_id, synced, created_at, updated_at)
-                           VALUES ('Fuel', '#0e7490'${soldAt ? ", 'fuel'" : ''}, ?, ?, 0, datetime('now'), datetime('now'))`).run(randomUUID(), tenantId).lastInsertRowid;
+    const id = db.prepare(`INSERT INTO categories (name, color, is_fuel${soldAt ? ', sold_at' : ''}, sync_id, tenant_id, synced, created_at, updated_at)
+                           VALUES ('Fuel', '#0e7490', 1${soldAt ? ", 'fuel'" : ''}, ?, ?, 0, datetime('now'), datetime('now'))`).run(randomUUID(), tenantId).lastInsertRowid;
     c = db.prepare('SELECT * FROM categories WHERE id = ?').get(id);
   }
   return c || null;
@@ -32,8 +46,8 @@ function fuelCategory(db, { create = false, tenantId = null } = {}) {
 // Item → grade. Returns the grade row, or null when the item is not fuel.
 function syncGradeFromItem(db, productId) {
   if (!hasFuelTables(db)) return null;
-  const p = db.prepare(`SELECT p.*, c.name AS category_name FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.id = ?`).get(productId);
-  if (!p || p.deleted_at || !isFuelCategoryName(p.category_name)) return null;
+  const p = db.prepare(`SELECT p.*, c.is_fuel AS category_is_fuel FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.id = ?`).get(productId);
+  if (!p || p.deleted_at || Number(p.category_is_fuel) !== 1) return null;
   const code = gradeCode(p.code);
   if (!code) return null;
   // The grade with this code — or, for a grade set up before this link, the
@@ -64,12 +78,13 @@ function syncGradeFromItem(db, productId) {
   return db.prepare('SELECT * FROM fuel_grades WHERE id = ?').get(id);
 }
 
-// The item that stands for a grade: an item in the Fuel category with the
-// grade's code. Older books may still hold the FUEL-<code> ticket product.
+// The item that stands for a grade: an item in a category flagged is_fuel
+// with the grade's code. Older books may still hold the FUEL-<code> ticket
+// product. Match by the is_fuel flag, not the display name.
 function itemForGrade(db, grade) {
   if (!grade) return null;
   return db.prepare(`SELECT p.* FROM products p JOIN categories c ON c.id = p.category_id
-                      WHERE LOWER(TRIM(c.name)) = 'fuel' AND p.deleted_at IS NULL
+                      WHERE c.is_fuel = 1 AND p.deleted_at IS NULL
                         AND (UPPER(REPLACE(p.code, 'FUEL-', '')) = ? OR LOWER(TRIM(p.name)) = LOWER(TRIM(?)))
                       ORDER BY (UPPER(REPLACE(p.code, 'FUEL-', '')) = ?) DESC, p.id LIMIT 1`)
     .get(String(grade.code).toUpperCase(), grade.name, String(grade.code).toUpperCase()) || null;
@@ -94,4 +109,4 @@ function syncItemFromGrade(db, gradeId, { tenantId = null, branchId = null, devi
          randomUUID(), tenantId, branchId, deviceId).lastInsertRowid;
 }
 
-module.exports = { isFuelCategoryName, gradeCode, syncGradeFromItem, syncItemFromGrade, itemForGrade, fuelCategory };
+module.exports = { isFuelCategoryName, isFuelCategoryRow, gradeCode, syncGradeFromItem, syncItemFromGrade, itemForGrade, fuelCategory };
