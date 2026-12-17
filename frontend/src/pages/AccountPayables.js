@@ -724,6 +724,25 @@ const AccountPayables = () => {
                     debit: 0, credit: parseFloat(c.amount) || 0,
                   });
                 }
+                // 1Card tickets raised at any branch (invoice/debit side).
+                for (const t of (breakdown.onecard_tickets || [])) {
+                  const litres = Number(t.litres || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+                  const card = t.card_number ? ` · card ${t.card_number}` : '';
+                  const veh = t.vehicle ? ` · ${t.vehicle}` : '';
+                  rows.push({
+                    kind: 'INV', date: t.date, doc: t.invoice_number,
+                    reference: `1Card invoice @ ${t.branch_name} · ${t.customer_name || 'card holder'}${card}${veh} · ${litres} L${t.grade_name ? ` ${t.grade_name}` : ''}`,
+                    debit: parseFloat(t.amount) || 0, credit: 0,
+                  });
+                }
+                // Branch 1Card / HQ-paid auto-payments (settlement/credit side).
+                for (const p of (breakdown.branch_payments || [])) {
+                  rows.push({
+                    kind: 'PAY', date: p.date, doc: p.payment_number,
+                    reference: `${p.paid_from === '1Card' ? '1Card offset' : 'Paid by HQ'} @ ${p.branch_name}${p.description ? ` · ${String(p.description).replace(/^1Card Sale\s*[—-]\s*/i, '')}` : ''}`,
+                    debit: 0, credit: parseFloat(p.amount) || 0,
+                  });
+                }
                 rows.sort((a, b) => {
                   const ad = String(a.date || ''), bd = String(b.date || '');
                   if (ad !== bd) return ad < bd ? -1 : 1;
