@@ -614,7 +614,7 @@ const CashReceipt = () => {
                       {(methodShown('momo') || momo > 0.001) && (
                       <div style={{ flex: 1, padding: '10px 12px', background: momo > 0.001 ? '#fff' : '#f8fafc', opacity: momo > 0.001 ? 1 : 0.4 }}>
                         <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
-                          📱 MoMo
+                          📱 Mobile Money
                         </div>
                         <div style={{ fontSize: 14, fontWeight: 800, color: momo > 0.001 ? '#f59e0b' : '#64748b', fontFamily: 'var(--k-font-mono)' }}>
                           ${fmt2(momo)}
@@ -709,9 +709,9 @@ const CashReceipt = () => {
                   the active one to switch. Mirrors PV modal v1.8.24.
                   v1.10.45 — on Liquor branches all three slots are the
                   same currency (K), so a receipt can legitimately span
-                  Cash + MoMo + Bank at once. No lock. Labels reflect the
+                  Cash + Mobile Money + Bank at once. No lock. Labels reflect the
                   physical method the amount landed in; storage columns
-                  unchanged (Cash→usd_amount, MoMo→fra_amount,
+                  unchanged (Cash→usd_amount, Mobile Money→fra_amount,
                   Bank→k_amount). */}
               <div className="form-group">
                 <label style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.5, display: 'block', marginBottom: 8 }}>

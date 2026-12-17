@@ -16,8 +16,9 @@ import {
 } from 'recharts';
 import { getFxRates, createFxRate, deleteFxRate, getLiveFxRate, getLiveFxRateHistory } from '../services/api';
 import { useCurrency } from '../context/CurrencyContext';
+import { businessToday } from '../utils/businessDate';
 
-const todayISO = () => new Date().toISOString().slice(0, 10);
+const todayISO = () => businessToday(); // the station's day, not the UTC day (2026-12-16)
 const fmtRate = (n) => parseFloat(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 

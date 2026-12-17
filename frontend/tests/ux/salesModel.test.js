@@ -3,9 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { localHour, salesByHour, hourLabel, payMix, paidBy } from '../../src/ux/salesModel';
 
-// Build a UTC created_at for a given LOCAL hour, whatever zone the test runs in.
+// Build a UTC created_at for a given STATION (Zambian, UTC+2) hour, whatever
+// zone the test runs in.
 const at = (h, m = 0) => {
-  const d = new Date(2026, 10, 20, h, m, 0);
+  const d = new Date(Date.UTC(2026, 10, 20, h, m, 0) - 120 * 60000);
   const p = (x) => String(x).padStart(2, '0');
   return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:00`;
 };
@@ -30,7 +31,7 @@ test('sales through the day: gaps kept, reversed left out, busiest hour', () => 
 });
 
 test('hour labels', () => {
-  assert.deepEqual([0, 7, 12, 13, 23].map(hourLabel), ['12am', '7am', '12pm', '1pm', '11pm']);
+  assert.deepEqual([0, 7, 12, 13, 23].map(hourLabel), ['00:00', '07:00', '12:00', '13:00', '23:00']);
 });
 
 test('payment mix: largest first, empty parts dropped', () => {
@@ -41,5 +42,5 @@ test('payment mix: largest first, empty parts dropped', () => {
 
 test('paid by', () => {
   assert.deepEqual(['Cash', 'MoMo', 'Bank', 'Credit', 'Partial-Credit', '', 'Voucher'].map((x) => paidBy({ payment_method: x }).label),
-    ['Cash', 'MoMo', 'Bank', 'Credit', 'Part credit', '—', 'Voucher']);
+    ['Cash', 'Mobile Money', 'Bank', 'Credit', 'Part credit', '—', 'Voucher']);
 });

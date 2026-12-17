@@ -415,7 +415,7 @@ const LoanAccount = () => {
                         {[
                           { key: 'disb_cash', label: 'Cash', color: '#15803d' },
                           { key: 'disb_bank', label: 'Bank', color: '#2563eb' },
-                          { key: 'disb_momo', label: 'MoMo', color: '#f59e0b' },
+                          { key: 'disb_momo', label: 'Mobile Money', color: '#f59e0b' },
                         ].filter(f => methodShown(f.label) || parseFloat(loanForm[f.key] || 0) > 0).map(f => (
                           <div key={f.key}>
                             <label style={{ fontSize: 11, color: f.color, fontWeight: 700, textTransform: 'uppercase', marginBottom: 3, display: 'block' }}>{f.label}</label>
@@ -554,7 +554,7 @@ const LoanAccount = () => {
                     {[
                       { key: 'cash_amount', label: 'Cash', color: '#15803d' },
                       { key: 'bank_amount', label: 'Bank', color: '#2563eb' },
-                      { key: 'momo_amount', label: 'MoMo', color: '#f59e0b' },
+                      { key: 'momo_amount', label: 'Mobile Money', color: '#f59e0b' },
                     ].filter(f => methodShown(f.label) || parseFloat(txForm[f.key] || 0) > 0).map(f => (
                       <div key={f.key}>
                         <label style={{ fontSize: 11, color: f.color, fontWeight: 700, textTransform: 'uppercase', marginBottom: 3, display: 'block' }}>{f.label}</label>

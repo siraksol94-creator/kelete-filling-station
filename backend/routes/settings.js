@@ -1,3 +1,4 @@
+const { STATION_TZ } = require('../config/businessTime');
 const router = require('express').Router();
 const db = require('../config/database');
 const { auth, readOnlyGuard } = require('../middleware/auth');
@@ -510,7 +511,7 @@ router.post('/print-receipt', auth, async (req, res) => {   // SEC-4: login requ
     const hasSplit = (cash + momo + bank) > 0.001;
     if (hasSplit) {
       if (cash > 0) lines.push(cols('Cash:', `${cur}${fmt(cash)}`));
-      if (momo > 0) lines.push(cols('MoMo:', `${cur}${fmt(momo)}`));
+      if (momo > 0) lines.push(cols('Mobile Money:', `${cur}${fmt(momo)}`));
       if (bank > 0) lines.push(cols('Bank:', `${cur}${fmt(bank)}`));
       lines.push(cols('Total Received:', `${cur}${fmt(amountReceived)}`));
     } else {
@@ -598,7 +599,8 @@ router.post('/print-report', auth, async (req, res) => {   // SEC-4: login requi
     lines.push(eq);
 
     const now = new Date();
-    lines.push(center('Printed: ' + now.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })));
+    // Zambian time, not the server's zone (a VPS runs on UTC) — 2026-12-16.
+    lines.push(center('Printed: ' + now.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: STATION_TZ })));  // 24-hour clock
 
     const text = lines.join('\n') + '\n\n\n\n\n\n';
     // v1.10.60 — BOLD_ON around the body so the report prints solid black
@@ -728,7 +730,7 @@ router.post('/print-count-worksheet', auth, async (req, res) => {   // SEC-4: lo
     const now = new Date();
     lines.push(center('Printed: ' + now.toLocaleString('en-GB', {
       day: '2-digit', month: '2-digit', year: 'numeric',
-      hour: '2-digit', minute: '2-digit', hour12: false,
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: STATION_TZ,
     })));
 
     const text = lines.join('\n') + '\n\n\n\n\n\n';

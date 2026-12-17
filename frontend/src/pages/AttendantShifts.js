@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import NumberField from '../ux/NumberField';
 import { FiPlus, FiX, FiPlay, FiStopCircle, FiClock, FiCheckCircle, FiTrash2, FiFileText, FiEdit, FiUnlock } from 'react-icons/fi';
-import { getShifts, getShift, openShift, closeShift, getNozzles, getTanks, getPumpsWithNozzles, addShiftCreditSale, reopenShift, deleteShift } from '../services/fuelApi';
+import { getShifts, getShiftsWorked, getShift, openShift, closeShift, getNozzles, getTanks, getPumpsWithNozzles, addShiftCreditSale, reopenShift, deleteShift } from '../services/fuelApi';
 import { getUsers, getCustomers } from '../services/api';
 import { S } from './fuelStyles';
 import { businessToday, stationTime } from '../utils/businessDate';
@@ -11,6 +11,10 @@ import { fmtK, fmtDay } from '../ux/forecourt';
 // UX-10 — "Thu 19 Nov · 06:02" for a shift's open / close stamp, on the
 // station's clock (stored in UTC; 2026-12-09 it was shown as stored, 2 h early).
 const whenOf = (stamp) => { const t = stationTime(stamp); return t ? `${fmtDay(t.day)} · ${t.hm}` : '—'; };
+// 2026-12-16 — overnight shifts (backend services/shiftSpan.js): a shift that
+// ran 17:00 → 09:00 is one money record but counts as 2 shifts.
+const hoursText = (h) => { const m = Math.round(Number(h || 0) * 60); return `${Math.floor(m / 60)}h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}m` : ''}`; };
+const runsIntoText = (list) => (list || []).map((p) => `${p.type} ${fmtDay(p.date)}`).join(', ');
 import { Checklist, ProgressBar, ShortcutHelp, ShortcutHint, SummaryStrip, Kbd } from '../ux/components';
 import FuelLoader from '../ux/FuelLoader';
 import AttendantAvatar, { Celebration } from '../ux/AttendantAvatar';
@@ -67,6 +71,7 @@ export default function AttendantShifts() {
   const [celebrate, setCelebrate] = useState(null);   // { who, items } after a milestone
   const [passwordDialog, askPassword] = usePasswordDialog();   // UX-3: masked, replaces window.prompt
   const [dialog, ui] = useDialog();   // UX-10: in-app confirm / alert
+  const [worked, setWorked] = useState([]);
   const closeFormRef = useRef(null);
   const openFormRef = useRef(null);
 
@@ -80,6 +85,9 @@ export default function AttendantShifts() {
       setCustomers(cs.data || []);
       setPumps(p.data || []);
       setLoaded(true);
+      // This month's shifts worked, per attendant (the 1st → today).
+      getShiftsWorked({ from: `${businessToday().slice(0, 8)}01`, to: businessToday() })
+        .then(r => setWorked(r.data?.attendants || [])).catch(() => {});
       return { shifts: sh.data || [] };
     } catch (e) {}
     setLoaded(true);
@@ -333,6 +341,27 @@ export default function AttendantShifts() {
         </div>
       )}
 
+      {loaded && worked.some(w => w.overnight > 0) && (
+        <div className="k-shifts-worked" style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: 13 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: '#475569', marginBottom: 6 }}>Shifts worked this month</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 18px' }}>
+            {worked.map(w => (
+              <span key={w.attendant_user_id} title={`${w.shifts} shift record${w.shifts === 1 ? '' : 's'}, ${hoursText(w.hours_on_duty)} on duty${w.overnight ? `; ${w.overnight} ran past the end of its period and count${w.overnight === 1 ? 's' : ''} as more than one` : ''}`}>
+                <strong>{w.attendant_name}</strong>: {w.shifts_worked}{w.overnight > 0 && <span style={{ color: '#9a3412' }}> (incl. {w.overnight} overnight)</span>}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {loaded && shifts.filter(x => x.status === 'Open' && x.overdue).map(x => (
+        <div key={`overdue-${x.id}`} role="alert" style={{ margin: '0 0 12px', padding: '12px 14px', borderRadius: 10, background: '#fff7ed', border: '1px solid #fdba74', color: '#9a3412', fontSize: 13, lineHeight: 1.45 }}>
+          <strong>Shift #{x.id} ({x.attendant_name}) should have ended at {stationTime(x.period_end)?.hm || '—'}</strong>
+          {' '}— it is {hoursText((x.overdue_minutes || 0) / 60)} over. Close it with the meter readings and open a new {x.shift_type === 'NIGHT' ? 'DAY' : 'NIGHT'} shift.
+          {' '}If it stays open, it counts as {x.shifts_covered > 1 ? `${x.shifts_covered} shifts` : 'more than one shift'} for {x.attendant_name} and the {runsIntoText(x.runs_into) || 'next'} shift cannot be approved until it is closed.
+        </div>
+      ))}
+
       <div style={S.card} className="k-table-scroll">
         {!loaded ? <FuelLoader message="Loading shifts…" /> : (
         <table style={S.table} className="phone-cards">
@@ -352,6 +381,15 @@ export default function AttendantShifts() {
                 <td style={S.td}>
                   <AttendantAvatar profile={profileOf(s.attendant_user_id, s.attendant_name)} size={36} showName compact />
                   {s.shift_type && <span style={{ marginLeft: 6, fontSize: 10, padding: '2px 6px', background: s.shift_type === 'NIGHT' ? '#eef2ff' : '#eff6ff', color: s.shift_type === 'NIGHT' ? '#4338ca' : '#1e3a8a', borderRadius: 10, fontWeight: 700 }}>{s.shift_type}</span>}
+                  {s.shifts_covered > 1 && (
+                    <span title={`${hoursText(s.hours_on_duty)} on duty${s.runs_into?.length ? ` — ran into ${runsIntoText(s.runs_into)}` : ''}. Money is counted once, here; the attendant is credited with ${s.shifts_covered} shifts.`}
+                      style={{ marginLeft: 6, fontSize: 10, padding: '2px 6px', background: '#fff7ed', color: '#9a3412', border: '1px solid #fdba74', borderRadius: 10, fontWeight: 700, whiteSpace: 'nowrap' }}>
+                      {s.shifts_covered} shifts · {hoursText(s.hours_on_duty)}
+                    </span>
+                  )}
+                  {s.status === 'Open' && s.overdue && (
+                    <span style={{ marginLeft: 6, fontSize: 10, padding: '2px 6px', background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: 10, fontWeight: 700 }}>Overdue</span>
+                  )}
                 </td>
                 <td style={{ ...S.td, whiteSpace: 'nowrap' }}>{whenOf(s.opened_at)}</td>
                 <td style={{ ...S.td, whiteSpace: 'nowrap' }}>{s.closed_at ? whenOf(s.closed_at) : '—'}</td>

@@ -2,6 +2,7 @@
 // credit tickets and fuel products belong to the station section above).
 import React from 'react';
 import { FiShoppingBag, FiPackage, FiAward, FiAlertCircle, FiPieChart, FiChevronRight } from 'react-icons/fi';
+import { stationClock } from '../utils/zambiaTime';
 
 const K = (n) => `${(Number(n || 0) < 0 ? '−' : '')}K${Math.abs(Number(n || 0)).toLocaleString('en-ZM', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const K0 = (n) => `${(Number(n || 0) < 0 ? '−' : '')}K${Math.round(Math.abs(Number(n || 0))).toLocaleString('en-ZM')}`;
@@ -72,8 +73,7 @@ function todayLabel() {
   return `${dn} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
 }
 function nowLabel() {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return stationClock().hm; // the station's clock, not the device's (2026-12-16)
 }
 
 export default function ShopStock({ data, onNavigate = () => {}, showWeekTotal, sideLabel = 'Shop' }) {

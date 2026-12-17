@@ -1444,7 +1444,7 @@ const CashBook = () => {
 
               <div className="form-group">
                 <label>Description (optional)</label>
-                <input type="text" placeholder="e.g. ATM withdrawal, MoMo cash-in"
+                <input type="text" placeholder="e.g. ATM withdrawal, Mobile Money cash-in"
                   value={transferForm.description}
                   onChange={e => setTransferForm({ ...transferForm, description: e.target.value })} />
               </div>

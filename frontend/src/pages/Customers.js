@@ -559,7 +559,7 @@ const BranchCustomers = () => {
                 {[
                   { key: 'cash_amount', label: 'Cash', color: '#15803d' },
                   { key: 'bank_amount', label: 'Bank', color: '#2563eb' },
-                  { key: 'momo_amount', label: 'MoMo', color: '#f59e0b' },
+                  { key: 'momo_amount', label: 'Mobile Money', color: '#f59e0b' },
                 ].filter(f => methodShown(f.label)).map((f, i) => (
                   <div key={f.key}>
                     <label style={{ fontSize: 11, color: f.color, fontWeight: 700, textTransform: 'uppercase', marginBottom: 3, display: 'block' }}>{f.label}</label>

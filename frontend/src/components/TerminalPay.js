@@ -24,7 +24,7 @@ const NAVY_TINT = '#e8edf7';
 const RED = '#d97706';   // main action — Kelete gold (name kept so call sites stay unchanged)
 const METHODS = [
   { key: 'cash', label: 'Cash', color: NAVY, soft: NAVY_TINT },
-  { key: 'momo', label: 'MoMo', color: NAVY, soft: NAVY_TINT },
+  { key: 'momo', label: 'Mobile Money', color: NAVY, soft: NAVY_TINT },
   { key: 'bank', label: 'Bank', color: NAVY, soft: NAVY_TINT },
 ];
 

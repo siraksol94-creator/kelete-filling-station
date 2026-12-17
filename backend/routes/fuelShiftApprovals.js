@@ -44,6 +44,12 @@ router.post('/:date/:shiftType/approve', auth, (req, res) => {
          AND status = 'Open'
     `).get(date, t).c;
     if (openCount > 0) throw new Error(`${openCount} ${t} shift(s) still Open — close + finalize before approving.`);
+    // 2026-12-16 — a shift opened in another period (17:00, DAY) that is
+    // still open and has run on into this one holds it up too.
+    const runningInto = require('../services/shiftSpan').openShiftsRunningInto(db, date, t);
+    if (runningInto.length) {
+      throw new Error(`${runningInto.map((s) => `Shift #${s.id}${s.attendant_name ? ` (${s.attendant_name})` : ''}`).join(', ')} opened earlier and is still open into this ${t} shift. Close it before approving.`);
+    }
 
     // F4 — approval used to fail on every database built from this schema:
     // fuel_shift_approvals.shift_id is declared NOT NULL UNIQUE (from the old

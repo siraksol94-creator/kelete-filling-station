@@ -1,14 +1,16 @@
+import { serverDate, stationClock } from '../utils/zambiaTime';
 // Sales Report helpers. Pure; the report keeps all of its own totals, rules,
 // reversals, credit notes and ZRA handling — these only shape what is shown.
 
 const n = (v) => parseFloat(v || 0) || 0;
 const r2 = (v) => Math.round(n(v) * 100) / 100;
 
-// Local hour of a sale. created_at is UTC "YYYY-MM-DD HH:MM:SS" (SQLite), the
-// same reading the report's own date filter uses (new Date(x + 'Z')).
+// Station (Zambian) hour of a sale. created_at is UTC "YYYY-MM-DD HH:MM:SS"
+// (SQLite). 2026-12-16 — was the DEVICE's hour (getHours), so a till or
+// laptop set to another zone put sales in the wrong hour.
 export function localHour(createdAt) {
-  const d = new Date(`${String(createdAt || '').replace(' ', 'T')}Z`);
-  return Number.isNaN(d.getTime()) ? null : d.getHours();
+  const c = stationClock(serverDate(createdAt));
+  return c ? c.hour : null;
 }
 
 // Sales through the day: one bucket per hour that saw a sale, from the first
@@ -36,11 +38,10 @@ export function salesByHour(orders = []) {
   return { hours, busiest, max: busiest.total };
 }
 
+// 24-hour clock: 0 → '00:00', 13 → '13:00' (2026-12-17).
 export const hourLabel = (h) => {
   const x = ((h % 24) + 24) % 24;
-  const ampm = x < 12 ? 'am' : 'pm';
-  const k = x % 12 === 0 ? 12 : x % 12;
-  return `${k}${ampm}`;
+  return `${String(x).padStart(2, '0')}:00`;
 };
 
 // Group sales adaptively based on the date range:
@@ -69,8 +70,11 @@ export function salesByPeriod(orders = [], from, to) {
   }
   // Bucket key: day = YYYY-MM-DD; week = YYYY-MM-DD of its Monday; month = YYYY-MM.
   const bucketFor = (createdAt) => {
-    const dt = new Date(`${String(createdAt || '').replace(' ', 'T')}Z`);
-    if (Number.isNaN(dt.getTime())) return null;
+    // The station's calendar day (a sale at 01:00 in Zambia is 23:00 UTC the
+    // day before): shift by the station offset, then read the UTC parts.
+    const utc = serverDate(createdAt);
+    if (!utc) return null;
+    const dt = new Date(utc.getTime() + 120 * 60000);
     const dayMs = Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate());
     if (mode === 'day') return toYMD(dayMs);
     if (mode === 'month') return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -136,7 +140,7 @@ export function paidBy(o = {}) {
   if (!pm) return { label: '—', tone: 'other' };
   const k = pm.toLowerCase();
   if (k === 'cash') return { label: 'Cash', tone: 'cash' };
-  if (k === 'momo' || k.includes('mobile')) return { label: 'MoMo', tone: 'momo' };
+  if (k === 'momo' || k.includes('mobile')) return { label: 'Mobile Money', tone: 'momo' };
   if (k === 'bank' || k.includes('card') || k.includes('swipe')) return { label: pm === 'Bank' ? 'Bank' : pm, tone: 'bank' };
   if (k === 'credit') return { label: 'Credit', tone: 'credit' };
   if (k === 'partial-credit') return { label: 'Part credit', tone: 'credit' };

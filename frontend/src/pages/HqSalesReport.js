@@ -143,7 +143,7 @@ export default function HqSalesReport() {
             <div style={card}>
               <div style={kLbl('#64748b')}>Cash sales</div>
               <div className="tile-value" style={{ fontSize: 24, fontWeight: 800, color: '#15803d', marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(t.cash_sales)}</div>
-              <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>paid at the till · cash, MoMo, bank</div>
+              <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>paid at the till · cash, Mobile Money, bank</div>
             </div>
             <div style={card}>
               <div style={kLbl('#64748b')}>Credit sales</div>

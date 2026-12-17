@@ -13,7 +13,7 @@ import { businessToday } from '../utils/businessDate';
 const k2 = (n) => `K${Math.abs(Number(n) || 0).toLocaleString('en-ZM', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtDate = (d) => {
   if (!d) return '—';
-  const x = new Date(String(d).slice(0, 10) + 'T00:00:00');
+  const x = new Date(String(d).slice(0, 10) + 'T12:00:00');
   return Number.isNaN(x.getTime()) ? String(d) : x.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 };
 const Bal = ({ v }) => {
