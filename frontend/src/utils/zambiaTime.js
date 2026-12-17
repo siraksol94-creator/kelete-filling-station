@@ -31,9 +31,16 @@ export function zambiaZone() {
   return zone;
 }
 
+// 2026-12-17 — times use the 24-hour clock (13:00, 19:00), never AM/PM,
+// unless the code asks for hour12: true itself. hourCycle 'h23' (00–23) is
+// used rather than hour12: false, which some browsers turn into '24:05' at
+// midnight.
 function withZone(options) {
-  if (options && typeof options === 'object' && options.timeZone) return options;
-  return { ...(options || {}), timeZone: zambiaZone() };
+  const o = { ...(options && typeof options === 'object' ? options : {}) };
+  if (!o.timeZone) o.timeZone = zambiaZone();
+  if (o.hour12 === false) { delete o.hour12; o.hourCycle = 'h23'; }
+  if (o.hour12 === undefined && !o.hourCycle) o.hourCycle = 'h23';
+  return o;
 }
 
 let installed = false;

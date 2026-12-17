@@ -2749,7 +2749,7 @@ const SalesReport = () => {
                     {[
                       ['Invoice #', fmtInvoiceNo(viewOrder.order_number)],
                       ['Date',      new Date(viewOrder.created_at + 'Z').toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })],
-                      ['Time',      new Date(viewOrder.created_at + 'Z').toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })],
+                      ['Time',      new Date(viewOrder.created_at + 'Z').toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })],
                       ['Customer',  viewOrder.customer_name || 'Walk-in'],
                       ['Cashier',   viewOrder.created_by_name || (viewOrder.created_by ? (users.find(u => String(u.created_by) === String(viewOrder.created_by))?.full_name || `User #${viewOrder.created_by}`) : '—')],
                       ['Payment',   (() => {

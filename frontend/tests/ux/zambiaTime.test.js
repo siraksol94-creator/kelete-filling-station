@@ -64,3 +64,18 @@ test('formatting a server time and the first of the month', () => {
   assert.equal(fmtServerTime('2026-12-16 15:10:11'), '16/12/2026, 17:10');
   assert.equal(stationFirstOfMonth(new Date('2026-11-30T23:00:00Z')), '2026-12-01', '01:00 on 1 Dec in Zambia');
 });
+
+test('24-hour clock everywhere: 13:00 and 19:00, never AM/PM (2026-12-17)', () => {
+  installZambiaTime();
+  const opts = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' };
+  // The Sales Report's own format, in en-US (which used to print AM/PM).
+  assert.equal(new Date('2026-12-17T10:00:00Z').toLocaleString('en-US', opts), 'Dec 17, 2026, 12:00', 'noon');
+  assert.equal(new Date('2026-12-17T11:00:00Z').toLocaleString('en-US', opts), 'Dec 17, 2026, 13:00');
+  assert.equal(new Date('2026-12-17T17:00:00Z').toLocaleString('en-US', opts), 'Dec 17, 2026, 19:00');
+  assert.equal(new Date('2026-12-16T22:05:00Z').toLocaleString('en-US', opts), 'Dec 17, 2026, 00:05', 'midnight is 00, not 24 or 12 AM');
+  assert.equal(new Date('2026-12-16T22:05:00Z').toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false }), '00:05', 'hour12:false never gives 24:05');
+  assert.equal(new Date('2026-12-17T17:00:00Z').toLocaleTimeString('en-US'), '19:00:00');
+  assert.equal(new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(new Date('2026-12-17T11:30:00Z')), '13:30');
+  assert.doesNotMatch(new Date('2026-12-17T17:00:00Z').toLocaleString('en-US'), /AM|PM/);
+  assert.match(new Date('2026-12-17T17:00:00Z').toLocaleTimeString('en-US', { hour: 'numeric', hour12: true }), /PM/, 'code that asks for AM/PM still gets it');
+});

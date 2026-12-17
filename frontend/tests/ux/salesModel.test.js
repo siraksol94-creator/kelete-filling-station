@@ -31,7 +31,7 @@ test('sales through the day: gaps kept, reversed left out, busiest hour', () => 
 });
 
 test('hour labels', () => {
-  assert.deepEqual([0, 7, 12, 13, 23].map(hourLabel), ['12am', '7am', '12pm', '1pm', '11pm']);
+  assert.deepEqual([0, 7, 12, 13, 23].map(hourLabel), ['00:00', '07:00', '12:00', '13:00', '23:00']);
 });
 
 test('payment mix: largest first, empty parts dropped', () => {

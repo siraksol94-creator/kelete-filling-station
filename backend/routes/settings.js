@@ -600,7 +600,7 @@ router.post('/print-report', auth, async (req, res) => {   // SEC-4: login requi
 
     const now = new Date();
     // Zambian time, not the server's zone (a VPS runs on UTC) — 2026-12-16.
-    lines.push(center('Printed: ' + now.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: STATION_TZ })));
+    lines.push(center('Printed: ' + now.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: STATION_TZ })));  // 24-hour clock
 
     const text = lines.join('\n') + '\n\n\n\n\n\n';
     // v1.10.60 — BOLD_ON around the body so the report prints solid black
@@ -730,7 +730,7 @@ router.post('/print-count-worksheet', auth, async (req, res) => {   // SEC-4: lo
     const now = new Date();
     lines.push(center('Printed: ' + now.toLocaleString('en-GB', {
       day: '2-digit', month: '2-digit', year: 'numeric',
-      hour: '2-digit', minute: '2-digit', hour12: false, timeZone: STATION_TZ,
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: STATION_TZ,
     })));
 
     const text = lines.join('\n') + '\n\n\n\n\n\n';

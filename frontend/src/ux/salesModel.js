@@ -38,11 +38,10 @@ export function salesByHour(orders = []) {
   return { hours, busiest, max: busiest.total };
 }
 
+// 24-hour clock: 0 → '00:00', 13 → '13:00' (2026-12-17).
 export const hourLabel = (h) => {
   const x = ((h % 24) + 24) % 24;
-  const ampm = x < 12 ? 'am' : 'pm';
-  const k = x % 12 === 0 ? 12 : x % 12;
-  return `${k}${ampm}`;
+  return `${String(x).padStart(2, '0')}:00`;
 };
 
 // Group sales adaptively based on the date range:

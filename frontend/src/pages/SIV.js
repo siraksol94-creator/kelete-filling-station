@@ -918,7 +918,7 @@ const SIV = () => {
                                         <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                                           <td style={{ padding: '4px 8px', fontWeight: 500, color: '#1d4ed8' }}>{b.siv_number}</td>
                                           <td style={{ padding: '4px 8px', color: '#334155' }}>{new Date(b.date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</td>
-                                          <td style={{ padding: '4px 8px', color: '#334155' }}>{dt.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}</td>
+                                          <td style={{ padding: '4px 8px', color: '#334155' }}>{dt.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</td>
                                           <td style={{ padding: '4px 8px', textAlign: 'right', fontFamily: 'var(--k-font-mono)', color: '#0f172a' }}>{parseFloat(b.quantity).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                                         </tr>
                                       );
