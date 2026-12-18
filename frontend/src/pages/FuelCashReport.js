@@ -601,9 +601,17 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter }) {
 
   return (
     <div style={{ marginTop: 20 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8, flexWrap: 'wrap' }}>
         <h3 className="k-cr-section" style={{ margin: 0 }}>Day summary · {scopeLabel}</h3>
-        <button type="button" onClick={openPrintReport} className="k-fc-btn-ghost" title="Export this report as PDF (browser print dialog)">
+        <button type="button" onClick={openPrintReport}
+          title="Export this report as PDF (browser print dialog)"
+          style={{
+            display: 'inline-flex', alignItems: 'center', gap: 6,
+            padding: '8px 14px', fontSize: 13, fontWeight: 700,
+            background: '#0e7490', color: '#fff',
+            border: '1px solid #0e7490', borderRadius: 8,
+            cursor: 'pointer', boxShadow: '0 1px 2px rgba(15,23,42,.08)',
+          }}>
           <FiPrinter /> Print / PDF
         </button>
       </div>
