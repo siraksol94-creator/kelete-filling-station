@@ -173,22 +173,6 @@ export default function FuelCashReport() {
 
   return (
     <div style={S.page} className="k-page">
-      {/* Letterhead — hidden on-screen, rendered only when printing (see
-          @media print rules in kelete-ux.css). Keeps the print output
-          branded without cluttering the live page. */}
-      <div className="print-only letterhead">
-        <img src={logoUrl} alt="" />
-        <div>
-          <h1>{(businessInfo?.business_name || businessInfo?.name || 'KELETE FILLING STATION').toString().toUpperCase()}</h1>
-          <div className="sub">{[businessInfo?.business_address || businessInfo?.address, businessInfo?.business_phone || businessInfo?.phone, businessInfo?.tpin ? 'TPIN: ' + businessInfo.tpin : ''].filter(Boolean).join('  ·  ')}</div>
-        </div>
-        <div className="meta">
-          <b>FUEL CASH REPORT</b>
-          {new Date(date + 'T00:00:00').toLocaleDateString('en-ZM', { year: 'numeric', month: 'long', day: 'numeric' })}<br/>
-          {(shiftFilter === 'DAY' ? 'DAY SHIFT' : shiftFilter === 'NIGHT' ? 'NIGHT SHIFT' : 'ALL SHIFTS')}
-        </div>
-      </div>
-
       <PageHero icon={<FiDollarSign />} title="Fuel Cash Report" date={date}
         subtitle="Count each attendant's cash against the meters, then approve the shift"
         actions={<>
@@ -371,7 +355,8 @@ export default function FuelCashReport() {
       )}
 
       {summary && (rows.length > 0 || (summary.pumpGrades || []).length > 0) && (
-        <DaySummaryPanel summary={summary} liveOverride={liveTotals(rows, inputs)} shiftFilter={shiftFilter} />
+        <DaySummaryPanel summary={summary} liveOverride={liveTotals(rows, inputs)} shiftFilter={shiftFilter}
+          rows={rows} inputs={inputs} date={date} businessInfo={businessInfo} logoUrl={logoUrl} />
       )}
       {celebrate && <Celebration who={celebrate.who} items={celebrate.items} onDone={() => setCelebrate(null)} />}
       {dialog}
@@ -422,7 +407,7 @@ function approvalBlockers({ windowShifts, shiftType }) {
   return list;
 }
 
-function DaySummaryPanel({ summary, liveOverride, shiftFilter }) {
+function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs = {}, date, businessInfo = {}, logoUrl = '' }) {
   const { pumpGrades = [], dips = [], credits = [], onecards = [], deductions = {}, totals = {} } = summary;
 
   // Swap in the live typed amounts (if any) and recompute totals so the
@@ -470,14 +455,15 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter }) {
 
   const scopeLabel = shiftFilter === 'DAY' ? 'DAY shift' : shiftFilter === 'NIGHT' ? 'NIGHT shift' : 'all shifts';
 
-  // 2026-12-18 v2 — Print-to-PDF: use the browser's native window.print()
-  // on the CURRENT page, driven by the global @media print rules in
-  // kelete-ux.css. This way everything the operator sees on the Fuel Cash
-  // Report (shift cards, cash counted, deductions, day summary, tank dips,
-  // tables and all) lands on the printout. A hidden .print-only letterhead
-  // strip renders at the top of the page only when printing. If the user
-  // picks "Save as PDF" in the browser dialog they get a shareable file.
-  const openPrintReportHtmlWindow = () => {
+  // 2026-12-18 v3 — render a purpose-built report into a hidden iframe and
+  // print it. Avoids the popup blocker (no window.open) and avoids the
+  // "screenshot of the current page" look of native window.print(). The
+  // document below is the printable Fuel Cash Report: branded letterhead,
+  // per-grade day totals, per-shift attendant breakdown (what the operator
+  // sees in each card on-screen), fuel sales table, dip vs read with
+  // variance cost, total variance, tank dips, takings + reconciliation,
+  // and signature slots.
+  const openPrintReport = () => {
     const biz = businessInfo || {};
     const printedAt = new Date().toLocaleString('en-ZM', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     const dateStr = new Date(date + 'T00:00:00').toLocaleDateString('en-ZM', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -494,39 +480,80 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter }) {
       book: t.opening_dip != null ? (Number(t.opening_dip) + Number(t.deliveries || 0)) : null,
       closing: t.closing_dip,
     }));
+
+    // Per-shift attendant rows so the printout mirrors what's on-screen.
+    const shiftWindows = (shiftFilter ? [shiftFilter] : ['DAY', 'NIGHT']).map(st => ({
+      type: st,
+      shifts: (rows || []).filter(r => (r.shift_type || 'DAY') === st),
+    })).filter(w => w.shifts.length > 0);
+
+    const shiftLine = (s) => {
+      const ip = inputs[s.id] || {};
+      const fuelGross = Number(s.gross_from_nozzles || 0);
+      const posGross  = Number(s.pos_gross || 0);
+      const gr        = fuelGross + posGross;
+      const credit    = Number(s.credit_total || 0) + Number(s.pos_credit || 0);
+      const onecard   = Number(s.onecard_total || 0);
+      const posMomo   = Number(s.pos_momo || 0);
+      const posBank   = Number(s.pos_bank || 0);
+      const mobile    = (ip.payment_mobile !== '' && ip.payment_mobile != null ? Number(ip.payment_mobile) : Number(s.payment_mobile || 0)) + posMomo;
+      const swipes    = (ip.payment_swipes !== '' && ip.payment_swipes != null ? Number(ip.payment_swipes) : Number(s.payment_swipes || 0)) + posBank;
+      const other     = ip.payment_other !== '' && ip.payment_other != null ? Number(ip.payment_other) : Number(s.payment_other || 0);
+      const nonCash   = mobile + swipes + other + credit + onecard;
+      const expected  = Math.max(0, gr - nonCash);
+      const counted   = ip.payment_cash !== '' && ip.payment_cash != null ? Number(ip.payment_cash) : Number(s.payment_cash || 0);
+      const vari      = counted - expected;
+      const vCls      = Math.abs(vari) < 0.5 ? 'vok' : (vari >= 0 ? 'vpos' : 'vneg');
+      return { s, gr, credit, onecard, mobile, swipes, other, expected, counted, vari, vCls };
+    };
+
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>Fuel Cash Report — ${dateStr}</title>
 <style>
-  @page { size: A4; margin: 15mm; }
+  @page { size: A4; margin: 12mm 14mm; }
   * { box-sizing: border-box; }
-  body { font-family: -apple-system, 'Segoe UI', Roboto, sans-serif; color: #0f172a; margin: 0; font-size: 12px; line-height: 1.4; }
-  .lh { display: flex; align-items: flex-start; justify-content: space-between; border-bottom: 3px solid #0e7490; padding-bottom: 12px; margin-bottom: 16px; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', -apple-system, Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 11.5px; line-height: 1.45; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .lh { display: flex; align-items: center; justify-content: space-between; border-bottom: 3px solid #0e7490; padding-bottom: 10px; margin-bottom: 14px; }
   .lh .brand { display: flex; gap: 14px; align-items: center; }
-  .lh img { height: 60px; width: auto; }
-  .lh h1 { margin: 0; font-size: 22px; color: #0e7490; letter-spacing: 0.5px; }
-  .lh .sub { font-size: 11px; color: #475569; margin-top: 2px; }
-  .lh .meta { text-align: right; font-size: 11px; color: #475569; }
-  .lh .meta b { color: #0f172a; font-size: 14px; display: block; margin-bottom: 2px; }
-  h2 { font-size: 14px; color: #0e7490; border-left: 4px solid #0e7490; padding-left: 10px; margin: 18px 0 10px; letter-spacing: 0.3px; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 11.5px; }
-  th { background: #f1f5f9; color: #475569; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; padding: 6px 8px; border-bottom: 2px solid #cbd5e1; text-align: left; }
-  td { padding: 6px 8px; border-bottom: 1px solid #e2e8f0; }
+  .lh img { height: 56px; width: auto; }
+  .lh h1 { margin: 0; font-size: 20px; color: #0e7490; letter-spacing: 0.4px; }
+  .lh .sub { font-size: 10.5px; color: #475569; margin-top: 3px; }
+  .lh .meta { text-align: right; font-size: 10.5px; color: #475569; }
+  .lh .meta b { color: #0f172a; font-size: 13px; display: block; margin-bottom: 2px; letter-spacing: 0.3px; }
+  h2 { font-size: 12.5px; color: #0e7490; border-left: 4px solid #0e7490; padding-left: 9px; margin: 14px 0 7px; letter-spacing: 0.3px; text-transform: uppercase; font-weight: 800; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 6px; font-size: 11px; }
+  th { background: #f1f5f9; color: #475569; font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; padding: 5px 7px; border-bottom: 2px solid #cbd5e1; text-align: left; }
+  td { padding: 5px 7px; border-bottom: 1px solid #e2e8f0; }
   td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   tr.tot td { font-weight: 800; background: #f8fafc; border-top: 2px solid #334155; border-bottom: none; }
+  tr.sub td { background: #fafbfc; color: #334155; font-weight: 700; }
   .vpos { color: #15803d; font-weight: 700; }
   .vneg { color: #b91c1c; font-weight: 700; }
   .vok  { color: #0f172a; font-weight: 700; }
-  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  .box { border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; background: #fff; }
-  .tvar { background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #0e7490; padding: 8px 12px; margin: 10px 0; border-radius: 6px; }
-  .tvar b { display: inline-block; margin-right: 12px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: #475569; }
-  .sig { margin-top: 30px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
-  .sig .slot { border-top: 1px solid #94a3b8; padding-top: 4px; font-size: 10px; color: #64748b; text-align: center; }
-  .foot { margin-top: 20px; font-size: 9px; color: #94a3b8; text-align: center; border-top: 1px solid #e2e8f0; padding-top: 6px; }
-  @media print { body { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
+  .grades { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .grade { border: 1px solid #e2e8f0; border-left: 4px solid #0e7490; border-radius: 6px; padding: 7px 10px; background: #fff; }
+  .grade .name { font-size: 9.5px; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.06em; }
+  .grade .l { font-size: 15px; font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .grade .k { font-size: 11px; font-weight: 700; color: #0e7490; font-variant-numeric: tabular-nums; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .box { border: 1px solid #e2e8f0; border-radius: 8px; padding: 9px 12px; background: #fff; }
+  .box h2 { margin: 0 0 6px; border-left: 0; padding-left: 0; font-size: 11.5px; color: #0e7490; }
+  .tvar { background: #f0f9ff; border: 1px solid #bae6fd; border-left: 4px solid #0e7490; padding: 7px 11px; margin: 8px 0 10px; border-radius: 6px; font-size: 11px; }
+  .tvar b { display: inline-block; margin-right: 10px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: #475569; }
+  .shift-head { display: flex; align-items: center; gap: 10px; background: #0f172a; color: #fff; padding: 5px 10px; border-radius: 6px 6px 0 0; font-size: 11px; font-weight: 700; letter-spacing: 0.4px; }
+  .shift-head.night { background: #1e293b; }
+  .shift-head .appr { margin-left: auto; font-size: 10px; font-weight: 600; color: #bbf7d0; letter-spacing: 0.2px; }
+  .shift-head .pend { margin-left: auto; font-size: 10px; font-weight: 600; color: #fde68a; letter-spacing: 0.2px; }
+  .shift-body { border: 1px solid #e2e8f0; border-top: 0; border-radius: 0 0 6px 6px; margin-bottom: 10px; padding: 0; }
+  .shift-body table { margin-bottom: 0; }
+  .sig { margin-top: 24px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 30px; }
+  .sig .slot { border-top: 1px solid #94a3b8; padding-top: 4px; font-size: 9.5px; color: #64748b; text-align: center; }
+  .foot { margin-top: 14px; font-size: 9px; color: #94a3b8; text-align: center; border-top: 1px solid #e2e8f0; padding-top: 5px; }
+  .avoidbreak { page-break-inside: avoid; }
 </style></head><body>
   <div class="lh">
     <div class="brand">
-      <img src="${logoUrl}" alt="logo" onerror="this.style.display='none'" />
+      ${logoUrl ? `<img src="${logoUrl}" alt="" onerror="this.style.display='none'" />` : ''}
       <div>
         <h1>${(biz.business_name || biz.name || 'KELETE FILLING STATION').toString().toUpperCase()}</h1>
         <div class="sub">${[biz.business_address || biz.address, biz.business_phone || biz.phone, biz.tpin ? 'TPIN: ' + biz.tpin : ''].filter(Boolean).join('  ·  ')}</div>
@@ -538,8 +565,49 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter }) {
     </div>
   </div>
 
+  ${gradeList.length ? `<div class="grades avoidbreak">
+    ${gradeList.map(g => `<div class="grade" style="border-left-color:${g.grade_color || '#0e7490'}">
+      <div class="name">${(g.grade_name || '').toUpperCase()} sold today</div>
+      <div class="l">${fmtL(g.litres)}</div>
+      <div class="k">${fmtK(g.amount)}</div>
+    </div>`).join('')}
+  </div>` : ''}
+
+  ${shiftWindows.length ? shiftWindows.map(w => `
+    <div class="avoidbreak">
+      <div class="shift-head ${w.type === 'NIGHT' ? 'night' : ''}">${w.type === 'DAY' ? '☀' : '☾'} ${w.type} SHIFT · ${w.shifts.length} attendant${w.shifts.length !== 1 ? 's' : ''}
+        ${w.shifts.find(s => s.approval) ? `<span class="appr">✓ Approved by ${w.shifts.find(s => s.approval).approval.approved_by_name || '—'}</span>` : `<span class="pend">Pending approval</span>`}
+      </div>
+      <div class="shift-body">
+        <table>
+          <thead><tr>
+            <th>Shift</th><th>Attendant</th><th>Status</th>
+            <th class="n">Gross</th><th class="n">Credit</th><th class="n">1Card</th>
+            <th class="n">Mobile</th><th class="n">Swipes</th><th class="n">Other</th>
+            <th class="n">Expected</th><th class="n">Counted</th><th class="n">Variance</th>
+          </tr></thead>
+          <tbody>
+            ${w.shifts.map(s => { const x = shiftLine(s); return `<tr>
+              <td>#${s.id}</td>
+              <td>${(s.attendant_name || '—')}</td>
+              <td>${s.status}${s.approval ? ' · 🔒' : ''}</td>
+              <td class="n">${fmtK(x.gr)}</td>
+              <td class="n">${x.credit > 0 ? fmtK(x.credit) : '—'}</td>
+              <td class="n">${x.onecard > 0 ? fmtK(x.onecard) : '—'}</td>
+              <td class="n">${x.mobile > 0 ? fmtK(x.mobile) : '—'}</td>
+              <td class="n">${x.swipes > 0 ? fmtK(x.swipes) : '—'}</td>
+              <td class="n">${x.other > 0 ? fmtK(x.other) : '—'}</td>
+              <td class="n"><b>${fmtK(x.expected)}</b></td>
+              <td class="n">${fmtK(x.counted)}</td>
+              <td class="n ${x.vCls}">${(x.vari >= 0 ? '+' : '') + fmtK(x.vari)}</td>
+            </tr>`; }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>`).join('') : ''}
+
   <h2>Fuel Sales (Pump × Grade)</h2>
-  <table>
+  <table class="avoidbreak">
     <thead><tr><th>Pump</th><th>Grade</th><th class="n">Litres</th><th class="n">Price/L</th><th class="n">Amount</th></tr></thead>
     <tbody>
       ${pumpList.flatMap(p => p.items.map(it => `<tr><td>${p.pump_code}</td><td>${it.grade_name || '—'}</td><td class="n">${fmtL(it.litres)}</td><td class="n">K${(Number(it.litres)>0?Number(it.amount)/Number(it.litres):0).toFixed(2)}</td><td class="n">${fmtK(it.amount)}</td></tr>`)).join('')}
@@ -548,7 +616,7 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter }) {
   </table>
 
   <h2>Dip vs Read (per grade)</h2>
-  <table>
+  <table class="avoidbreak">
     <thead><tr><th>Grade</th><th class="n">Read (meter)</th><th class="n">Dip (physical)</th><th class="n">Variance L</th><th class="n">Variance Cost</th></tr></thead>
     <tbody>
       ${dips.map(d => {
@@ -557,31 +625,31 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter }) {
         const vK = hasDip ? vL * (priceByGrade[d.grade_id] || 0) : 0;
         const cls = !hasDip ? 'vok' : (Math.abs(vL) < 0.5 ? 'vok' : (vL >= 0 ? 'vpos' : 'vneg'));
         return `<tr><td><b>${(d.grade_name || '').toUpperCase()}</b></td><td class="n">${fmtL(d.read_total)}</td><td class="n">${hasDip ? fmtL(d.dip_total) : '—'}</td><td class="n ${cls}">${hasDip ? (vL >= 0 ? '+' : '') + fmtL(vL) : '—'}</td><td class="n ${cls}">${hasDip ? (vK >= 0 ? '+' : '') + fmtK(vK) : '—'}</td></tr>`;
-      }).join('')}
+      }).join('') || '<tr><td colspan="5" style="text-align:center;color:#94a3b8">No readings</td></tr>'}
     </tbody>
   </table>
   ${dips.filter(d => d.dip_total != null).length > 1 ? `
-    <div class="tvar">
+    <div class="tvar avoidbreak">
       <b>Total Variance (all grades)</b>
       Litres: <span class="${Math.abs(totVarL)<0.5?'vok':(totVarL>=0?'vpos':'vneg')}">${(totVarL>=0?'+':'') + fmtL(totVarL)}</span>
       &nbsp;·&nbsp; Value: <span class="${Math.abs(totVarK)<0.5?'vok':(totVarK>=0?'vpos':'vneg')}">${(totVarK>=0?'+':'') + fmtK(totVarK)}</span>
     </div>` : ''}
 
   <h2>Tank Dips (per tank)</h2>
-  <table>
+  <table class="avoidbreak">
     <thead><tr><th>Tank</th><th>Grade</th><th class="n">Book (L)</th><th class="n">Measured (L)</th></tr></thead>
     <tbody>
       ${tankRows.map(t => `<tr><td>${t.code}</td><td>${t.grade}</td><td class="n">${t.book != null ? fmtL(t.book) : '—'}</td><td class="n">${t.closing != null ? fmtL(t.closing) : '—'}</td></tr>`).join('') || '<tr><td colspan="4" style="text-align:center;color:#94a3b8">No tanks</td></tr>'}
     </tbody>
   </table>
 
-  <div class="cols">
+  <div class="cols avoidbreak">
     <div class="box">
-      <h2 style="margin-top:0;border-left:0;padding-left:0">Takings</h2>
+      <h2>Takings</h2>
       <table style="margin-bottom:0">
         <tbody>
           <tr><td>Fuel sales (meters)</td><td class="n">${fmtK(fuelTotal)}</td></tr>
-          <tr class="tot"><td>Gross takings</td><td class="n">${fmtK(gross)}</td></tr>
+          <tr class="sub"><td>Gross takings</td><td class="n">${fmtK(gross)}</td></tr>
           <tr><td>Credit tickets</td><td class="n">−${fmtK(creditTotal)}</td></tr>
           <tr><td>1Card tickets</td><td class="n">−${fmtK(onecardTotal)}</td></tr>
           <tr><td>Mobile money</td><td class="n">−${fmtK(mobileMoney)}</td></tr>
@@ -592,7 +660,7 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter }) {
       </table>
     </div>
     <div class="box">
-      <h2 style="margin-top:0;border-left:0;padding-left:0">Cash Reconciliation</h2>
+      <h2>Cash Reconciliation</h2>
       <table style="margin-bottom:0">
         <tbody>
           <tr><td>Expected cash</td><td class="n">${fmtK(expectedCash)}</td></tr>
@@ -603,28 +671,43 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter }) {
     </div>
   </div>
 
-  <div class="sig">
+  <div class="sig avoidbreak">
     <div class="slot">Attendant signature</div>
+    <div class="slot">Supervisor signature</div>
     <div class="slot">Manager signature</div>
   </div>
 
-  <div class="foot">Printed ${printedAt} · ${scopeLabel}</div>
-
-  <script>window.onload = () => { setTimeout(() => window.print(), 300); };</script>
+  <div class="foot">Printed ${printedAt} · ${scopeLabel} · Kelete Fuel Station Management</div>
 </body></html>`;
-    const w = window.open('', '_blank', 'width=900,height=1100');
-    if (!w) { setMsg('Pop-up blocked — allow pop-ups to print the report.'); return; }
-    w.document.open();
-    w.document.write(html);
-    w.document.close();
-  };
 
-  // Native-print entry point. Triggers the browser print dialog on the
-  // current page; the global @media print CSS handles chrome-hiding and
-  // showing the hidden letterhead. No popup window = no popup-blocker.
-  const openPrintReport = () => {
-    try { window.print(); }
-    catch (_) { setMsg('Print was blocked by the browser. Use Ctrl+P instead.'); }
+    // Hidden iframe approach: no popup blocker, no "screenshot of the live
+    // page" look. The iframe stays on the document just long enough to be
+    // printed, then is removed.
+    try {
+      const old = document.getElementById('__fcr_print_frame');
+      if (old) old.remove();
+      const f = document.createElement('iframe');
+      f.id = '__fcr_print_frame';
+      f.style.cssText = 'position:fixed;right:-10000px;bottom:-10000px;width:1px;height:1px;border:0;';
+      document.body.appendChild(f);
+      f.onload = () => {
+        try {
+          const w = f.contentWindow;
+          w.focus();
+          setTimeout(() => {
+            try { w.print(); } catch (_) { /* ignore */ }
+            setTimeout(() => { try { f.remove(); } catch (_) {} }, 1500);
+          }, 250);
+        } catch (_) { /* ignore */ }
+      };
+      const doc = f.contentDocument || f.contentWindow.document;
+      doc.open();
+      doc.write(html);
+      doc.close();
+    } catch (ex) {
+      // eslint-disable-next-line no-console
+      console.error('Print failed', ex);
+    }
   };
 
   return (
