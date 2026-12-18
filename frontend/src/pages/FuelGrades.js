@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import NumberField from '../ux/NumberField';
-import { FiPlus, FiEdit2, FiTrash2, FiX, FiDroplet, FiCheck, FiExternalLink } from 'react-icons/fi';
+import { FiPlus, FiEdit2, FiTrash2, FiX, FiDroplet, FiCheck } from 'react-icons/fi';
 // UX-9 — price board, margin per litre, named colours; the Forecourt kit look.
 import { S } from './fuelStyles';
 import { PageHero, EmptyState, useDialog } from '../ux/ForecourtKit';
@@ -12,15 +12,9 @@ const emptyForm = { code: '', name: '', unit: 'L', selling_price: 0, cost_price:
 
 // ERB publishes Zambia pump prices monthly as a press statement on its site.
 // Their post URL follows the pattern "<month>-<year>-petroleum-pump-prices-
-// press-statement-and-price-build-ups/". We open that page in a new tab so
-// the manager can read the numbers and type them into the grade's edit form.
-// There is no public API — this is the simplest reliable path.
-const erbMonthlyUrl = () => {
-  const d = new Date();
-  const months = ['january','february','march','april','may','june','july','august','september','october','november','december'];
-  const slug = `${months[d.getMonth()]}-${d.getFullYear()}-petroleum-pump-prices-press-statement-and-price-build-ups`;
-  return `https://www.erb.org.zm/${slug}/`;
-};
+// 2026-12-18 — the "Check ERB prices" link that used erbMonthlyUrl() was
+// removed from the hero on operator request; the helper itself is kept
+// out of the build to stop ESLint from warning about the unused export.
 const DEFAULT_COLORS = ['#2563eb', '#dc2626', '#f59e0b', '#16a34a', '#8b5cf6', '#0f766e'];
 // UX-9 — every colour has a name, for the picker and screen readers.
 const COLOR_NAMES = { '#2563eb': 'Blue', '#dc2626': 'Red', '#f59e0b': 'Amber', '#16a34a': 'Green', '#8b5cf6': 'Purple', '#0f766e': 'Teal' };
@@ -67,18 +61,12 @@ export default function FuelGrades() {
   const active = rows.filter((r) => r.status === 'Active');
   return (
     <div style={S.page} className="k-page">
+      {/* 2026-12-18 — hidden on operator request: "Check ERB prices" + "New
+          Grade" buttons removed from the hero. Grades are seeded during
+          setup and rarely added; the ERB link is replaceable by a bookmark.
+          Edit/delete per grade card still works for price updates. */}
       <PageHero icon={<FiDroplet />} title="Fuel Grades" date={businessToday()}
-        subtitle="Prices per litre, what each litre costs us, and the margin in between"
-        actions={<>
-          <a href={erbMonthlyUrl()} target="_blank" rel="noopener noreferrer"
-             title="Opens the ERB's press statement for this month in a new tab. Read the Lusaka Petrol/Diesel figures then edit each grade here."
-             style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginRight: 8, padding: '8px 12px',
-                      background: '#fff', border: '1px solid #cbd5e1', borderRadius: 8, color: '#0f172a',
-                      textDecoration: 'none', fontWeight: 600, fontSize: 13 }}>
-            <FiExternalLink /> Check ERB prices
-          </a>
-          <button type="button" onClick={openNew} className="k-fc-btn-hero"><FiPlus /> New Grade</button>
-        </>} />
+        subtitle="Prices per litre, what each litre costs us, and the margin in between" />
 
       {rows.length === 0 ? (
         <div style={{ ...S.card, padding: 0 }}>
