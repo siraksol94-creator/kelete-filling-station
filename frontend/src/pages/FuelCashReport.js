@@ -602,8 +602,15 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
   .shift-head.night { background: #1e293b; }
   .shift-head .appr { margin-left: auto; font-size: 10px; font-weight: 600; color: #bbf7d0; letter-spacing: 0.2px; }
   .shift-head .pend { margin-left: auto; font-size: 10px; font-weight: 600; color: #fde68a; letter-spacing: 0.2px; }
-  .shift-body { border: 1px solid #e2e8f0; border-top: 0; border-radius: 0 0 6px 6px; margin-bottom: 10px; padding: 0; }
-  .shift-body table { margin-bottom: 0; }
+  .shift-body { border: 1px solid #e2e8f0; border-top: 0; border-radius: 0 0 6px 6px; margin-bottom: 10px; padding: 0; overflow: hidden; }
+  .shift-body table { margin-bottom: 0; table-layout: fixed; width: 100%; font-size: 9.5px; }
+  .shift-body th, .shift-body td { padding: 4px 4px; }
+  .shift-body th.n, .shift-body td.n { white-space: nowrap; }
+  .shift-body td { word-break: break-word; }
+  /* Slimmer non-numeric columns so the money columns on the right get breathing room */
+  .shift-body th:nth-child(1), .shift-body td:nth-child(1) { width: 6%; }
+  .shift-body th:nth-child(2), .shift-body td:nth-child(2) { width: 14%; }
+  .shift-body th:nth-child(3), .shift-body td:nth-child(3) { width: 9%; }
   .sig { margin-top: 24px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 30px; }
   .sig .slot { border-top: 1px solid #94a3b8; padding-top: 4px; font-size: 9.5px; color: #64748b; text-align: center; }
   .foot { margin-top: 14px; font-size: 9px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 6px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
