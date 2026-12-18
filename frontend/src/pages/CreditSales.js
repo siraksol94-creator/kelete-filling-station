@@ -265,9 +265,35 @@ export function TicketsPage({ method }) {
                     style={S.input}
                     placeholder={customerVehicles.length ? 'Pick a saved plate or type a new one' : 'e.g. CAA 3626'} />
                   {customerVehicles.length > 0 && (
-                    <datalist id="cs-vehicle-list">
-                      {customerVehicles.map(v => <option key={v} value={v} />)}
-                    </datalist>
+                    <>
+                      <datalist id="cs-vehicle-list">
+                        {customerVehicles.map(v => <option key={v} value={v} />)}
+                      </datalist>
+                      {/* 2026-12-18 — the native datalist dropdown is subtle
+                          (only shows on arrow-down or a tiny triangle click),
+                          so saved plates were "invisible". Clickable chips
+                          below the input make the history obvious; typing a
+                          new plate still works. */}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                        <span style={{ fontSize: 10, color: '#64748b', alignSelf: 'center', marginRight: 2 }}>Used before:</span>
+                        {customerVehicles.map(v => {
+                          const active = form.vehicle_registration === v;
+                          return (
+                            <button key={v} type="button"
+                              onClick={() => setForm({ ...form, vehicle_registration: v })}
+                              style={{
+                                padding: '2px 8px', fontSize: 11, fontWeight: 600,
+                                borderRadius: 10, cursor: 'pointer',
+                                border: `1px solid ${active ? '#0369a1' : '#cbd5e1'}`,
+                                background: active ? '#0ea5e9' : '#f1f5f9',
+                                color: active ? '#fff' : '#334155',
+                              }}>
+                              {v}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
                   )}
                 </label>
                 <label style={S.lbl}>Receipt #
