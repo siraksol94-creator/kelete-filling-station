@@ -43,16 +43,25 @@ export function TicketsPage({ method }) {
   // suggestion, not a validator).
   const [customerVehicles, setCustomerVehicles] = useState([]);
   useEffect(() => {
-    if (isCard || !form.customer_id) { setCustomerVehicles([]); return; }
+    if (isCard) { setCustomerVehicles([]); return; }
+    // 2026-12-18 — resolve the customer id from either form.customer_id
+    // or, if that's blank (customers list loaded AFTER the name was typed),
+    // from the current customer_name against the customers list.
+    let cid = form.customer_id;
+    if (!cid && form.customer_name) {
+      const match = customers.find(c => c.name === form.customer_name);
+      if (match) cid = match.id;
+    }
+    if (!cid) { setCustomerVehicles([]); return; }
     let cancelled = false;
-    getAllTickets({ customer_id: form.customer_id, method: 'Credit' })
+    getAllTickets({ customer_id: cid, method: 'Credit' })
       .then(r => { if (cancelled) return;
         const plates = Array.from(new Set((r.data || []).map(t => String(t.vehicle_registration || '').trim().toUpperCase()).filter(Boolean)));
         setCustomerVehicles(plates);
       })
       .catch(() => setCustomerVehicles([]));
     return () => { cancelled = true; };
-  }, [form.customer_id, isCard]);
+  }, [form.customer_id, form.customer_name, customers, isCard]);
 
   const load = async () => {
     try {
