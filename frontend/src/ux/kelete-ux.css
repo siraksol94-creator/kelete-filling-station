@@ -1017,7 +1017,17 @@
 /* ── UX-10 · Station day ring, header date, dialog text ─────────────── */
 .k-fc-dialog-text { white-space: pre-line; }
 .k-fc-hero-date { display: inline-flex; align-items: center; gap: 8px; color: #e2e8f0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
-.k-fc-hero-date input { min-height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .28); background: rgba(255, 255, 255, .08); color: #fff; font: 600 14px var(--k-font); color-scheme: dark; }
+.k-fc-hero-date input,
+.k-fc-hero-date select {
+  min-height: 40px; padding: 0 28px 0 10px; border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, .28); background: rgba(255, 255, 255, .08);
+  color: #fff; font: 600 14px var(--k-font); color-scheme: dark;
+  appearance: none; -webkit-appearance: none; -moz-appearance: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='white' opacity='0.75'><path d='M5 8l5 5 5-5H5z'/></svg>");
+  background-repeat: no-repeat; background-position: right 8px center; background-size: 14px;
+}
+.k-fc-hero-date select option { color: #0f172a; background: #fff; }
+.k-fc-hero-date input { padding-right: 10px; background-image: none; }
 .k-fc-hero .k-hint-btn { min-height: 40px; color: #e2e8f0; border: 1px solid rgba(255, 255, 255, .28); background: rgba(255, 255, 255, .06); }
 .k-fc-hero .k-hint-btn .k-kbd { color: #0f172a; }
 .k-sd { display: flex; align-items: center; gap: 18px; margin: 0 0 16px; padding: 14px 18px; background: #fff; border: 1px solid #e2e8f0; border-radius: 18px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
@@ -1806,3 +1816,51 @@
 .k-hr-table .k-hr-pick { width: 34px; text-align: center; padding-left: 8px; padding-right: 4px; }
 .k-hr-table .k-hr-pick input { width: 18px; height: 18px; cursor: pointer; accent-color: #0e7490; }
 .k-hr-table tr.is-picked td { background: #ecfeff; }
+
+/* ── Print mode (2026-12-18) ─────────────────────────────────────────
+ * Any page can be printed by its own Print button calling window.print().
+ * We hide the sidebar, app header, action buttons and anything marked
+ * .no-print, then expand the main content to fill the page. The letterhead
+ * strip (.print-only) only appears when printing. */
+.print-only { display: none; }
+@media print {
+  @page { size: A4; margin: 12mm; }
+  html, body {
+    background: #fff !important;
+    color: #0f172a !important;
+    font-size: 11px !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  /* Hide the shell chrome and anything an action button adds */
+  aside, nav, .k-sidebar, .k-topbar, .k-header,
+  button, .no-print, .k-fc-btn-ghost, .k-fc-btn-hero,
+  input[type="date"], input[type="time"], select,
+  .k-fc-quick, .k-shortcut-hint, .k-hint-btn {
+    display: none !important;
+  }
+  /* But let selects/inputs INSIDE the printable content stay visible as read-only text */
+  .print-keep select, .print-keep input { display: inline-block !important; border: none !important; background: transparent !important; padding: 0 !important; color: #0f172a !important; }
+  /* Expand the main content area */
+  main, .k-main, .k-page, .k-content { margin: 0 !important; padding: 0 !important; width: 100% !important; max-width: 100% !important; }
+  /* Show the print-only letterhead */
+  .print-only { display: block !important; }
+  .print-only.letterhead {
+    display: flex !important; align-items: center; gap: 14px;
+    border-bottom: 3px solid #0e7490; padding-bottom: 10px; margin-bottom: 14px;
+  }
+  .print-only.letterhead img { height: 54px; width: auto; }
+  .print-only.letterhead h1 { margin: 0; font-size: 20px; color: #0e7490; letter-spacing: .5px; }
+  .print-only.letterhead .sub { font-size: 10px; color: #475569; margin-top: 2px; }
+  .print-only.letterhead .meta { margin-left: auto; text-align: right; font-size: 10px; color: #475569; }
+  .print-only.letterhead .meta b { color: #0f172a; font-size: 13px; display: block; margin-bottom: 2px; }
+  /* Avoid awkward page breaks inside cards and tables */
+  .k-panel, .k-card, table, .k-cr-grade { break-inside: avoid; page-break-inside: avoid; }
+  /* Hero section — flatten the dark bar so it reads on white paper */
+  .k-fc-hero, .k-hero, .PageHero {
+    background: #fff !important; color: #0f172a !important;
+    border: 1px solid #e2e8f0; border-radius: 8px;
+    padding: 10px 12px !important;
+  }
+  .k-fc-hero *, .k-hero *, .PageHero * { color: #0f172a !important; }
+}

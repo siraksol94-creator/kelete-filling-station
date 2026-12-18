@@ -173,6 +173,22 @@ export default function FuelCashReport() {
 
   return (
     <div style={S.page} className="k-page">
+      {/* Letterhead — hidden on-screen, rendered only when printing (see
+          @media print rules in kelete-ux.css). Keeps the print output
+          branded without cluttering the live page. */}
+      <div className="print-only letterhead">
+        <img src={logoUrl} alt="" />
+        <div>
+          <h1>{(businessInfo?.business_name || businessInfo?.name || 'KELETE FILLING STATION').toString().toUpperCase()}</h1>
+          <div className="sub">{[businessInfo?.business_address || businessInfo?.address, businessInfo?.business_phone || businessInfo?.phone, businessInfo?.tpin ? 'TPIN: ' + businessInfo.tpin : ''].filter(Boolean).join('  ·  ')}</div>
+        </div>
+        <div className="meta">
+          <b>FUEL CASH REPORT</b>
+          {new Date(date + 'T00:00:00').toLocaleDateString('en-ZM', { year: 'numeric', month: 'long', day: 'numeric' })}<br/>
+          {(shiftFilter === 'DAY' ? 'DAY SHIFT' : shiftFilter === 'NIGHT' ? 'NIGHT SHIFT' : 'ALL SHIFTS')}
+        </div>
+      </div>
+
       <PageHero icon={<FiDollarSign />} title="Fuel Cash Report" date={date}
         subtitle="Count each attendant's cash against the meters, then approve the shift"
         actions={<>
@@ -454,10 +470,14 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter }) {
 
   const scopeLabel = shiftFilter === 'DAY' ? 'DAY shift' : shiftFilter === 'NIGHT' ? 'NIGHT shift' : 'all shifts';
 
-  // 2026-12-18 — Print-to-PDF: opens a new window with a letterhead-styled
-  // HTML report (sales, dip variance w/ cost, tank dips, deductions, cash)
-  // and auto-triggers print. User saves as PDF from the browser dialog.
-  const openPrintReport = () => {
+  // 2026-12-18 v2 — Print-to-PDF: use the browser's native window.print()
+  // on the CURRENT page, driven by the global @media print rules in
+  // kelete-ux.css. This way everything the operator sees on the Fuel Cash
+  // Report (shift cards, cash counted, deductions, day summary, tank dips,
+  // tables and all) lands on the printout. A hidden .print-only letterhead
+  // strip renders at the top of the page only when printing. If the user
+  // picks "Save as PDF" in the browser dialog they get a shareable file.
+  const openPrintReportHtmlWindow = () => {
     const biz = businessInfo || {};
     const printedAt = new Date().toLocaleString('en-ZM', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     const dateStr = new Date(date + 'T00:00:00').toLocaleDateString('en-ZM', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -599,11 +619,19 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter }) {
     w.document.close();
   };
 
+  // Native-print entry point. Triggers the browser print dialog on the
+  // current page; the global @media print CSS handles chrome-hiding and
+  // showing the hidden letterhead. No popup window = no popup-blocker.
+  const openPrintReport = () => {
+    try { window.print(); }
+    catch (_) { setMsg('Print was blocked by the browser. Use Ctrl+P instead.'); }
+  };
+
   return (
     <div style={{ marginTop: 20 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8, flexWrap: 'wrap' }}>
         <h3 className="k-cr-section" style={{ margin: 0 }}>Day summary · {scopeLabel}</h3>
-        <button type="button" onClick={openPrintReport}
+        <button type="button" onClick={openPrintReport} className="no-print"
           title="Export this report as PDF (browser print dialog)"
           style={{
             display: 'inline-flex', alignItems: 'center', gap: 6,
