@@ -354,10 +354,17 @@ export default function FuelCashReport() {
         })
       )}
 
-      {summary && (rows.length > 0 || (summary.pumpGrades || []).length > 0) && (
-        <DaySummaryPanel summary={summary} liveOverride={liveTotals(rows, inputs)} shiftFilter={shiftFilter}
-          rows={rows} inputs={inputs} date={date} businessInfo={businessInfo} logoUrl={logoUrl} />
-      )}
+      {summary && (rows.length > 0 || (summary.pumpGrades || []).length > 0) && (() => {
+        // 2026-12-18 — scope the live cash/deductions overlay to the
+        // shift the operator is viewing. Without this, a NIGHT view
+        // leaked the DAY shift's cash + mobile + swipes into the Day
+        // Summary panel, producing a huge fake "Variance = +K1,120,500".
+        const scopedRows = shiftFilter ? rows.filter(r => (r.shift_type || 'DAY') === shiftFilter) : rows;
+        return (
+          <DaySummaryPanel summary={summary} liveOverride={liveTotals(scopedRows, inputs)} shiftFilter={shiftFilter}
+            rows={scopedRows} inputs={inputs} date={date} businessInfo={businessInfo} logoUrl={logoUrl} />
+        );
+      })()}
       {celebrate && <Celebration who={celebrate.who} items={celebrate.items} onDone={() => setCelebrate(null)} />}
       {dialog}
       <ShortcutHelp bindings={helpList.map(b => ({ ...b, run: b.run || (() => {}) }))} open={helpOpen} onClose={() => setHelpOpen(false)} title="Fuel Cash Report — shortcuts" />
