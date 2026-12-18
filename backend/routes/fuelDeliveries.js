@@ -168,9 +168,22 @@ router.post('/receive', auth, supervisorsOnly, (req, res) => {
 
     const tank = db.prepare('SELECT * FROM tanks WHERE id = ?').get(tank_id);
     if (!tank) return res.status(404).json({ error: 'Tank not found' });
-    const cap = Number(tank.capacity_litres) || 0;
-    if (cap > 0 && actualLitres > cap) {
-      return res.status(400).json({ error: `${actualLitres.toLocaleString('en-US')} L is more than ${tank.name || tank.code} holds (${cap.toLocaleString('en-US')} L). Check the dip readings.` });
+    // Plumbed tanks share fluid — a delivery into any one member fills the
+    // whole group, so the dip reading represents the group's combined level.
+    // Use the group's combined capacity for the won't-fit guard.
+    let groupCap = Number(tank.capacity_litres) || 0;
+    let groupLabel = tank.name || tank.code;
+    if (tank.group_code) {
+      try {
+        const members = db.prepare(`SELECT code, capacity_litres FROM tanks WHERE group_code = ? AND COALESCE(status, 'Active') = 'Active'`).all(tank.group_code);
+        if (members.length > 1) {
+          groupCap = members.reduce((a, m) => a + (Number(m.capacity_litres) || 0), 0);
+          groupLabel = `${tank.group_code} (${members.map((m) => m.code).join('+')})`;
+        }
+      } catch (_) { /* group_code column absent — fall back to single-tank cap */ }
+    }
+    if (groupCap > 0 && actualLitres > groupCap) {
+      return res.status(400).json({ error: `${actualLitres.toLocaleString('en-US')} L is more than ${groupLabel} holds (${groupCap.toLocaleString('en-US')} L). Check the dip readings.` });
     }
 
     const cpl = Number(item.cost_price) || 0;

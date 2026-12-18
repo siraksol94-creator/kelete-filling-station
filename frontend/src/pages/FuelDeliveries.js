@@ -8,6 +8,7 @@ import TankerArt from '../ux/TankerArt';
 import { getFuelDeliveries, createFuelDelivery, deleteFuelDelivery, getTanks, getFuelGrades, getFuelDeliveriesPending, receiveFuelDelivery } from '../services/fuelApi';
 import NumberField from '../ux/NumberField';
 import { costSuggestions } from '../ux/deliveryCost';
+import { groupTanks, groupLabel } from '../ux/tankGroups';
 import { getSuppliers } from '../services/api';
 import { fuelSuppliers } from '../ux/supplierRules';
 import { S } from './fuelStyles';
@@ -345,9 +346,29 @@ export default function FuelDeliveries() {
                   <label style={S.lbl}>Tank *
                     <select value={receive.tank_id} onChange={(e) => setReceive({ ...receive, tank_id: e.target.value })} required style={S.input}>
                       <option value="">— pick the tank —</option>
-                      {tanks.filter((t) => String(t.status || '').toLowerCase() === 'active').map((t) => (
-                        <option key={t.id} value={t.id}>{t.code}{t.name ? ` · ${t.name}` : ''}{t.grade_name ? ` (${t.grade_name})` : ''}</option>
-                      ))}
+                      {/* Grouped picker — plumbed tanks share fluid so a delivery
+                          is one reading across the group (e.g. "A · T1+T4"). The
+                          group's first tank carries the ledger row; group members
+                          read the same dip. Singles stay listed on their own. */}
+                      {groupTanks(tanks.filter((t) => String(t.status || '').toLowerCase() === 'active'))
+                        .map((item) => {
+                          if (item.kind === 'single') {
+                            const t = item.tank;
+                            return (
+                              <option key={`t${t.id}`} value={t.id}>
+                                {t.code}{t.name ? ` · ${t.name}` : ''}{t.grade_name ? ` (${t.grade_name})` : ''}
+                              </option>
+                            );
+                          }
+                          const first = item.tanks[0];
+                          const label = groupLabel(item);
+                          const grade = item.tanks.find((t) => t.grade_name)?.grade_name;
+                          return (
+                            <option key={`g${item.code}`} value={first.id}>
+                              {item.code} · {label}{grade ? ` (${grade})` : ''}
+                            </option>
+                          );
+                        })}
                     </select>
                   </label>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
