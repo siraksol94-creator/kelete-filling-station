@@ -94,13 +94,16 @@ router.get('/all-tickets', auth, (req, res) => {
     if (from)               { where.push(`COALESCE(cs.date, ${businessTime.sqlBusinessDate('cs.created_at')}) >= ?`); params.push(from); }
     if (to)                 { where.push(`COALESCE(cs.date, ${businessTime.sqlBusinessDate('cs.created_at')}) <= ?`); params.push(to); }
     if (customer_id) {
-      // 2026-12-18 — also OR-match on cs.customer_name against the picked
-      // customer's name. If an older ticket saved with customer_id=NULL
-      // (because the frontend lookup failed on whitespace / case), the
-      // filter still finds it — no data orphaned on display.
+      // 2026-12-18 — match on id OR name (regardless of id's null-status).
+      // Earlier we only fell back to name when cs.customer_id IS NULL, but
+      // tickets can also carry a stale/non-matching id (e.g. the customer
+      // was recreated after a wipe and has a new numeric id, while the
+      // ticket still references the old one). Matching on name as a
+      // parallel path finds those too. Uses TRIM/LOWER so whitespace or
+      // case drift doesn't block the match.
       const picked = db.prepare('SELECT name FROM customers WHERE id = ?').get(customer_id);
       if (picked && picked.name) {
-        where.push('(cs.customer_id = ? OR (cs.customer_id IS NULL AND TRIM(LOWER(cs.customer_name)) = TRIM(LOWER(?))))');
+        where.push('(cs.customer_id = ? OR TRIM(LOWER(cs.customer_name)) = TRIM(LOWER(?)))');
         params.push(customer_id, picked.name);
       } else {
         where.push("cs.customer_id = ?");
@@ -278,19 +281,24 @@ router.get('/day-summary', auth, (req, res) => {
                 WHERE fd.tank_id = t.id AND DATE(fd.delivery_date) = DATE(?)
              ) AS deliveries,
              (
+               -- Fallback opening when there's no prior dip: take the most
+               -- recent OPENING movement (or sum of openings) for this tank,
+               -- plus any deliveries since the last opening. That's the
+               -- shift-start book baseline the user sees in the Tank Ledger
+               -- as the 'Opening' row. Sales are DELIBERATELY excluded —
+               -- they represent what left during a shift, not the starting
+               -- stock. dip_adjustment / reversal excluded to avoid
+               -- double-counting the current reconciliation.
                SELECT COALESCE(SUM(tm.litres), 0) FROM tank_movements tm
                 WHERE tm.tank_id = t.id
-                  AND tm.type NOT IN ('dip_adjustment', 'reversal')
-                  AND (
-                    DATE(tm.movement_date) < DATE(?)
-                    OR (DATE(tm.movement_date) = DATE(?) AND ? = 'NIGHT' AND tm.type NOT IN ('dip_adjustment','reversal'))
-                  )
+                  AND tm.type IN ('opening', 'delivery', 'adjustment')
+                  AND DATE(tm.movement_date) <= DATE(?)
              ) AS ledger_opening
         FROM tanks t
         LEFT JOIN fuel_grades fg ON fg.id = t.fuel_grade_id
        WHERE t.status = 'Active'
        ORDER BY t.code
-    `).all(date, t, t, date, date, t, date, date, date, t);
+    `).all(date, t, t, date, date, t, date, date);
     for (const row of tankDipsDetail) {
       if (row.prior_dip != null) {
         row.opening_dip = Number(row.prior_dip);
