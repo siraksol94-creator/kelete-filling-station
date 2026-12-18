@@ -777,7 +777,7 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
     if (printFnRef) printFnRef.current = openPrintReport;
     if (onReady) onReady(true);
     return () => { if (onReady) onReady(false); if (printFnRef) printFnRef.current = null; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line
   }, [summary, rows, inputs, shiftFilter, date, businessInfo, logoUrl]);
 
   return (
