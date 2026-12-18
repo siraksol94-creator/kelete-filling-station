@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import NumberField from '../ux/NumberField';
-import { FiDollarSign, FiCheckCircle, FiRefreshCw, FiShield, FiUnlock, FiLock, FiExternalLink } from 'react-icons/fi';
+import { FiDollarSign, FiCheckCircle, FiRefreshCw, FiShield, FiUnlock, FiLock, FiExternalLink, FiPrinter } from 'react-icons/fi';
 import { getDailyRollup, finalizeShift, getDaySummary, approveShift, unApproveShift, getShifts } from '../services/fuelApi';
+import { getSettings } from '../services/api';
+import keleteLogo from '../assets/kelete-logo.png';
 import { useAuth } from '../context/AuthContext';
 import { S, shade } from './fuelStyles';
 import { businessToday, stationTime } from '../utils/businessDate';
@@ -53,6 +55,12 @@ export default function FuelCashReport() {
   const [celebrate, setCelebrate] = useState(null);
   const loadHistory = async () => { try { const h = (await getShifts()).data || []; setHistory(h); return h; } catch (e) { return null; } };
   useEffect(() => { loadHistory(); /* eslint-disable-next-line */ }, []);
+  // Business letterhead — loaded once; used by the Print export.
+  const [businessInfo, setBusinessInfo] = useState({});
+  useEffect(() => {
+    getSettings().then(r => setBusinessInfo(r.data?.business || r.data || {})).catch(() => setBusinessInfo({}));
+  }, []);
+  const logoUrl = useMemo(() => new URL(keleteLogo, window.location.origin).href, []);
   const profileOf = (s, list = history) => profileFor(list, { id: s.attendant_user_id, name: s.attendant_name });
 
   const load = async () => {
@@ -445,9 +453,160 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter }) {
   const totLine = { ...line, marginTop: 8, paddingTop: 8, borderTop: '1px solid #e2e8f0', fontWeight: 800, fontSize: 14 };
 
   const scopeLabel = shiftFilter === 'DAY' ? 'DAY shift' : shiftFilter === 'NIGHT' ? 'NIGHT shift' : 'all shifts';
+
+  // 2026-12-18 — Print-to-PDF: opens a new window with a letterhead-styled
+  // HTML report (sales, dip variance w/ cost, tank dips, deductions, cash)
+  // and auto-triggers print. User saves as PDF from the browser dialog.
+  const openPrintReport = () => {
+    const biz = businessInfo || {};
+    const printedAt = new Date().toLocaleString('en-ZM', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const dateStr = new Date(date + 'T00:00:00').toLocaleDateString('en-ZM', { year: 'numeric', month: 'long', day: 'numeric' });
+    const priceByGrade = Object.fromEntries(gradeList.map(g => [g.grade_id, Number(g.litres || 0) > 0 ? Number(g.amount || 0) / Number(g.litres || 0) : 0]));
+    let totVarL = 0, totVarK = 0;
+    for (const d of dips) {
+      if (d.dip_total == null) continue;
+      totVarL += Number(d.variance || 0);
+      totVarK += Number(d.variance || 0) * (priceByGrade[d.grade_id] || 0);
+    }
+    const tankRows = (summary.tank_dips_detail || []).map(t => ({
+      code: (t.group_code ? `${t.group_code} (${t.tank_code})` : t.tank_code) || '—',
+      grade: t.grade_name || '—',
+      book: t.opening_dip != null ? (Number(t.opening_dip) + Number(t.deliveries || 0)) : null,
+      closing: t.closing_dip,
+    }));
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Fuel Cash Report — ${dateStr}</title>
+<style>
+  @page { size: A4; margin: 15mm; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, 'Segoe UI', Roboto, sans-serif; color: #0f172a; margin: 0; font-size: 12px; line-height: 1.4; }
+  .lh { display: flex; align-items: flex-start; justify-content: space-between; border-bottom: 3px solid #0e7490; padding-bottom: 12px; margin-bottom: 16px; }
+  .lh .brand { display: flex; gap: 14px; align-items: center; }
+  .lh img { height: 60px; width: auto; }
+  .lh h1 { margin: 0; font-size: 22px; color: #0e7490; letter-spacing: 0.5px; }
+  .lh .sub { font-size: 11px; color: #475569; margin-top: 2px; }
+  .lh .meta { text-align: right; font-size: 11px; color: #475569; }
+  .lh .meta b { color: #0f172a; font-size: 14px; display: block; margin-bottom: 2px; }
+  h2 { font-size: 14px; color: #0e7490; border-left: 4px solid #0e7490; padding-left: 10px; margin: 18px 0 10px; letter-spacing: 0.3px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 11.5px; }
+  th { background: #f1f5f9; color: #475569; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; padding: 6px 8px; border-bottom: 2px solid #cbd5e1; text-align: left; }
+  td { padding: 6px 8px; border-bottom: 1px solid #e2e8f0; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.tot td { font-weight: 800; background: #f8fafc; border-top: 2px solid #334155; border-bottom: none; }
+  .vpos { color: #15803d; font-weight: 700; }
+  .vneg { color: #b91c1c; font-weight: 700; }
+  .vok  { color: #0f172a; font-weight: 700; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .box { border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; background: #fff; }
+  .tvar { background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #0e7490; padding: 8px 12px; margin: 10px 0; border-radius: 6px; }
+  .tvar b { display: inline-block; margin-right: 12px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: #475569; }
+  .sig { margin-top: 30px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+  .sig .slot { border-top: 1px solid #94a3b8; padding-top: 4px; font-size: 10px; color: #64748b; text-align: center; }
+  .foot { margin-top: 20px; font-size: 9px; color: #94a3b8; text-align: center; border-top: 1px solid #e2e8f0; padding-top: 6px; }
+  @media print { body { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
+</style></head><body>
+  <div class="lh">
+    <div class="brand">
+      <img src="${logoUrl}" alt="logo" onerror="this.style.display='none'" />
+      <div>
+        <h1>${(biz.business_name || biz.name || 'KELETE FILLING STATION').toString().toUpperCase()}</h1>
+        <div class="sub">${[biz.business_address || biz.address, biz.business_phone || biz.phone, biz.tpin ? 'TPIN: ' + biz.tpin : ''].filter(Boolean).join('  ·  ')}</div>
+      </div>
+    </div>
+    <div class="meta">
+      <b>FUEL CASH REPORT</b>
+      ${dateStr}<br/>${scopeLabel.toUpperCase()}
+    </div>
+  </div>
+
+  <h2>Fuel Sales (Pump × Grade)</h2>
+  <table>
+    <thead><tr><th>Pump</th><th>Grade</th><th class="n">Litres</th><th class="n">Price/L</th><th class="n">Amount</th></tr></thead>
+    <tbody>
+      ${pumpList.flatMap(p => p.items.map(it => `<tr><td>${p.pump_code}</td><td>${it.grade_name || '—'}</td><td class="n">${fmtL(it.litres)}</td><td class="n">K${(Number(it.litres)>0?Number(it.amount)/Number(it.litres):0).toFixed(2)}</td><td class="n">${fmtK(it.amount)}</td></tr>`)).join('')}
+      <tr class="tot"><td colspan="4">TOTAL FUEL SALES</td><td class="n">${fmtK(fuelTotal)}</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Dip vs Read (per grade)</h2>
+  <table>
+    <thead><tr><th>Grade</th><th class="n">Read (meter)</th><th class="n">Dip (physical)</th><th class="n">Variance L</th><th class="n">Variance Cost</th></tr></thead>
+    <tbody>
+      ${dips.map(d => {
+        const hasDip = d.dip_total != null;
+        const vL = Number(d.variance || 0);
+        const vK = hasDip ? vL * (priceByGrade[d.grade_id] || 0) : 0;
+        const cls = !hasDip ? 'vok' : (Math.abs(vL) < 0.5 ? 'vok' : (vL >= 0 ? 'vpos' : 'vneg'));
+        return `<tr><td><b>${(d.grade_name || '').toUpperCase()}</b></td><td class="n">${fmtL(d.read_total)}</td><td class="n">${hasDip ? fmtL(d.dip_total) : '—'}</td><td class="n ${cls}">${hasDip ? (vL >= 0 ? '+' : '') + fmtL(vL) : '—'}</td><td class="n ${cls}">${hasDip ? (vK >= 0 ? '+' : '') + fmtK(vK) : '—'}</td></tr>`;
+      }).join('')}
+    </tbody>
+  </table>
+  ${dips.filter(d => d.dip_total != null).length > 1 ? `
+    <div class="tvar">
+      <b>Total Variance (all grades)</b>
+      Litres: <span class="${Math.abs(totVarL)<0.5?'vok':(totVarL>=0?'vpos':'vneg')}">${(totVarL>=0?'+':'') + fmtL(totVarL)}</span>
+      &nbsp;·&nbsp; Value: <span class="${Math.abs(totVarK)<0.5?'vok':(totVarK>=0?'vpos':'vneg')}">${(totVarK>=0?'+':'') + fmtK(totVarK)}</span>
+    </div>` : ''}
+
+  <h2>Tank Dips (per tank)</h2>
+  <table>
+    <thead><tr><th>Tank</th><th>Grade</th><th class="n">Book (L)</th><th class="n">Measured (L)</th></tr></thead>
+    <tbody>
+      ${tankRows.map(t => `<tr><td>${t.code}</td><td>${t.grade}</td><td class="n">${t.book != null ? fmtL(t.book) : '—'}</td><td class="n">${t.closing != null ? fmtL(t.closing) : '—'}</td></tr>`).join('') || '<tr><td colspan="4" style="text-align:center;color:#94a3b8">No tanks</td></tr>'}
+    </tbody>
+  </table>
+
+  <div class="cols">
+    <div class="box">
+      <h2 style="margin-top:0;border-left:0;padding-left:0">Takings</h2>
+      <table style="margin-bottom:0">
+        <tbody>
+          <tr><td>Fuel sales (meters)</td><td class="n">${fmtK(fuelTotal)}</td></tr>
+          <tr class="tot"><td>Gross takings</td><td class="n">${fmtK(gross)}</td></tr>
+          <tr><td>Credit tickets</td><td class="n">−${fmtK(creditTotal)}</td></tr>
+          <tr><td>1Card tickets</td><td class="n">−${fmtK(onecardTotal)}</td></tr>
+          <tr><td>Mobile money</td><td class="n">−${fmtK(mobileMoney)}</td></tr>
+          <tr><td>Swipes</td><td class="n">−${fmtK(swipesAmt)}</td></tr>
+          <tr><td>Other</td><td class="n">−${fmtK(otherAmt)}</td></tr>
+          <tr class="tot"><td>Cash that should be in hand</td><td class="n">${fmtK(expectedCash)}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="box">
+      <h2 style="margin-top:0;border-left:0;padding-left:0">Cash Reconciliation</h2>
+      <table style="margin-bottom:0">
+        <tbody>
+          <tr><td>Expected cash</td><td class="n">${fmtK(expectedCash)}</td></tr>
+          <tr><td>Cash counted</td><td class="n">${fmtK(cashInHand)}</td></tr>
+          <tr class="tot"><td>Variance</td><td class="n ${Math.abs(variance)<0.5?'vok':(variance>=0?'vpos':'vneg')}">${(variance>=0?'+':'') + fmtK(variance)}</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="sig">
+    <div class="slot">Attendant signature</div>
+    <div class="slot">Manager signature</div>
+  </div>
+
+  <div class="foot">Printed ${printedAt} · ${scopeLabel}</div>
+
+  <script>window.onload = () => { setTimeout(() => window.print(), 300); };</script>
+</body></html>`;
+    const w = window.open('', '_blank', 'width=900,height=1100');
+    if (!w) { setMsg('Pop-up blocked — allow pop-ups to print the report.'); return; }
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+  };
+
   return (
     <div style={{ marginTop: 20 }}>
-      <h3 className="k-cr-section">Day summary · {scopeLabel}</h3>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+        <h3 className="k-cr-section" style={{ margin: 0 }}>Day summary · {scopeLabel}</h3>
+        <button type="button" onClick={openPrintReport} className="k-fc-btn-ghost" title="Export this report as PDF (browser print dialog)">
+          <FiPrinter /> Print / PDF
+        </button>
+      </div>
 
       {/* Per-grade totals banner — the 'how much Petrol / Diesel today' answer */}
       {gradeList.length > 0 && (
@@ -487,18 +646,59 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter }) {
         {/* Column 2: Dip vs Read reconciliation per grade + per-tank levels */}
         <div style={col}>
           <div style={colTitle}>Dip vs Read (per grade)</div>
-          {dips.length === 0 ? <div style={{ fontSize: 13, color: '#475569', marginBottom: 10 }}>No readings or dips.</div> : dips.map(d => {
-            const hasDip = d.dip_total != null;
-            const varColor = !hasDip ? '#64748b' : (Math.abs(d.variance) < 0.5 ? '#0f172a' : (d.variance >= 0 ? '#15803d' : '#b91c1c'));
+          {dips.length === 0 ? <div style={{ fontSize: 13, color: '#475569', marginBottom: 10 }}>No readings or dips.</div> : (() => {
+            // 2026-12-18 — enrich each grade with an average price-per-litre
+            // (derived from today's sales of the same grade) so variance in
+            // litres can be shown as a monetary figure. Totals row sums
+            // both the litre variance and its cost across all grades.
+            const priceByGrade = Object.fromEntries(gradeList.map(g => {
+              const L = Number(g.litres || 0);
+              const K = Number(g.amount || 0);
+              return [g.grade_id, L > 0 ? K / L : 0];
+            }));
+            let totVarL = 0, totVarK = 0, anyDipped = false;
+            const items = dips.map(d => {
+              const hasDip = d.dip_total != null;
+              const price = priceByGrade[d.grade_id] || 0;
+              const varCost = hasDip ? Number(d.variance || 0) * price : 0;
+              if (hasDip) { totVarL += Number(d.variance || 0); totVarK += varCost; anyDipped = true; }
+              const varColor = !hasDip ? '#64748b' : (Math.abs(d.variance) < 0.5 ? '#0f172a' : (d.variance >= 0 ? '#15803d' : '#b91c1c'));
+              return (
+                <div key={d.grade_id} style={{ marginBottom: 12, paddingBottom: 10, borderBottom: '1px dashed #e2e8f0' }}>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: d.grade_color ? shade(d.grade_color, 0.42) : '#0f172a', marginBottom: 4 }}>{(d.grade_name || '').toUpperCase()}</div>
+                  <div style={line}><span style={{ color: '#475569' }}>Read (meter)</span><span>{fmtL(d.read_total)}</span></div>
+                  <div style={line}><span style={{ color: '#475569' }}>Dip (physical)</span><span>{hasDip ? fmtL(d.dip_total) : <span style={{ color: '#475569', fontSize: 11 }}>needs 2+ dips</span>}</span></div>
+                  <div style={line}><span style={{ color: '#475569' }}>Variance (R-D)</span><span style={{ color: varColor, fontWeight: 700 }}>{hasDip ? ((d.variance >= 0 ? '+' : '') + fmtL(d.variance)) : '—'}</span></div>
+                  {hasDip && price > 0 && (
+                    <div style={{ ...line, fontSize: 11, color: '#64748b' }}>
+                      <span>Variance cost</span>
+                      <span style={{ color: varColor, fontWeight: 600 }}>{(varCost >= 0 ? '+' : '') + fmtK(varCost)}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            });
+            // Total Variance block — both grades combined
+            const totColor = Math.abs(totVarL) < 0.5 ? '#0f172a' : (totVarL >= 0 ? '#15803d' : '#b91c1c');
             return (
-              <div key={d.grade_id} style={{ marginBottom: 12, paddingBottom: 10, borderBottom: '1px dashed #e2e8f0' }}>
-                <div style={{ fontWeight: 700, fontSize: 13, color: d.grade_color ? shade(d.grade_color, 0.42) : '#0f172a', marginBottom: 4 }}>{(d.grade_name || '').toUpperCase()}</div>
-                <div style={line}><span style={{ color: '#475569' }}>Read (meter)</span><span>{fmtL(d.read_total)}</span></div>
-                <div style={line}><span style={{ color: '#475569' }}>Dip (physical)</span><span>{hasDip ? fmtL(d.dip_total) : <span style={{ color: '#475569', fontSize: 11 }}>needs 2+ dips</span>}</span></div>
-                <div style={line}><span style={{ color: '#475569' }}>Variance (R-D)</span><span style={{ color: varColor, fontWeight: 700 }}>{hasDip ? ((d.variance >= 0 ? '+' : '') + fmtL(d.variance)) : '—'}</span></div>
-              </div>
+              <>
+                {items}
+                {anyDipped && dips.length > 1 && (
+                  <div style={{ marginTop: 6, marginBottom: 10, padding: '8px 10px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8 }}>
+                    <div style={{ fontSize: 10, fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 4 }}>Total variance (all grades)</div>
+                    <div style={{ ...line, padding: '2px 0' }}>
+                      <span style={{ color: '#475569' }}>Litres</span>
+                      <span style={{ color: totColor, fontWeight: 700 }}>{(totVarL >= 0 ? '+' : '') + fmtL(totVarL)}</span>
+                    </div>
+                    <div style={{ ...line, padding: '2px 0' }}>
+                      <span style={{ color: '#475569' }}>Value</span>
+                      <span style={{ color: totColor, fontWeight: 700 }}>{(totVarK >= 0 ? '+' : '') + fmtK(totVarK)}</span>
+                    </div>
+                  </div>
+                )}
+              </>
             );
-          })}
+          })()}
 
           <div style={{ ...colTitle, marginTop: 4 }}>Tank Dips (per tank)</div>
           {(() => {
