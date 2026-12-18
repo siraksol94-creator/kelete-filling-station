@@ -102,12 +102,20 @@ export function tillItems(items) {
 
 // 2026-12-09 — HQ Purchase: the user first picks who the purchase is for
 // ('fuel' = fuel stations, 'shop' = shops). Only items sold there are
-// offered — items with a category sold at that kind or at both. Fuel itself
-// (category Fuel = a fuel grade) isn't bought here: it reaches a station's
-// tanks as a Fuel Delivery. Items with no category can't be bought yet.
+// offered — items with a category sold at that kind or at both. Items
+// with no category can't be bought yet.
+// 2026-12-18 — fuel grades are now orderable through HQ Purchase too
+// (Phase 1 of the Fuel Delivery refactor): the branch can no longer
+// create a delivery on its own; HQ raises a purchase for the grade, and
+// when the station receives it the dip-before/dip-after decides the
+// actual litres (auto CN on short / DN on over). Shops never buy fuel.
 export function purchasableFor(items, buyFor) {
   if (buyFor !== 'fuel' && buyFor !== 'shop') return [];
-  return (items || []).filter((p) => p && p.category_id && !isFuelItem(p) && soldAtFits(p.category_sold_at, buyFor));
+  return (items || []).filter((p) => {
+    if (!p || !p.category_id) return false;
+    if (buyFor === 'shop' && isFuelItem(p)) return false;  // no fuel on shop POs
+    return soldAtFits(p.category_sold_at, buyFor);
+  });
 }
 // The type a saved purchase was raised for: its branch's kind, else its items'.
 export function initialBuyFor(destKind, lineKind) {

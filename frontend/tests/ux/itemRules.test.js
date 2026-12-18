@@ -85,7 +85,7 @@ test('fuel items (category Fuel) stay off the till but in Item Details', async (
   assert.deepEqual(shopItems([dsl, oil]).map((i) => i.code), ['DSL95', 'LUB1']);
 });
 
-test('HQ Purchase: only items for the chosen type; fuel grades and uncategorised never', async () => {
+test('HQ Purchase: only items for the chosen type; fuel grades buy for fuel only; uncategorised never', async () => {
   const { purchasableFor, initialBuyFor } = await import('../../src/ux/itemRules');
   const items = [
     { code: 'BK1', category_id: 1, category_sold_at: 'shop' },
@@ -94,8 +94,11 @@ test('HQ Purchase: only items for the chosen type; fuel grades and uncategorised
     { code: 'DSL95', category_id: 4, category_sold_at: 'fuel', category_name: 'Fuel' },
     { code: 'CHIPS' },
   ];
+  // Shop POs: fuel grades still excluded (shops have no tanks).
   assert.deepEqual(purchasableFor(items, 'shop').map((i) => i.code), ['BK1', 'COKE']);
-  assert.deepEqual(purchasableFor(items, 'fuel').map((i) => i.code), ['LUB1', 'COKE']);
+  // Fuel POs (2026-12-18): fuel grades now ARE orderable. Branch picks
+  // tank + dips on receive; actual litres = dip_after - dip_before.
+  assert.deepEqual(purchasableFor(items, 'fuel').map((i) => i.code), ['LUB1', 'COKE', 'DSL95']);
   assert.deepEqual(purchasableFor(items, ''), []);
   assert.equal(initialBuyFor('shop', 'fuel'), 'shop');
   assert.equal(initialBuyFor(null, 'fuel'), 'fuel');

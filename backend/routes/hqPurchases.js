@@ -223,9 +223,17 @@ function assertLinesFitBranches(lines) {
     } catch (_) { row = null; }
     if (!row) continue;
     if (!row.category_id || !row.cat_id) throw badRequest(`"${row.name}" has no category. Give it one in Item Details before buying it.`);
-    // 2026-12-09 — fuel itself (categories.is_fuel = 1, = a grade) reaches a station's tanks as a Fuel Delivery.
+    // 2026-12-18 — fuel is now orderable via HQ Purchase (Phase 1 of the
+    // Fuel Delivery refactor). Only reject if the destination is a shop:
+    // shops don't have tanks, so they can't receive fuel.
     if (Number(row.cat_is_fuel) === 1) {
-      throw badRequest(`"${row.name}" is fuel. Fuel is ordered as a Fuel Delivery at the station, not through HQ Purchase.`);
+      const kind = branchKindOf(l.destination_slug);
+      if (kind === 'shop') {
+        const e = badRequest(`"${row.name}" is fuel; ${l.destination_name || l.destination_slug} is a shop and has no tanks. Raise the fuel purchase for a fuel station.`);
+        e.code = 'WRONG_BRANCH_TYPE';
+        throw e;
+      }
+      continue;  // skip the sold_at check for fuel items (fuel has no sold_at)
     }
     const sold = String(row.sold_at || '').toLowerCase();
     if (sold !== 'fuel' && sold !== 'shop') continue;
