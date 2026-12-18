@@ -52,7 +52,10 @@ router.get('/pending', auth, supervisorsOnly, (req, res) => {
     if (!masterDb) return res.json({ items: [] });
     const slug = hostSlug(req);
     if (!slug) return res.json({ items: [] });
-    const rows = masterDb.prepare(`
+    // Step 1 — every PO line awaiting this branch (masterDb is authoritative
+    // for hq_purchase_items). is_fuel lives on the branch's own categories
+    // table, so we can't filter here.
+    const raw = masterDb.prepare(`
       SELECT i.id AS hq_purchase_item_id,
              i.purchase_id, i.purchase_sync_id, i.sync_id AS item_sync_id,
              i.product_sync_id, i.product_name, i.unit,
@@ -63,15 +66,45 @@ router.get('/pending', auth, supervisorsOnly, (req, res) => {
         FROM hq_purchase_items i
         JOIN hq_purchases p ON (p.sync_id = i.purchase_sync_id
                                OR (i.purchase_sync_id IS NULL AND p.id = i.purchase_id))
-        JOIN products hqp ON (hqp.sync_id = i.product_sync_id)
-        JOIN categories c ON (c.id = hqp.category_id)
        WHERE i.destination_slug = ?
          AND i.status = 'AWAITING_GRN'
-         AND c.is_fuel = 1
        ORDER BY p.date DESC, p.id DESC, i.id ASC
-       LIMIT 200
+       LIMIT 500
     `).all(slug);
-    res.json({ items: rows });
+
+    if (raw.length === 0) return res.json({ items: [] });
+
+    // Step 2 — mark a line as fuel if either:
+    //   (a) the product_sync_id resolves to a product whose category has
+    //       is_fuel = 1 on this branch, OR
+    //   (b) the product_name matches one of this branch's fuel_grades
+    //       (name match, trimmed + case-insensitive). The fallback catches
+    //       a PO that reached the branch before the product itself did.
+    const syncIds = raw.map((r) => r.product_sync_id).filter(Boolean);
+    let fuelSyncIds = new Set();
+    if (syncIds.length) {
+      const placeholders = syncIds.map(() => '?').join(',');
+      try {
+        const fuelRows = db.prepare(`
+          SELECT p.sync_id FROM products p
+            JOIN categories c ON c.id = p.category_id
+           WHERE p.sync_id IN (${placeholders})
+             AND c.is_fuel = 1
+        `).all(...syncIds);
+        fuelSyncIds = new Set(fuelRows.map((r) => r.sync_id));
+      } catch (_) { /* ignore */ }
+    }
+    let fuelNames = new Set();
+    try {
+      const grades = db.prepare("SELECT name FROM fuel_grades WHERE COALESCE(status, 'Active') = 'Active'").all();
+      fuelNames = new Set(grades.map((g) => String(g.name || '').trim().toLowerCase()));
+    } catch (_) { /* ignore */ }
+    const items = raw.filter((r) => {
+      if (fuelSyncIds.has(r.product_sync_id)) return true;
+      const nm = String(r.product_name || '').trim().toLowerCase();
+      return nm && fuelNames.has(nm);
+    });
+    res.json({ items });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
