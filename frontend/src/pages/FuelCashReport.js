@@ -574,6 +574,7 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
   .lh .brand { display: flex; gap: 14px; align-items: center; }
   .lh img { height: 56px; width: auto; }
   .lh h1 { margin: 0; font-size: 20px; color: #0e7490; letter-spacing: 0.4px; }
+  .lh .branch { margin: 2px 0 0; font-size: 13px; font-weight: 800; color: #0f172a; letter-spacing: 0.5px; text-transform: uppercase; }
   .lh .sub { font-size: 10.5px; color: #475569; margin-top: 3px; }
   .lh .meta { text-align: right; font-size: 10.5px; color: #475569; }
   .lh .meta b { color: #0f172a; font-size: 13px; display: block; margin-bottom: 2px; letter-spacing: 0.3px; }
@@ -614,7 +615,8 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
     <div class="brand">
       ${logoUrl ? `<img src="${logoUrl}" alt="" onerror="this.style.display='none'" />` : ''}
       <div>
-        <h1>KELETE INVESTMENT LIMITED${(biz.branch_name || biz.business_name || biz.name) ? ` — ${(biz.branch_name || biz.business_name || biz.name).toString().toUpperCase()}` : ''}</h1>
+        <h1>KELETE INVESTMENT LIMITED</h1>
+        ${branchForTitle ? `<div class="branch">${branchForTitle}</div>` : ''}
         <div class="sub">${[biz.business_address || biz.address, biz.business_phone || biz.phone, biz.tpin ? 'TPIN: ' + biz.tpin : ''].filter(Boolean).join('  ·  ')}</div>
       </div>
     </div>
@@ -754,9 +756,21 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
         try {
           const w = f.contentWindow;
           w.focus();
+          // Chrome/Edge grab the PARENT window's document.title as the
+          // default filename on "Save as PDF", not the iframe's title.
+          // Swap it for the length of the print dialog so the user sees
+          // "Fuel Cash Report - DAY - 18 December 2026 - KELETE..." in
+          // the Save As box, then restore when the dialog closes.
+          const origTitle = document.title;
+          document.title = titleParts;
           setTimeout(() => {
             try { w.print(); } catch (_) { /* ignore */ }
-            setTimeout(() => { try { f.remove(); } catch (_) {} }, 1500);
+            // Restore after a tick; the print dialog captures the title
+            // synchronously, so even a short delay is enough.
+            setTimeout(() => {
+              try { document.title = origTitle; } catch (_) {}
+              try { f.remove(); } catch (_) {}
+            }, 1500);
           }, 250);
         } catch (_) { /* ignore */ }
       };
