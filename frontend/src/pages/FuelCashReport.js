@@ -481,11 +481,32 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
       totVarL += Number(d.variance || 0);
       totVarK += Number(d.variance || 0) * (priceByGrade[d.grade_id] || 0);
     }
-    const tankRows = (summary.tank_dips_detail || []).map(t => ({
-      code: (t.group_code ? `${t.group_code} (${t.tank_code})` : t.tank_code) || '—',
-      grade: t.grade_name || '—',
-      book: t.opening_dip != null ? (Number(t.opening_dip) + Number(t.deliveries || 0)) : null,
-      closing: t.closing_dip,
+    // Tanks are dipped per GROUP (plumbed tanks share fluid). Roll each
+    // group's member tanks into one line: label "A (T1+T4)", summed book
+    // and measured litres. Ungrouped tanks print as their own line.
+    const tankGroups = {};
+    for (const t of (summary.tank_dips_detail || [])) {
+      const key = t.group_code ? `G:${t.group_code}` : `T:${t.tank_code}`;
+      if (!tankGroups[key]) {
+        tankGroups[key] = {
+          label: t.group_code || t.tank_code || '—',
+          grade: t.grade_name || '—',
+          members: [],
+          book: null,
+          closing: null,
+        };
+      }
+      const g = tankGroups[key];
+      g.members.push(t.tank_code || '—');
+      const b = t.opening_dip != null ? (Number(t.opening_dip) + Number(t.deliveries || 0)) : null;
+      if (b != null) g.book = (g.book || 0) + b;
+      if (t.closing_dip != null) g.closing = (g.closing || 0) + Number(t.closing_dip);
+    }
+    const tankRows = Object.values(tankGroups).map(g => ({
+      code: g.members.length > 1 ? `${g.label} (${g.members.join('+')})` : g.label,
+      grade: g.grade,
+      book: g.book,
+      closing: g.closing,
     }));
 
     // Per-shift attendant rows so the printout mirrors what's on-screen.
@@ -514,12 +535,15 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
       return { s, gr, credit, onecard, mobile, swipes, other, expected, counted, vari, vCls };
     };
 
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Fuel Cash Report — ${dateStr}</title>
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title> </title>
 <style>
-  @page { size: A4; margin: 12mm 14mm; }
+  /* @page margin 0 pushes the browser-added URL, page title and date
+     off the paper (they only render inside the page margin). We add
+     our own padding on the body to keep the actual content inset. */
+  @page { size: A4; margin: 0; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
-  body { font-family: 'Segoe UI', -apple-system, Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 11.5px; line-height: 1.45; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  body { font-family: 'Segoe UI', -apple-system, Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 11.5px; line-height: 1.45; print-color-adjust: exact; -webkit-print-color-adjust: exact; padding: 12mm 14mm; }
   .lh { display: flex; align-items: center; justify-content: space-between; border-bottom: 3px solid #0e7490; padding-bottom: 10px; margin-bottom: 14px; }
   .lh .brand { display: flex; gap: 14px; align-items: center; }
   .lh img { height: 56px; width: auto; }
@@ -555,14 +579,16 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
   .shift-body table { margin-bottom: 0; }
   .sig { margin-top: 24px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 30px; }
   .sig .slot { border-top: 1px solid #94a3b8; padding-top: 4px; font-size: 9.5px; color: #64748b; text-align: center; }
-  .foot { margin-top: 14px; font-size: 9px; color: #94a3b8; text-align: center; border-top: 1px solid #e2e8f0; padding-top: 5px; }
+  .foot { margin-top: 14px; font-size: 9px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 6px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .foot .l { text-align: left; }
+  .foot .r { text-align: right; color: #94a3b8; }
   .avoidbreak { page-break-inside: avoid; }
 </style></head><body>
   <div class="lh">
     <div class="brand">
       ${logoUrl ? `<img src="${logoUrl}" alt="" onerror="this.style.display='none'" />` : ''}
       <div>
-        <h1>${(biz.business_name || biz.name || 'KELETE FILLING STATION').toString().toUpperCase()}</h1>
+        <h1>KELETE INVESTMENT LIMITED${(biz.branch_name || biz.business_name || biz.name) ? ` — ${(biz.branch_name || biz.business_name || biz.name).toString().toUpperCase()}` : ''}</h1>
         <div class="sub">${[biz.business_address || biz.address, biz.business_phone || biz.phone, biz.tpin ? 'TPIN: ' + biz.tpin : ''].filter(Boolean).join('  ·  ')}</div>
       </div>
     </div>
@@ -684,7 +710,10 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
     <div class="slot">Manager signature</div>
   </div>
 
-  <div class="foot">Printed ${printedAt} · ${scopeLabel} · Kelete Fuel Station Management</div>
+  <div class="foot">
+    <span class="l">Printed ${printedAt} · ${scopeLabel}</span>
+    <span class="r">Kelete Fuel Station Management</span>
+  </div>
 </body></html>`;
 
     // Hidden iframe approach: no popup blocker, no "screenshot of the live
