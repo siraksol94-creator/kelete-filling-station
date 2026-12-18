@@ -228,7 +228,11 @@ export default function TankLedger({ embedded = false } = {}) {
                         {isDip && dipParts ? (
                           <div style={{ fontSize: 12, lineHeight: 1.4 }}>
                             <div><strong>Variance:</strong> <span style={{ color: positive ? '#1e40af' : '#9a3412', fontWeight: 700 }}>{fmtSignedL(r.litres, 2)}</span></div>
-                            <div style={{ color: '#475569' }}>Measured <strong>{fmtL(dipParts.measured)}</strong> vs Book <strong>{fmtL(dipParts.book)}</strong>{dipParts.when ? ` · ${dipParts.when}` : ''}</div>
+                            <div style={{ color: '#475569' }}>
+                              Measured <strong>{fmtL(dipParts.measured)}</strong> vs Book <strong>{fmtL(dipParts.book)}</strong>
+                              {dipParts.tankCount > 1 && <span style={{ color: '#64748b' }}> ({dipParts.tankCount} tanks combined)</span>}
+                              {dipParts.when ? ` · ${dipParts.when}` : ''}
+                            </div>
                           </div>
                         ) : (r.notes || '—')}
                       </td>
@@ -254,13 +258,28 @@ export default function TankLedger({ embedded = false } = {}) {
 // The backend writes dip-adjustment notes like:
 //   "Dip adjustment 2026-12-17: measured 41500 vs book 40000"
 // or "DAY shift approval 2026-12-17: measured 41500 vs book 40000".
+// For a plumbed group the displayRows aggregator joins each member
+// tank's note with " · ", so the string carries MULTIPLE pairs — one
+// per tank. Sum them so the figure shown lines up with the aggregated
+// variance (+200 L on the group row = measured total − book total).
 // Pull measured + book out so the ledger shows them as proper figures.
 function parseDipNote(note) {
   if (!note) return null;
-  const m = /measured\s+([0-9]+(?:\.[0-9]+)?)\s+vs\s+book\s+([0-9]+(?:\.[0-9]+)?)/i.exec(String(note));
-  if (!m) return null;
+  const re = /measured\s+([0-9]+(?:\.[0-9]+)?)\s+vs\s+book\s+([0-9]+(?:\.[0-9]+)?)/gi;
+  let measured = 0, book = 0, hits = 0, m;
+  while ((m = re.exec(String(note))) !== null) {
+    measured += Number(m[1]);
+    book += Number(m[2]);
+    hits += 1;
+  }
+  if (!hits) return null;
   const whenMatch = /^(.*?)(?:\s*:\s*)/.exec(String(note));
-  return { measured: Number(m[1]), book: Number(m[2]), when: whenMatch ? whenMatch[1].trim() : '' };
+  return {
+    measured: Number(measured.toFixed(4)),
+    book: Number(book.toFixed(4)),
+    when: whenMatch ? whenMatch[1].trim() : '',
+    tankCount: hits,
+  };
 }
 
 function KeyStat({ label, value, highlight }) {
