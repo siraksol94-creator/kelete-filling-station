@@ -287,8 +287,7 @@ export default function FuelCashReport() {
                   const posBank  = Number(s.pos_bank || 0);
                   const mobileTotal = Number(ip.payment_mobile || 0) + posMomo;
                   const swipesTotal = Number(ip.payment_swipes || 0) + posBank;
-                  const otherAmt = Number(ip.payment_other || 0);   // "Other" tender (decision 2026-11-18)
-                  const nonCash = mobileTotal + swipesTotal + otherAmt + credit + onecard;
+                  const nonCash = mobileTotal + swipesTotal + credit + onecard;
                   const expected = Math.max(0, gross - nonCash);
                   const variance = Number(ip.payment_cash || 0) - expected;
                   const closed = s.status === 'Closed';
@@ -298,7 +297,7 @@ export default function FuelCashReport() {
                   const split = [
                     { k: 'Credit', v: credit, c: '#7c3aed' }, { k: '1Card', v: onecard, c: '#0e7490' },
                     { k: 'Mobile money', v: mobileTotal, c: '#ca8a04' }, { k: 'Swipes', v: swipesTotal, c: '#2563eb' },
-                    { k: 'Other', v: otherAmt, c: '#64748b' }, { k: 'Cash expected', v: expected, c: '#15803d' },
+                    { k: 'Cash expected', v: expected, c: '#15803d' },
                   ].filter(x => x.v > 0.004);
                   return (
                     <article key={s.id} className={`k-cr-card${locked ? ' is-locked' : ''}${closed ? '' : ' is-open'}`} onKeyDown={e => cardKeyDown(e, s)} aria-label={`${s.attendant_name}, shift ${s.id}`}>
@@ -327,7 +326,6 @@ export default function FuelCashReport() {
                           <FlowRow label="1Card tickets" hint="automatic" value={onecard} sign="−" />
                           <FlowRow label="Mobile money" hint={`${posMomo > 0 ? `+ ${fmtK(posMomo)} from the shop till · ` : ''}type the full amount received, even when a customer paid extra and got the difference back in cash`} sign="−" input value={ip.payment_mobile} onChange={set('payment_mobile')} locked={locked} />
                           <FlowRow label="Swipes" hint={posBank > 0 ? `+ ${fmtK(posBank)} from the shop till` : null} sign="−" input value={ip.payment_swipes} onChange={set('payment_swipes')} locked={locked} />
-                          <FlowRow label="Other" hint="vouchers etc." sign="−" input value={ip.payment_other} onChange={set('payment_other')} locked={locked} />
                           <FlowRow label="Cash that should be in hand" value={expected} total strong />
                         </div>
 
@@ -434,7 +432,7 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
   // panel updates as the operator types mobile/swipes/actual-cash per shift.
   const mobileMoney = liveOverride ? liveOverride.mobile : Number(deductions.mobile_money || 0);
   const swipesAmt   = liveOverride ? liveOverride.swipes : Number(deductions.swipes || 0);
-  const otherAmt    = liveOverride ? Number(liveOverride.other || 0) : Number(deductions.other || 0);
+  const otherAmt    = 0;  // "Other" tender removed from UI 2026-12-18 — we don't use it.
   const cashInHand  = liveOverride ? liveOverride.cash   : Number(totals.cash_in_hand || 0);
   const posGross    = liveOverride ? Number(liveOverride.posGross || 0)  : 0;
   const posCredit   = liveOverride ? Number(liveOverride.posCredit || 0) : 0;
@@ -644,7 +642,7 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
           <thead><tr>
             <th>Shift</th><th>Attendant</th><th>Status</th>
             <th class="n">Gross</th><th class="n">Credit</th><th class="n">1Card</th>
-            <th class="n">Mobile</th><th class="n">Swipes</th><th class="n">Other</th>
+            <th class="n">Mobile</th><th class="n">Swipes</th>
             <th class="n">Expected</th><th class="n">Counted</th><th class="n">Variance</th>
           </tr></thead>
           <tbody>
@@ -657,7 +655,6 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
               <td class="n">${x.onecard > 0 ? fmtK(x.onecard) : '—'}</td>
               <td class="n">${x.mobile > 0 ? fmtK(x.mobile) : '—'}</td>
               <td class="n">${x.swipes > 0 ? fmtK(x.swipes) : '—'}</td>
-              <td class="n">${x.other > 0 ? fmtK(x.other) : '—'}</td>
               <td class="n"><b>${fmtK(x.expected)}</b></td>
               <td class="n">${fmtK(x.counted)}</td>
               <td class="n ${x.vCls}">${(x.vari >= 0 ? '+' : '') + fmtK(x.vari)}</td>
@@ -715,7 +712,6 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
           <tr><td>1Card tickets</td><td class="n">−${fmtK(onecardTotal)}</td></tr>
           <tr><td>Mobile money</td><td class="n">−${fmtK(mobileMoney)}</td></tr>
           <tr><td>Swipes</td><td class="n">−${fmtK(swipesAmt)}</td></tr>
-          <tr><td>Other</td><td class="n">−${fmtK(otherAmt)}</td></tr>
           <tr class="tot"><td>Cash that should be in hand</td><td class="n">${fmtK(expectedCash)}</td></tr>
         </tbody>
       </table>
@@ -938,7 +934,6 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
           <div style={colTitle}>Deductions &amp; Cash</div>
           <div style={line}><span>Swipes</span><span>{fmtK(swipesAmt)}</span></div>
           <div style={line}><span>Mobile Money</span><span>{fmtK(mobileMoney)}</span></div>
-          <div style={line}><span>Other</span><span>{fmtK(otherAmt)}</span></div>
 
           <div style={{ ...line, marginTop: 6, color: '#475569', fontWeight: 600 }}><span>Engen 1Card</span><span>{fmtK(onecardTotal)}</span></div>
           {onecards.map((c, i) => (
