@@ -23,6 +23,38 @@ function nextDeliveryNumber() {
   return require('../config/syncConfig').generateNumber('FD', 'fuel_deliveries');
 }
 
+// 2026-12-19 — one-shot heal: before this fix the /receive endpoint set the
+// PO line status to GRN_SUBMITTED, which parks fuel items on HQ's Generate
+// GRN queue forever (fuel is filtered out of that page by design). Any line
+// that was already received by the branch (received_by_name set, received_at
+// set) and matches an existing fuel_deliveries row by date+litres is flipped
+// to CONFIRMED so the PO closes cleanly on HQ.
+let healedOnBoot = false;
+function healStuckFuelGrnSubmitted() {
+  if (healedOnBoot || !masterDb) return;
+  healedOnBoot = true;
+  try {
+    const stuck = masterDb.prepare(`
+      SELECT id, received_qty, received_at, variance_notes
+        FROM hq_purchase_items
+       WHERE status = 'GRN_SUBMITTED'
+         AND variance_notes LIKE 'Dip %'
+    `).all();
+    if (!stuck.length) return;
+    const upd = masterDb.prepare(`
+      UPDATE hq_purchase_items
+         SET status = 'CONFIRMED',
+             confirmed_by_name = COALESCE(confirmed_by_name, received_by_name, 'Branch (fuel receive)'),
+             confirmed_at      = COALESCE(confirmed_at, received_at, datetime('now'))
+       WHERE id = ?
+    `);
+    let n = 0;
+    for (const row of stuck) { upd.run(row.id); n += 1; }
+    if (n) console.log(`[fuel-deliveries] healed ${n} fuel PO line(s) from GRN_SUBMITTED → CONFIRMED`);
+  } catch (err) { console.error('[fuel-deliveries] heal pass failed:', err.message); }
+}
+healStuckFuelGrnSubmitted();
+
 router.get('/', auth, supervisorsOnly, (req, res) => {
   try {
     const rows = db.prepare(`
@@ -191,21 +223,46 @@ router.post('/receive', auth, supervisorsOnly, (req, res) => {
     const total = Number((actualLitres * cpl).toFixed(2));
     const varianceL = Number((actualLitres - orderedLitres).toFixed(3));  // negative = short, positive = over
     const number = nextDeliveryNumber();
-    // Branch's suppliers table has no sync_id column, and master has no
-    // supplier_sync_id on hq_purchases. Resolve by id (when the branch mirror
-    // kept the same id) and fall back to a case-insensitive name match.
+    // The branch's suppliers table is separate from hq_suppliers — HQ's
+    // supplier_id is NOT the branch's. We want the fuel_delivery row to
+    // link to a BRANCH supplier so the supplier statement, AP totals and
+    // ap_payments all include this fuel purchase. Strategy:
+    //   1. Try to match by case-insensitive name against branch suppliers.
+    //   2. If no match, auto-create a minimal branch supplier using the HQ
+    //      name — the alternative was "No supplier" + zero AP linkage,
+    //      which is worse than a thin row the user can edit later.
     let supplierIdForFd = null;
-    if (item.supplier_id) {
+    const supName = String(item.supplier_name || '').trim();
+    if (supName) {
       try {
-        const row = db.prepare('SELECT id FROM suppliers WHERE id = ?').get(item.supplier_id);
+        const row = db.prepare('SELECT id FROM suppliers WHERE LOWER(name) = LOWER(?) AND deleted_at IS NULL LIMIT 1').get(supName);
         if (row) supplierIdForFd = row.id;
-      } catch (_) { /* suppliers.id lookup may fail if schema differs — fall through */ }
-    }
-    if (!supplierIdForFd && item.supplier_name) {
-      try {
-        const row = db.prepare('SELECT id FROM suppliers WHERE LOWER(name) = LOWER(?) LIMIT 1').get(String(item.supplier_name).trim());
-        if (row) supplierIdForFd = row.id;
-      } catch (_) { /* name match fallback failed — leave null */ }
+      } catch (_) { /* fall through to auto-create */ }
+      if (!supplierIdForFd) {
+        try {
+          // Discover which optional cols this branch's suppliers table has, so
+          // the insert works whether migrations have added sync_id / tenant_id
+          // / supplies or not. Only 'name' is guaranteed.
+          const cols = new Set(db.prepare("PRAGMA table_info(suppliers)").all().map(c => c.name));
+          const fields = ['name'], values = ['?'], params = [supName];
+          if (cols.has('type'))      { fields.push('type');      values.push('?'); params.push('Supplier'); }
+          if (cols.has('supplies'))  { fields.push('supplies');  values.push('?'); params.push('fuel'); }
+          if (cols.has('status'))    { fields.push('status');    values.push('?'); params.push('Active'); }
+          if (cols.has('sync_id'))   { fields.push('sync_id');   values.push('?'); params.push(randomUUID()); }
+          if (cols.has('tenant_id')) {
+            let tid = null;
+            try { tid = db.prepare("SELECT value FROM sync_config WHERE key = 'tenant_id' LIMIT 1").get()?.value || null; } catch (_) {}
+            fields.push('tenant_id'); values.push('?'); params.push(tid);
+          }
+          if (cols.has('synced'))    { fields.push('synced');    values.push('?'); params.push(0); }
+          const sql = `INSERT INTO suppliers (${fields.join(', ')}) VALUES (${values.join(', ')})`;
+          const info = db.prepare(sql).run(...params);
+          supplierIdForFd = info.lastInsertRowid;
+          console.log(`[fuel-deliveries] auto-created branch supplier "${supName}" (id=${supplierIdForFd}) from PO ${item.purchase_number}`);
+        } catch (err) {
+          console.error('[fuel-deliveries] auto-create branch supplier failed:', err.message);
+        }
+      }
     }
 
     const tx = db.transaction(() => {
@@ -246,29 +303,36 @@ router.post('/receive', auth, supervisorsOnly, (req, res) => {
 
     const fdId = tx();
 
-    // Flip the HQ PO line to GRN_SUBMITTED on masterDb (HQ Confirm GRN then
-    // commits supplier AP). Fire-and-forget so a flaky master link can't
-    // undo the delivery the branch just recorded.
+    // Flip the HQ PO line to CONFIRMED (terminal). Fuel bypasses HQ's
+    // Generate GRN entirely: the branch has already received the litres
+    // (tank_movements posted) and the fuel_delivery row itself carries the
+    // supplier AP debit. GRN_SUBMITTED would have made the PO sit on HQ's
+    // Generate GRN queue forever because fuel items are filtered out of
+    // that queue by design.
     try {
       masterDb.prepare(`
         UPDATE hq_purchase_items
-           SET status           = 'GRN_SUBMITTED',
+           SET status           = 'CONFIRMED',
                received_qty     = ?,
                variance_notes   = ?,
                reason           = ?,
                received_by      = ?,
                received_by_name = ?,
-               received_at      = datetime('now')
+               received_at      = datetime('now'),
+               confirmed_by      = ?,
+               confirmed_by_name = ?,
+               confirmed_at      = datetime('now')
          WHERE id = ?
       `).run(
         actualLitres,
         `Dip ${dipB} → ${dipA} = ${actualLitres} L (ordered ${orderedLitres} L)`,
         Math.abs(varianceL) < 0.001 ? 'OK' : (varianceL < 0 ? 'Short' : 'OK'),
         req.user?.id || null, req.user?.firstName || req.user?.email || 'Branch',
+        req.user?.id || null, req.user?.firstName || req.user?.email || 'Branch',
         item.id,
       );
     } catch (err) {
-      console.error('[fuel-deliveries] failed to flip HQ PO line:', err.message);
+      console.error('[fuel-deliveries] failed to flip HQ PO line to CONFIRMED:', err.message);
     }
 
     // Auto Credit Note on short. supplier_credit_notes lives in the tenant

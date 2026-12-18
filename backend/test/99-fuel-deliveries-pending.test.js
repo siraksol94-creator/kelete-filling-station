@@ -97,12 +97,19 @@ test('/receive records the delivery, posts tank movement, flips PO line status',
   const vol = db.prepare('SELECT current_volume AS v FROM tanks WHERE id = ?').get(fuel.t1.id).v;
   assert.equal(vol, 19950, 'tank volume should now be 10,000 + 9,950');
 
-  // PO line flipped on masterDB
+  // PO line is CONFIRMED on masterDB (fuel skips HQ Generate GRN)
   const { masterDb } = require('../config/masterDb');
   const after = masterDb.prepare('SELECT status, received_qty, reason FROM hq_purchase_items WHERE id = ?').get(line.hq_purchase_item_id);
-  assert.equal(after.status, 'GRN_SUBMITTED');
+  assert.equal(after.status, 'CONFIRMED');
   assert.equal(Number(after.received_qty), 9950);
   assert.equal(after.reason, 'Short');
+
+  // The branch supplier was auto-created from the HQ PO's supplier_name
+  // ("Test Supplier" in seedMasterPo) and linked to the fuel_delivery row.
+  const fd = db.prepare('SELECT supplier_id FROM fuel_deliveries WHERE delivery_number = ?').get(r.body.delivery.delivery_number);
+  assert.ok(fd.supplier_id, 'fuel_deliveries.supplier_id must be set (needed for AP)');
+  const sup = db.prepare('SELECT name FROM suppliers WHERE id = ?').get(fd.supplier_id);
+  assert.equal(String(sup.name).toLowerCase(), 'test supplier');
 
   // Line no longer shows up on /pending
   const pending2 = await app.request('GET', '/api/fuel-deliveries/pending', { token: T(), headers: hdr });
