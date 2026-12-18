@@ -7,12 +7,13 @@
 //
 // "current branch" derivation matches StockTransfers: HQ X-Branch when
 // on bare keletezm.com, otherwise the host's first subdomain.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { FiRefreshCw, FiCheckCircle, FiInbox, FiClock, FiXCircle } from 'react-icons/fi';
 import { PageHero } from '../ux/ForecourtKit';
 import {
   isHqHost, getHqBranch, getHqPurchaseIncoming, branchRejectPo, getProducts, getBranchSlug
 } from '../services/api';
+import { getFuelGrades } from '../services/fuelApi';
 import ReceiptConfirmationModal from '../components/ReceiptConfirmationModal';
 
 function currentBranchSlug() {
@@ -45,10 +46,38 @@ export default function IncomingStock() {
   // v1.13.91 — 'pending' = live queue (AWAITING_GRN + GRN_SUBMITTED);
   //            'history' = read-only past rows (CONFIRMED / REJECTED / etc).
   const [tab, setTab] = useState('pending');
+  // 2026-12-19 Phase 3 — fuel items on HQ POs are received through the Fuel
+  // Deliveries page (tank + dip reading), NOT the normal Confirm Received
+  // GRN flow. We filter them out here so they only ever appear in one place.
+  const [fuelGradeNames, setFuelGradeNames] = useState(new Set());
 
   useEffect(() => {
     getProducts().then(r => setProducts(r.data || [])).catch(() => {});
+    // The branch's fuel grades (PETROL / DIESEL / …) are the fallback match
+    // when a product row hasn't reached this branch yet.
+    getFuelGrades().then(r => {
+      const names = (r.data || []).map(g => String(g.name || '').trim().toLowerCase()).filter(Boolean);
+      setFuelGradeNames(new Set(names));
+    }).catch(() => {});
   }, []);
+
+  // Fuel product_sync_ids on this branch — products in an is_fuel category.
+  const fuelSyncIds = useMemo(() => {
+    const s = new Set();
+    for (const p of products) {
+      if (!p) continue;
+      const isFuel = p.category_is_fuel === 1 || p.category_is_fuel === true || p.is_fuel === 1 || p.is_fuel === true;
+      if (isFuel && p.sync_id) s.add(p.sync_id);
+    }
+    return s;
+  }, [products]);
+  // A line is fuel if it matches a fuel product_sync_id on this branch OR
+  // its product_name matches one of the branch's active fuel grade names.
+  const isFuelLine = useMemo(() => (it) => {
+    if (it?.product_sync_id && fuelSyncIds.has(it.product_sync_id)) return true;
+    const nm = String(it?.product_name || '').trim().toLowerCase();
+    return nm && fuelGradeNames.has(nm);
+  }, [fuelSyncIds, fuelGradeNames]);
 
   const refresh = async () => {
     if (!slug) return;
@@ -174,9 +203,11 @@ export default function IncomingStock() {
           <p style={{ color: '#64748b', fontStyle: 'italic' }}><FiInbox /> No pending incoming stock.</p>
         ) : (
           (() => {
+            // Phase 3 (2026-12-19): skip fuel lines — they belong on Fuel Deliveries.
+            const nonFuel = items.filter(it => !isFuelLine(it));
             const groups = [];
             const byPo = new Map();
-            for (const it of items) {
+            for (const it of nonFuel) {
               const key = it.purchase_sync_id || it.purchase_number || `i${it.id}`;
               if (!byPo.has(key)) {
                 const g = {
@@ -192,6 +223,9 @@ export default function IncomingStock() {
                 groups.push(g);
               }
               byPo.get(key).items.push(it);
+            }
+            if (groups.length === 0) {
+              return <p style={{ color: '#64748b', fontStyle: 'italic' }}><FiInbox /> No pending incoming stock.</p>;
             }
 
             return groups.map(g => {

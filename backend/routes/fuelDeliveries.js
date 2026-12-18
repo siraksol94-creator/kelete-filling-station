@@ -51,20 +51,32 @@ router.get('/pending', auth, supervisorsOnly, (req, res) => {
   try {
     const debug = String(req.query.debug || '') === '1';
     const diag = { slug: null, masterDb: !!masterDb, raw: 0, syncIds: 0, fuelSyncIds: 0, fuelNames: 0, items: 0 };
-    if (!masterDb) { if (debug) return res.json({ items: [], diag }); return res.json({ items: [] }); }
+    if (!masterDb) {
+      console.warn('[fuel-deliveries] /pending: masterDb not available');
+      if (debug) return res.json({ items: [], diag });
+      return res.json({ items: [] });
+    }
     const slug = hostSlug(req);
     diag.slug = slug;
-    if (!slug) { if (debug) return res.json({ items: [], diag }); return res.json({ items: [] }); }
+    if (!slug) {
+      console.warn('[fuel-deliveries] /pending: no slug on request');
+      if (debug) return res.json({ items: [], diag });
+      return res.json({ items: [] });
+    }
     // Step 1 — every PO line awaiting this branch (masterDb is authoritative
     // for hq_purchase_items). is_fuel lives on the branch's own categories
     // table, so we can't filter here.
+    // hq_purchases has supplier_id + supplier_name only — NO supplier_sync_id
+    // column exists on master.db (see routes/hqSuppliers.js:420). Any SELECT
+    // that reads p.supplier_sync_id throws "no such column" and the endpoint
+    // silently returned 500 to the frontend, which is why the strip was empty.
     const raw = masterDb.prepare(`
       SELECT i.id AS hq_purchase_item_id,
              i.purchase_id, i.purchase_sync_id, i.sync_id AS item_sync_id,
              i.product_sync_id, i.product_name, i.unit,
              i.dispatched_qty AS ordered_litres,
              i.cost_price,
-             p.purchase_number, p.supplier_id, p.supplier_name, p.supplier_sync_id,
+             p.purchase_number, p.supplier_id, p.supplier_name,
              p.date AS purchase_date, p.invoice_number
         FROM hq_purchase_items i
         JOIN hq_purchases p ON (p.sync_id = i.purchase_sync_id
@@ -76,7 +88,11 @@ router.get('/pending', auth, supervisorsOnly, (req, res) => {
     `).all(slug);
 
     diag.raw = raw.length;
-    if (raw.length === 0) { if (debug) return res.json({ items: [], diag }); return res.json({ items: [] }); }
+    if (raw.length === 0) {
+      console.log(`[fuel-deliveries] /pending slug=${slug} raw=0 (no AWAITING_GRN lines for this branch)`);
+      if (debug) return res.json({ items: [], diag });
+      return res.json({ items: [] });
+    }
 
     // Step 2 — mark a line as fuel if either:
     //   (a) the product_sync_id resolves to a product whose category has
@@ -113,9 +129,13 @@ router.get('/pending', auth, supervisorsOnly, (req, res) => {
     diag.fuelNames = fuelNames.size;
     diag.items = items.length;
     diag.sample = raw.slice(0, 3).map((r) => ({ product_sync_id: r.product_sync_id, product_name: r.product_name }));
+    console.log(`[fuel-deliveries] /pending slug=${slug} raw=${raw.length} fuelSyncIds=${fuelSyncIds.size} fuelNames=${fuelNames.size} items=${items.length}`);
     if (debug) return res.json({ items, diag });
     res.json({ items });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) {
+    console.error('[fuel-deliveries] /pending failed:', e.message);
+    res.status(500).json({ error: e.message });
+  }
 });
 
 router.post('/receive', auth, supervisorsOnly, (req, res) => {
@@ -136,7 +156,7 @@ router.post('/receive', auth, supervisorsOnly, (req, res) => {
     const actualLitres = Number((dipA - dipB).toFixed(3));
 
     const item = masterDb.prepare(`
-      SELECT i.*, p.purchase_number, p.supplier_id, p.supplier_sync_id, p.supplier_name,
+      SELECT i.*, p.purchase_number, p.supplier_id, p.supplier_name,
              p.date AS purchase_date
         FROM hq_purchase_items i
         JOIN hq_purchases p ON (p.sync_id = i.purchase_sync_id
@@ -158,9 +178,22 @@ router.post('/receive', auth, supervisorsOnly, (req, res) => {
     const total = Number((actualLitres * cpl).toFixed(2));
     const varianceL = Number((actualLitres - orderedLitres).toFixed(3));  // negative = short, positive = over
     const number = nextDeliveryNumber();
-    const supplierLocal = item.supplier_id ? db.prepare('SELECT id FROM suppliers WHERE id = ? AND deleted_at IS NULL').get(item.supplier_id) : null;
-    const supplierSyncLocal = item.supplier_sync_id ? db.prepare('SELECT id FROM suppliers WHERE sync_id = ? AND deleted_at IS NULL').get(item.supplier_sync_id) : null;
-    const supplierIdForFd = supplierLocal?.id || supplierSyncLocal?.id || null;
+    // Branch's suppliers table has no sync_id column, and master has no
+    // supplier_sync_id on hq_purchases. Resolve by id (when the branch mirror
+    // kept the same id) and fall back to a case-insensitive name match.
+    let supplierIdForFd = null;
+    if (item.supplier_id) {
+      try {
+        const row = db.prepare('SELECT id FROM suppliers WHERE id = ?').get(item.supplier_id);
+        if (row) supplierIdForFd = row.id;
+      } catch (_) { /* suppliers.id lookup may fail if schema differs — fall through */ }
+    }
+    if (!supplierIdForFd && item.supplier_name) {
+      try {
+        const row = db.prepare('SELECT id FROM suppliers WHERE LOWER(name) = LOWER(?) LIMIT 1').get(String(item.supplier_name).trim());
+        if (row) supplierIdForFd = row.id;
+      } catch (_) { /* name match fallback failed — leave null */ }
+    }
 
     const tx = db.transaction(() => {
       const info = db.prepare(`
@@ -235,18 +268,20 @@ router.post('/receive', auth, supervisorsOnly, (req, res) => {
       try {
         const varianceValue = Number((Math.abs(varianceL) * cpl).toFixed(2));
         const cnNum = syncConfig.generateNumber('SCN', 'supplier_credit_notes');
-        const cnSyncId = randomUUID();
+        // supplier_credit_notes only has: credit_note_number, date, supplier_id,
+        // reason, reference, amount, notes, created_by (base) + supplier_sync_id
+        // + grn_sync_id (added by migration). No sync_id/synced columns.
         db.prepare(`
           INSERT INTO supplier_credit_notes (
-            credit_note_number, date, supplier_id, supplier_sync_id, reason,
+            credit_note_number, date, supplier_id, reason,
             reference, amount, notes, grn_sync_id, created_by,
-            sync_id, synced, created_at, updated_at
-          ) VALUES (?, DATE('now'), ?, ?, 'Short delivery', ?, ?, ?, NULL, ?, ?, 0, datetime('now'), datetime('now'))
-        `).run(cnNum, supplierIdForFd, item.supplier_sync_id || null,
+            created_at, updated_at
+          ) VALUES (?, DATE('now'), ?, 'Short delivery', ?, ?, ?, NULL, ?, datetime('now'), datetime('now'))
+        `).run(cnNum, supplierIdForFd,
                `PO ${item.purchase_number} · FD ${number}`,
                varianceValue,
                `Short on fuel delivery: ordered ${orderedLitres} L, dipped ${actualLitres} L (${Math.abs(varianceL)} L @ K${cpl}).`,
-               req.user?.id || null, cnSyncId);
+               req.user?.id || null);
         autoNote = { kind: 'credit_note', number: cnNum, amount: varianceValue };
       } catch (err) { console.error('[fuel-deliveries] auto CN failed:', err.message); }
     }
