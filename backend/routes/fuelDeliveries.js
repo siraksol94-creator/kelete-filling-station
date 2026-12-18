@@ -49,9 +49,12 @@ router.get('/', auth, supervisorsOnly, (req, res) => {
 // the supplier. An over → auto Debit Note.
 router.get('/pending', auth, supervisorsOnly, (req, res) => {
   try {
-    if (!masterDb) return res.json({ items: [] });
+    const debug = String(req.query.debug || '') === '1';
+    const diag = { slug: null, masterDb: !!masterDb, raw: 0, syncIds: 0, fuelSyncIds: 0, fuelNames: 0, items: 0 };
+    if (!masterDb) { if (debug) return res.json({ items: [], diag }); return res.json({ items: [] }); }
     const slug = hostSlug(req);
-    if (!slug) return res.json({ items: [] });
+    diag.slug = slug;
+    if (!slug) { if (debug) return res.json({ items: [], diag }); return res.json({ items: [] }); }
     // Step 1 — every PO line awaiting this branch (masterDb is authoritative
     // for hq_purchase_items). is_fuel lives on the branch's own categories
     // table, so we can't filter here.
@@ -72,7 +75,8 @@ router.get('/pending', auth, supervisorsOnly, (req, res) => {
        LIMIT 500
     `).all(slug);
 
-    if (raw.length === 0) return res.json({ items: [] });
+    diag.raw = raw.length;
+    if (raw.length === 0) { if (debug) return res.json({ items: [], diag }); return res.json({ items: [] }); }
 
     // Step 2 — mark a line as fuel if either:
     //   (a) the product_sync_id resolves to a product whose category has
@@ -104,6 +108,12 @@ router.get('/pending', auth, supervisorsOnly, (req, res) => {
       const nm = String(r.product_name || '').trim().toLowerCase();
       return nm && fuelNames.has(nm);
     });
+    diag.syncIds = syncIds.length;
+    diag.fuelSyncIds = fuelSyncIds.size;
+    diag.fuelNames = fuelNames.size;
+    diag.items = items.length;
+    diag.sample = raw.slice(0, 3).map((r) => ({ product_sync_id: r.product_sync_id, product_name: r.product_name }));
+    if (debug) return res.json({ items, diag });
     res.json({ items });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
