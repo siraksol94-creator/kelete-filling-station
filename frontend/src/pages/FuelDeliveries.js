@@ -334,56 +334,58 @@ export default function FuelDeliveries() {
                 <h3 style={{ margin: 0 }}>Receive fuel delivery</h3>
                 <button onClick={() => setReceive(null)} style={S.iconBtn} aria-label="Close"><FiX /></button>
               </div>
-              <form onSubmit={submitReceive} style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <div style={{ padding: 10, background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 8, fontSize: 13 }}>
-                  <div><strong>{po.product_name}</strong> · PO {po.purchase_number}</div>
-                  <div style={{ color: '#475569', fontSize: 12, marginTop: 2 }}>
-                    {po.supplier_name || 'No supplier'} · ordered {fmtL(po.ordered_litres)} @ K{Number(po.cost_price || 0).toFixed(4)}/L
-                  </div>
-                </div>
-                <label><span>Tank *</span>
-                  <select value={receive.tank_id} onChange={(e) => setReceive({ ...receive, tank_id: e.target.value })} required>
-                    <option value="">— pick the tank —</option>
-                    {tanks.filter((t) => String(t.status || '').toLowerCase() === 'active').map((t) => (
-                      <option key={t.id} value={t.id}>{t.code}{t.name ? ` · ${t.name}` : ''}{t.grade_name ? ` (${t.grade_name})` : ''}</option>
-                    ))}
-                  </select>
-                </label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <label><span>Dip before (L) *</span>
-                    <NumberField value={receive.dip_before} onChange={(v) => setReceive({ ...receive, dip_before: v })} placeholder="0.00" />
-                  </label>
-                  <label><span>Dip after (L) *</span>
-                    <NumberField value={receive.dip_after} onChange={(v) => setReceive({ ...receive, dip_after: v })} placeholder="0.00" />
-                  </label>
-                </div>
-                <div style={{ padding: 10, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 13, display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-                  <div>
-                    <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.4 }}>Actual litres</div>
-                    <div className="k-fc-num" style={{ fontSize: 18, fontWeight: 800 }}>{actual ? fmtL(actual) : '—'}</div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.4 }}>Variance</div>
-                    <div className="k-fc-num" style={{ fontSize: 18, fontWeight: 800, color: vcol }}>
-                      {actual ? `${variance > 0 ? '+' : ''}${fmtL(variance)}` : '—'}
+              <form onSubmit={submitReceive}>
+                <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div style={{ padding: 10, background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 8, fontSize: 13 }}>
+                    <div><strong>{po.product_name}</strong> · PO {po.purchase_number}</div>
+                    <div style={{ color: '#475569', fontSize: 12, marginTop: 2 }}>
+                      {po.supplier_name || 'No supplier'} · ordered {fmtL(po.ordered_litres)} @ K{Number(po.cost_price || 0).toFixed(4)}/L
                     </div>
-                    {actual && Math.abs(variance) >= 0.5 && (
-                      <div style={{ fontSize: 11, color: vcol }}>
-                        {variance < 0
-                          ? `short → auto CN K${Math.abs(varianceK)}`
-                          : `over → raise DN K${Math.abs(varianceK)} if kept`}
-                      </div>
-                    )}
                   </div>
+                  <label style={S.lbl}>Tank *
+                    <select value={receive.tank_id} onChange={(e) => setReceive({ ...receive, tank_id: e.target.value })} required style={S.input}>
+                      <option value="">— pick the tank —</option>
+                      {tanks.filter((t) => String(t.status || '').toLowerCase() === 'active').map((t) => (
+                        <option key={t.id} value={t.id}>{t.code}{t.name ? ` · ${t.name}` : ''}{t.grade_name ? ` (${t.grade_name})` : ''}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                    <label style={S.lbl}>Dip before (L) *
+                      <NumberField value={receive.dip_before} onChange={(v) => setReceive({ ...receive, dip_before: v })} placeholder="0.00" style={S.input} suffix="L" />
+                    </label>
+                    <label style={S.lbl}>Dip after (L) *
+                      <NumberField value={receive.dip_after} onChange={(v) => setReceive({ ...receive, dip_after: v })} placeholder="0.00" style={S.input} suffix="L" />
+                    </label>
+                  </div>
+                  <div style={{ padding: 10, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 13, display: 'flex', justifyContent: 'space-between', gap: 10 }}>
+                    <div>
+                      <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.4 }}>Actual litres</div>
+                      <div className="k-fc-num" style={{ fontSize: 18, fontWeight: 800 }}>{actual ? fmtL(actual) : '—'}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.4 }}>Variance</div>
+                      <div className="k-fc-num" style={{ fontSize: 18, fontWeight: 800, color: vcol }}>
+                        {actual ? `${variance > 0 ? '+' : ''}${fmtL(variance)}` : '—'}
+                      </div>
+                      {actual && Math.abs(variance) >= 0.5 && (
+                        <div style={{ fontSize: 11, color: vcol }}>
+                          {variance < 0
+                            ? `short → auto CN K${Math.abs(varianceK)}`
+                            : `over → raise DN K${Math.abs(varianceK)} if kept`}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <label style={S.lbl}>Invoice number
+                    <input type="text" value={receive.invoice_number} onChange={(e) => setReceive({ ...receive, invoice_number: e.target.value })} placeholder="supplier invoice #" style={S.input} />
+                  </label>
+                  <label style={S.lbl}>Notes
+                    <input type="text" value={receive.notes} onChange={(e) => setReceive({ ...receive, notes: e.target.value })} placeholder="optional" style={S.input} />
+                  </label>
+                  {recMsg && <div style={S.errBox}>{recMsg}</div>}
                 </div>
-                <label><span>Invoice number</span>
-                  <input type="text" value={receive.invoice_number} onChange={(e) => setReceive({ ...receive, invoice_number: e.target.value })} placeholder="supplier invoice #" />
-                </label>
-                <label><span>Notes</span>
-                  <input type="text" value={receive.notes} onChange={(e) => setReceive({ ...receive, notes: e.target.value })} placeholder="optional" />
-                </label>
-                {recMsg && <div style={{ color: '#b91c1c', fontSize: 13 }}>{recMsg}</div>}
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <div style={S.modalFooter}>
                   <button type="button" onClick={() => setReceive(null)} style={S.btnSecondary}>Cancel</button>
                   <button type="submit" style={{ ...S.btnPrimary, background: '#0e7490' }}>Save Delivery</button>
                 </div>
