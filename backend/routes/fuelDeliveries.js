@@ -23,53 +23,6 @@ function nextDeliveryNumber() {
   return require('../config/syncConfig').generateNumber('FD', 'fuel_deliveries');
 }
 
-// 2026-12-19 — one-shot heal: earlier passes wrote fuel receives first as
-// GRN_SUBMITTED and then as CONFIRMED, both wrong. Fuel goes through the
-// regular HQ Generate GRN flow like any other item (the user gets a GRN
-// number, supplier AP posts through the GRN). Flip every prior fuel-receive
-// line (variance_notes starts with "Dip ") back to RECEIPT_REPORTED and
-// stamp confirmed_at_branch on its PO so HQ Generate GRN picks it up.
-let healedOnBoot = false;
-function healFuelReceivesIntoGrnQueue() {
-  if (healedOnBoot || !masterDb) return;
-  healedOnBoot = true;
-  try {
-    const stuck = masterDb.prepare(`
-      SELECT id, purchase_sync_id, received_at, received_by, received_by_name, status, destination_slug
-        FROM hq_purchase_items
-       WHERE status IN ('GRN_SUBMITTED', 'CONFIRMED')
-         AND variance_notes LIKE 'Dip %'
-    `).all();
-    if (!stuck.length) return;
-    const updItem = masterDb.prepare(`
-      UPDATE hq_purchase_items
-         SET status = 'RECEIPT_REPORTED'
-       WHERE id = ?
-    `);
-    const stampHeader = masterDb.prepare(`
-      UPDATE hq_purchases
-         SET confirmed_by_branch       = COALESCE(confirmed_by_branch, ?),
-             confirmed_by_branch_name  = COALESCE(confirmed_by_branch_name, ?),
-             confirmed_at_branch       = COALESCE(confirmed_at_branch, ?, datetime('now')),
-             confirmed_branch_slug     = COALESCE(confirmed_branch_slug, ?)
-       WHERE sync_id = ?
-    `);
-    let n = 0;
-    const stampedPurchases = new Set();
-    for (const row of stuck) {
-      updItem.run(row.id);
-      if (row.purchase_sync_id && !stampedPurchases.has(row.purchase_sync_id)) {
-        stampHeader.run(row.received_by || null, row.received_by_name || 'Branch (fuel receive)',
-                        row.received_at || null, row.destination_slug || null,
-                        row.purchase_sync_id);
-        stampedPurchases.add(row.purchase_sync_id);
-      }
-      n += 1;
-    }
-    if (n) console.log(`[fuel-deliveries] healed ${n} fuel PO line(s) back to RECEIPT_REPORTED (visible on HQ Generate GRN)`);
-  } catch (err) { console.error('[fuel-deliveries] heal pass failed:', err.message); }
-}
-healFuelReceivesIntoGrnQueue();
 
 router.get('/', auth, supervisorsOnly, (req, res) => {
   try {
