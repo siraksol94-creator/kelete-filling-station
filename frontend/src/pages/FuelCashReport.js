@@ -535,7 +535,22 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
       return { s, gr, credit, onecard, mobile, swipes, other, expected, counted, vari, vCls };
     };
 
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title> </title>
+    // The browser uses <title> as the default filename on "Save as PDF".
+    // @page margin:0 keeps it off the printed paper, so a verbose title
+    // here is safe: it gives the saved file a unique, searchable name
+    // like "Fuel Cash Report - DAY - 18 December 2026 - KELETE INVESTMENT
+    // LIMITED - LUMUMBA.pdf". File names can't contain /:*?"<>| so we
+    // strip those; everything else (dashes, spaces, letters) is fine.
+    const branchForTitle = (biz.branch_name || biz.business_name || biz.name || '').toString().toUpperCase();
+    const titleParts = [
+      'Fuel Cash Report',
+      scopeLabel.toUpperCase().replace(' SHIFT', ''),
+      dateStr,
+      'KELETE INVESTMENT LIMITED',
+      branchForTitle,
+    ].filter(Boolean).join(' - ').replace(/[\\/:*?"<>|]/g, '');
+
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${titleParts}</title>
 <style>
   /* @page margin 0 pushes the browser-added URL, page title and date
      off the paper (they only render inside the page margin). We add
