@@ -60,6 +60,10 @@ export const getFleetMergeLog   = ()        => api.get('/fleet-customers/merge/l
 export const getFuelDeliveries  = ()        => api.get('/fuel-deliveries');
 export const createFuelDelivery = (d)       => api.post('/fuel-deliveries', d);
 export const deleteFuelDelivery = (id)      => api.delete(`/fuel-deliveries/${id}`);
+// 2026-12-18 — Phase 2 Fuel Delivery refactor. Pending HQ POs waiting
+// to be received at this branch, and the receive endpoint.
+export const getFuelDeliveriesPending = ()  => api.get('/fuel-deliveries/pending');
+export const receiveFuelDelivery      = (d) => api.post('/fuel-deliveries/receive', d);
 
 // Attendant shifts
 export const getShifts          = (params)  => api.get('/attendant-shifts', { params });

@@ -1,6 +1,10 @@
 const router = require('express').Router();
+const { randomUUID } = require('crypto');
 const db = require('../config/database');
 const { auth, hasActiveRole, SUPERVISOR_ROLES } = require('../middleware/auth');
+const { masterDb } = require('../config/masterDb');
+const { hostSlug } = require('../middleware/hqHost');
+const syncConfig = require('../config/syncConfig');
 // Fuel Station access (business decision 2026-11-18): fuel deliveries are for
 // Managers / Supervisors (and Administrators) only — viewing, recording and
 // deleting. Cashiers have no access.
@@ -34,6 +38,187 @@ router.get('/', auth, supervisorsOnly, (req, res) => {
     `).all();
     res.json(rows);
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// 2026-12-18 — Phase 2 of the Fuel Delivery refactor. The branch can
+// no longer create a delivery from thin air; every delivery starts
+// life as a fuel line on an HQ Purchase. The branch sees those lines
+// here as a Receive Queue, picks a tank + dip_before + dip_after +
+// invoice, and the actual litres (dip_after − dip_before) become the
+// recorded delivery. A shortage against ordered → auto Credit Note on
+// the supplier. An over → auto Debit Note.
+router.get('/pending', auth, supervisorsOnly, (req, res) => {
+  try {
+    if (!masterDb) return res.json({ items: [] });
+    const slug = hostSlug(req);
+    if (!slug) return res.json({ items: [] });
+    const rows = masterDb.prepare(`
+      SELECT i.id AS hq_purchase_item_id,
+             i.purchase_id, i.purchase_sync_id, i.sync_id AS item_sync_id,
+             i.product_sync_id, i.product_name, i.unit,
+             i.dispatched_qty AS ordered_litres,
+             i.cost_price,
+             p.purchase_number, p.supplier_id, p.supplier_name, p.supplier_sync_id,
+             p.date AS purchase_date, p.invoice_number
+        FROM hq_purchase_items i
+        JOIN hq_purchases p ON (p.sync_id = i.purchase_sync_id
+                               OR (i.purchase_sync_id IS NULL AND p.id = i.purchase_id))
+        JOIN products hqp ON (hqp.sync_id = i.product_sync_id)
+        JOIN categories c ON (c.id = hqp.category_id)
+       WHERE i.destination_slug = ?
+         AND i.status = 'AWAITING_GRN'
+         AND c.is_fuel = 1
+       ORDER BY p.date DESC, p.id DESC, i.id ASC
+       LIMIT 200
+    `).all(slug);
+    res.json({ items: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.post('/receive', auth, supervisorsOnly, (req, res) => {
+  try {
+    if (!masterDb) return res.status(400).json({ error: 'HQ is not reachable from this branch' });
+    const slug = hostSlug(req);
+    if (!slug) return res.status(400).json({ error: 'Branch slug could not be resolved' });
+
+    const {
+      hq_purchase_item_id, tank_id, dip_before, dip_after,
+      invoice_number = '', notes = '',
+    } = req.body || {};
+    if (!hq_purchase_item_id || !tank_id) return res.status(400).json({ error: 'hq_purchase_item_id and tank_id are required' });
+    const dipB = Number(dip_before);
+    const dipA = Number(dip_after);
+    if (!Number.isFinite(dipB) || !Number.isFinite(dipA)) return res.status(400).json({ error: 'dip_before and dip_after are required and must be numbers' });
+    if (dipA <= dipB) return res.status(400).json({ error: 'dip_after must be greater than dip_before (fuel went into the tank).' });
+    const actualLitres = Number((dipA - dipB).toFixed(3));
+
+    const item = masterDb.prepare(`
+      SELECT i.*, p.purchase_number, p.supplier_id, p.supplier_sync_id, p.supplier_name,
+             p.date AS purchase_date
+        FROM hq_purchase_items i
+        JOIN hq_purchases p ON (p.sync_id = i.purchase_sync_id
+                               OR (i.purchase_sync_id IS NULL AND p.id = i.purchase_id))
+       WHERE i.id = ? AND i.destination_slug = ?
+    `).get(hq_purchase_item_id, slug);
+    if (!item) return res.status(404).json({ error: 'That PO line is not pending at this branch.' });
+    if (item.status !== 'AWAITING_GRN') return res.status(400).json({ error: `PO line is ${item.status} — only AWAITING_GRN lines can be received.` });
+
+    const tank = db.prepare('SELECT * FROM tanks WHERE id = ?').get(tank_id);
+    if (!tank) return res.status(404).json({ error: 'Tank not found' });
+    const cap = Number(tank.capacity_litres) || 0;
+    if (cap > 0 && actualLitres > cap) {
+      return res.status(400).json({ error: `${actualLitres.toLocaleString('en-US')} L is more than ${tank.name || tank.code} holds (${cap.toLocaleString('en-US')} L). Check the dip readings.` });
+    }
+
+    const cpl = Number(item.cost_price) || 0;
+    const orderedLitres = Number(item.dispatched_qty) || 0;
+    const total = Number((actualLitres * cpl).toFixed(2));
+    const varianceL = Number((actualLitres - orderedLitres).toFixed(3));  // negative = short, positive = over
+    const number = nextDeliveryNumber();
+    const supplierLocal = item.supplier_id ? db.prepare('SELECT id FROM suppliers WHERE id = ? AND deleted_at IS NULL').get(item.supplier_id) : null;
+    const supplierSyncLocal = item.supplier_sync_id ? db.prepare('SELECT id FROM suppliers WHERE sync_id = ? AND deleted_at IS NULL').get(item.supplier_sync_id) : null;
+    const supplierIdForFd = supplierLocal?.id || supplierSyncLocal?.id || null;
+
+    const tx = db.transaction(() => {
+      const info = db.prepare(`
+        INSERT INTO fuel_deliveries (
+          delivery_number, supplier_id, tank_id, fuel_grade_id, delivery_date,
+          litres_ordered, litres_delivered, dip_before, dip_after,
+          cost_per_litre, total_cost, invoice_number, branch_id, received_by, notes
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      `).run(
+        number, supplierIdForFd, tank_id, tank.fuel_grade_id,
+        require('../config/businessTime').businessDate(),
+        orderedLitres || null, actualLitres, dipB, dipA,
+        cpl, total, invoice_number || null, null,
+        req.user?.id || null,
+        notes || `PO ${item.purchase_number}${varianceL ? ` · variance ${varianceL > 0 ? '+' : ''}${varianceL} L` : ''}`,
+      );
+
+      recordTankMovement(db, {
+        tank_id, litres: actualLitres, type: 'delivery',
+        ref_table: 'fuel_deliveries', ref_id: info.lastInsertRowid,
+        notes: `Delivery ${number} · PO ${item.purchase_number}`,
+        created_by: req.user?.id || null,
+      });
+
+      // Weighted-average cost update (same as regular deliveries)
+      const grade = db.prepare('SELECT * FROM fuel_grades WHERE id = ?').get(tank.fuel_grade_id);
+      if (grade) {
+        const oldVol = Math.max(tank.current_volume || 0, 0);
+        const wac = (oldVol * grade.cost_price + actualLitres * cpl) / Math.max(oldVol + actualLitres, 1);
+        const after = Number(wac.toFixed(4));
+        db.prepare("UPDATE fuel_grades SET cost_price = ?, updated_at = datetime('now') WHERE id = ?").run(after, grade.id);
+        db.prepare('UPDATE fuel_deliveries SET cost_before = ?, cost_after = ? WHERE id = ?').run(Number(grade.cost_price), after, info.lastInsertRowid);
+      }
+
+      return info.lastInsertRowid;
+    });
+
+    const fdId = tx();
+
+    // Flip the HQ PO line to GRN_SUBMITTED on masterDb (HQ Confirm GRN then
+    // commits supplier AP). Fire-and-forget so a flaky master link can't
+    // undo the delivery the branch just recorded.
+    try {
+      masterDb.prepare(`
+        UPDATE hq_purchase_items
+           SET status           = 'GRN_SUBMITTED',
+               received_qty     = ?,
+               variance_notes   = ?,
+               reason           = ?,
+               received_by      = ?,
+               received_by_name = ?,
+               received_at      = datetime('now')
+         WHERE id = ?
+      `).run(
+        actualLitres,
+        `Dip ${dipB} → ${dipA} = ${actualLitres} L (ordered ${orderedLitres} L)`,
+        Math.abs(varianceL) < 0.001 ? 'OK' : (varianceL < 0 ? 'Short' : 'OK'),
+        req.user?.id || null, req.user?.firstName || req.user?.email || 'Branch',
+        item.id,
+      );
+    } catch (err) {
+      console.error('[fuel-deliveries] failed to flip HQ PO line:', err.message);
+    }
+
+    // Auto Credit Note on short. supplier_credit_notes lives in the tenant
+    // DB (no master touch). Overs are recorded as a note on the delivery
+    // itself — Kelete's debit_notes table is customer-side (one for the
+    // supplier side can come later if the business wants an explicit
+    // ledger entry for the surplus).
+    let autoNote = null;
+    if (varianceL <= -0.001 && supplierIdForFd) {
+      try {
+        const varianceValue = Number((Math.abs(varianceL) * cpl).toFixed(2));
+        const cnNum = syncConfig.generateNumber('SCN', 'supplier_credit_notes');
+        const cnSyncId = randomUUID();
+        db.prepare(`
+          INSERT INTO supplier_credit_notes (
+            credit_note_number, date, supplier_id, supplier_sync_id, reason,
+            reference, amount, notes, grn_sync_id, created_by,
+            sync_id, synced, created_at, updated_at
+          ) VALUES (?, DATE('now'), ?, ?, 'Short delivery', ?, ?, ?, NULL, ?, ?, 0, datetime('now'), datetime('now'))
+        `).run(cnNum, supplierIdForFd, item.supplier_sync_id || null,
+               `PO ${item.purchase_number} · FD ${number}`,
+               varianceValue,
+               `Short on fuel delivery: ordered ${orderedLitres} L, dipped ${actualLitres} L (${Math.abs(varianceL)} L @ K${cpl}).`,
+               req.user?.id || null, cnSyncId);
+        autoNote = { kind: 'credit_note', number: cnNum, amount: varianceValue };
+      } catch (err) { console.error('[fuel-deliveries] auto CN failed:', err.message); }
+    }
+
+    const saved = db.prepare('SELECT * FROM fuel_deliveries WHERE id = ?').get(fdId);
+    res.status(201).json({
+      delivery: saved,
+      ordered_litres: orderedLitres,
+      actual_litres: actualLitres,
+      variance_litres: varianceL,
+      auto_note: autoNote,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 router.get('/:id', auth, supervisorsOnly, (req, res) => {

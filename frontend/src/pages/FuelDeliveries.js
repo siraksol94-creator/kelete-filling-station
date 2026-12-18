@@ -5,7 +5,7 @@ import { PageHero, EmptyState, useDialog } from '../ux/ForecourtKit';
 import { fmtK, fmtL, fmtSignedL, fmtDay, daysAgo, deliveryCheck, fitCheck } from '../ux/forecourt';
 import Tank3D from '../ux/Tank3D';
 import TankerArt from '../ux/TankerArt';
-import { getFuelDeliveries, createFuelDelivery, deleteFuelDelivery, getTanks, getFuelGrades } from '../services/fuelApi';
+import { getFuelDeliveries, createFuelDelivery, deleteFuelDelivery, getTanks, getFuelGrades, getFuelDeliveriesPending, receiveFuelDelivery } from '../services/fuelApi';
 import NumberField from '../ux/NumberField';
 import { costSuggestions } from '../ux/deliveryCost';
 import { getSuppliers } from '../services/api';
@@ -27,6 +27,10 @@ export default function FuelDeliveries() {
   const [form, setForm] = useState(null);
   const [err, setErr] = useState('');
   const [dialog, ui] = useDialog();
+  // 2026-12-18 Phase 2 — HQ POs sitting waiting for this branch to receive.
+  const [pending, setPending] = useState([]);
+  const [receive, setReceive] = useState(null);   // { po_item, tank_id, dip_before, dip_after, invoice_number, notes }
+  const [recMsg, setRecMsg] = useState('');
   const today = businessToday();
 
   const load = async () => {
@@ -36,6 +40,51 @@ export default function FuelDeliveries() {
     } catch (e) {}
     // the grades' average cost, for the cost-per-litre suggestion (extra, never required)
     getFuelGrades().then((g) => setGrades(g.data || [])).catch(() => {});
+    // Phase 2 — pending fuel POs awaiting receive at this branch.
+    getFuelDeliveriesPending().then((p) => setPending(p.data?.items || [])).catch(() => setPending([]));
+  };
+
+  // Receive a pending PO fuel line — asks for tank + dips + invoice, then
+  // submits; actual litres = dip_after − dip_before. Auto CN on short.
+  const openReceive = (po) => {
+    const t = tanks.find((x) => Number(x.fuel_grade_id) && String(x.status || '').toLowerCase() === 'active');
+    setReceive({
+      po_item: po,
+      tank_id: t ? String(t.id) : '',
+      dip_before: '',
+      dip_after: '',
+      invoice_number: po.invoice_number || '',
+      notes: '',
+    });
+    setRecMsg('');
+  };
+  const submitReceive = async (e) => {
+    e.preventDefault(); setRecMsg('');
+    if (!receive.tank_id) { setRecMsg('Pick the tank the fuel went into.'); return; }
+    const dipB = Number(receive.dip_before), dipA = Number(receive.dip_after);
+    if (!Number.isFinite(dipB) || !Number.isFinite(dipA) || dipA <= dipB) {
+      setRecMsg('Enter a valid dip before and dip after — dip after must be bigger.'); return;
+    }
+    try {
+      const r = await receiveFuelDelivery({
+        hq_purchase_item_id: receive.po_item.hq_purchase_item_id,
+        tank_id: Number(receive.tank_id),
+        dip_before: dipB,
+        dip_after: dipA,
+        invoice_number: receive.invoice_number || '',
+        notes: receive.notes || '',
+      });
+      setReceive(null);
+      await load();
+      const v = r.data?.variance_litres || 0;
+      const note = r.data?.auto_note;
+      const msg = Math.abs(v) < 0.001
+        ? `Delivery ${r.data?.delivery?.delivery_number} saved — exactly ${r.data?.actual_litres} L as ordered.`
+        : v < 0
+          ? `Delivery ${r.data?.delivery?.delivery_number} saved — short ${Math.abs(v)} L.${note ? ` Credit Note ${note.number} raised on the supplier for K${note.amount}.` : ''}`
+          : `Delivery ${r.data?.delivery?.delivery_number} saved — over ${v} L. Recorded; raise a debit note on the supplier if the surplus is yours to keep.`;
+      await ui.alert({ title: 'Fuel received', text: msg });
+    } catch (ex) { setRecMsg(ex.response?.data?.error || 'Save failed'); }
   };
   useEffect(() => { load(); }, []);
 
@@ -89,6 +138,42 @@ export default function FuelDeliveries() {
       <PageHero icon={<FiDownloadCloud />} title="Fuel Deliveries" date={today}
         subtitle="Tanker deliveries into the tanks — checked against the order and the dips"
         actions={<button type="button" onClick={() => { setErr(''); setForm({ ...emptyForm, delivery_date: businessToday() }); }} className="k-fc-btn-hero"><FiPlus /> Record Delivery</button>} />
+
+      {pending.length > 0 && (
+        <div className="k-panel" style={{ marginBottom: 16, borderLeft: '4px solid #0e7490', background: '#f0f9ff' }}>
+          <div className="k-panel-row" style={{ marginBottom: 8 }}>
+            <span className="k-panel-title" style={{ color: '#0e7490' }}>
+              Pending from HQ · {pending.length} fuel order{pending.length === 1 ? '' : 's'} awaiting receive
+            </span>
+            <span className="k-muted" style={{ fontSize: 12 }}>Pick the tank + dip before/after to record the actual litres</span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 10, marginTop: 10 }}>
+            {pending.map((po) => (
+              <article key={po.hq_purchase_item_id}
+                style={{ background: '#fff', border: '1px solid #bae6fd', borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <strong style={{ fontSize: 14 }}>{po.product_name}</strong>
+                  <span style={{ fontSize: 11, color: '#64748b' }}>PO {po.purchase_number}</span>
+                </div>
+                <div style={{ fontSize: 12, color: '#475569' }}>
+                  {po.supplier_name || 'No supplier'} · {fmtDay(po.purchase_date)}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+                  <div>
+                    <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.4 }}>Ordered</div>
+                    <div className="k-fc-num" style={{ fontSize: 18, fontWeight: 800 }}>{fmtL(po.ordered_litres)}</div>
+                    <div style={{ fontSize: 11, color: '#64748b' }}>@ K{Number(po.cost_price || 0).toFixed(4)}/L</div>
+                  </div>
+                  <button type="button" onClick={() => openReceive(po)}
+                    style={{ ...S.btnPrimary, background: '#0e7490', padding: '8px 14px' }}>
+                    <FiDownloadCloud /> Receive
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      )}
 
       {rows.length > 0 && (
         <div className="k-dl-summary" aria-label="This month">
@@ -234,6 +319,79 @@ export default function FuelDeliveries() {
           </div>
         </div>
       )}
+      {receive && (() => {
+        const po = receive.po_item;
+        const dipB = Number(receive.dip_before);
+        const dipA = Number(receive.dip_after);
+        const actual = Number.isFinite(dipA - dipB) && dipA > dipB ? Number((dipA - dipB).toFixed(3)) : 0;
+        const variance = actual ? Number((actual - Number(po.ordered_litres || 0)).toFixed(3)) : 0;
+        const varianceK = variance ? Number((variance * Number(po.cost_price || 0)).toFixed(2)) : 0;
+        const vcol = Math.abs(variance) < 0.5 ? '#0f172a' : (variance < 0 ? '#b91c1c' : '#15803d');
+        return (
+          <div style={S.backdrop} className="k-modal-backdrop" onClick={() => setReceive(null)}>
+            <div style={{ ...S.modal, width: 'min(560px, 96vw)' }} className="k-modal" role="dialog" aria-modal="true" aria-label="Receive fuel delivery" onClick={(e) => e.stopPropagation()}>
+              <div style={S.modalHeader}>
+                <h3 style={{ margin: 0 }}>Receive fuel delivery</h3>
+                <button onClick={() => setReceive(null)} style={S.iconBtn} aria-label="Close"><FiX /></button>
+              </div>
+              <form onSubmit={submitReceive} style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ padding: 10, background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 8, fontSize: 13 }}>
+                  <div><strong>{po.product_name}</strong> · PO {po.purchase_number}</div>
+                  <div style={{ color: '#475569', fontSize: 12, marginTop: 2 }}>
+                    {po.supplier_name || 'No supplier'} · ordered {fmtL(po.ordered_litres)} @ K{Number(po.cost_price || 0).toFixed(4)}/L
+                  </div>
+                </div>
+                <label><span>Tank *</span>
+                  <select value={receive.tank_id} onChange={(e) => setReceive({ ...receive, tank_id: e.target.value })} required>
+                    <option value="">— pick the tank —</option>
+                    {tanks.filter((t) => String(t.status || '').toLowerCase() === 'active').map((t) => (
+                      <option key={t.id} value={t.id}>{t.code}{t.name ? ` · ${t.name}` : ''}{t.grade_name ? ` (${t.grade_name})` : ''}</option>
+                    ))}
+                  </select>
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <label><span>Dip before (L) *</span>
+                    <NumberField value={receive.dip_before} onChange={(v) => setReceive({ ...receive, dip_before: v })} placeholder="0.00" />
+                  </label>
+                  <label><span>Dip after (L) *</span>
+                    <NumberField value={receive.dip_after} onChange={(v) => setReceive({ ...receive, dip_after: v })} placeholder="0.00" />
+                  </label>
+                </div>
+                <div style={{ padding: 10, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 13, display: 'flex', justifyContent: 'space-between', gap: 10 }}>
+                  <div>
+                    <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.4 }}>Actual litres</div>
+                    <div className="k-fc-num" style={{ fontSize: 18, fontWeight: 800 }}>{actual ? fmtL(actual) : '—'}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.4 }}>Variance</div>
+                    <div className="k-fc-num" style={{ fontSize: 18, fontWeight: 800, color: vcol }}>
+                      {actual ? `${variance > 0 ? '+' : ''}${fmtL(variance)}` : '—'}
+                    </div>
+                    {actual && Math.abs(variance) >= 0.5 && (
+                      <div style={{ fontSize: 11, color: vcol }}>
+                        {variance < 0
+                          ? `short → auto CN K${Math.abs(varianceK)}`
+                          : `over → raise DN K${Math.abs(varianceK)} if kept`}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <label><span>Invoice number</span>
+                  <input type="text" value={receive.invoice_number} onChange={(e) => setReceive({ ...receive, invoice_number: e.target.value })} placeholder="supplier invoice #" />
+                </label>
+                <label><span>Notes</span>
+                  <input type="text" value={receive.notes} onChange={(e) => setReceive({ ...receive, notes: e.target.value })} placeholder="optional" />
+                </label>
+                {recMsg && <div style={{ color: '#b91c1c', fontSize: 13 }}>{recMsg}</div>}
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                  <button type="button" onClick={() => setReceive(null)} style={S.btnSecondary}>Cancel</button>
+                  <button type="submit" style={{ ...S.btnPrimary, background: '#0e7490' }}>Save Delivery</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
       {dialog}
     </div>
   );
