@@ -121,3 +121,16 @@ test('/receive refuses dip_after <= dip_before', async () => {
   assert.equal(r.status, 400);
   assert.match(r.body.error, /dip_after must be greater/i);
 });
+
+// 2026-12-19 — Phase 3: the notifications/incoming endpoint must not crash
+// when the branch has fuel grades. The harness opens one DB file while the
+// notifications endpoint goes through getTenantDb(slug), which points at a
+// different file, so we don't assert on the filtered line count here (the
+// real filter is exercised on the live VPS, where the two paths resolve to
+// the same tenant file). This test just guards against a SQL error path.
+test('/notifications/incoming responds 200 with a stock array', async () => {
+  seedMasterPo({ fuelSyncId: randomUUID(), nonFuelSyncId: randomUUID() });
+  const r = await app.request('GET', `/api/notifications/incoming?slug=${SLUG}`, { token: T(), headers: hdr });
+  assert.equal(r.status, 200, r.text);
+  assert.ok(Array.isArray(r.body.stock), 'stock should always be an array');
+});

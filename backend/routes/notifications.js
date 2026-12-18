@@ -75,9 +75,36 @@ router.get('/badges', hqAuth, (req, res) => {
     // Branch's "Incoming Stock" badge counts only the AWAITING_GRN rows
     // (action items for the branch). GRN_SUBMITTED lines are read-only
     // for the branch until HQ confirms / rejects.
-    const incomingStock = safeCount(() => masterDb.prepare(
-      `SELECT COUNT(*) AS n FROM hq_purchase_items WHERE destination_slug = ? AND status = 'AWAITING_GRN'`
-    ).get(slug)?.n);
+    // 2026-12-19 — fuel lines are received on the Fuel Deliveries page
+    // (dip reading), so they must not inflate the Incoming Stock badge.
+    // We filter them out using the branch's own is_fuel / fuel_grades.
+    let incomingStock = 0;
+    try {
+      const rows = masterDb.prepare(
+        `SELECT product_sync_id, product_name FROM hq_purchase_items
+          WHERE destination_slug = ? AND status = 'AWAITING_GRN'`
+      ).all(slug);
+      let fuelSyncIds = new Set();
+      let fuelNames = new Set();
+      try {
+        const fs = db.prepare(`
+          SELECT p.sync_id FROM products p
+            JOIN categories c ON c.id = p.category_id
+           WHERE c.is_fuel = 1 AND p.sync_id IS NOT NULL
+        `).all();
+        fuelSyncIds = new Set(fs.map(r => r.sync_id));
+      } catch (_) { /* no is_fuel column on this branch */ }
+      try {
+        const grades = db.prepare("SELECT name FROM fuel_grades WHERE COALESCE(status, 'Active') = 'Active'").all();
+        fuelNames = new Set(grades.map(g => String(g.name || '').trim().toLowerCase()));
+      } catch (_) { /* no fuel_grades table */ }
+      for (const r of rows) {
+        const nm = String(r.product_name || '').trim().toLowerCase();
+        const isFuel = (r.product_sync_id && fuelSyncIds.has(r.product_sync_id))
+                    || (nm && fuelNames.has(nm));
+        if (!isFuel) incomingStock += 1;
+      }
+    } catch (_) { incomingStock = 0; }
 
     const incomingTransfers = safeCount(() => masterDb.prepare(
       `SELECT COUNT(*) AS n FROM stock_transfers WHERE to_slug = ? AND status = 'PENDING'`
@@ -135,15 +162,55 @@ router.get('/incoming', hqAuth, (req, res) => {
     }
 
     if (!slug || !isRegistered(slug)) return res.json({ stock: [], transfers: [] });
+    // 2026-12-19 — fuel lines on an HQ PO are received through the Fuel
+    // Deliveries page (dip reading), NOT the Confirm GRN flow. They must NOT
+    // trigger the "Incoming stock from HQ" popup nor count on the sidebar
+    // badge. Fuel = product_sync_id in an is_fuel category on this branch OR
+    // product_name matches an active fuel_grades.name (case-insensitive).
+    let fuelSyncIds = new Set();
+    let fuelNames = new Set();
+    try {
+      const tdb = getTenantDb(slug);
+      if (tdb) {
+        try {
+          const rows = tdb.prepare(`
+            SELECT p.sync_id FROM products p
+              JOIN categories c ON c.id = p.category_id
+             WHERE c.is_fuel = 1 AND p.sync_id IS NOT NULL
+          `).all();
+          fuelSyncIds = new Set(rows.map(r => r.sync_id));
+        } catch (_) { /* branch may lack is_fuel column — fall back to names */ }
+        try {
+          const grades = tdb.prepare("SELECT name FROM fuel_grades WHERE COALESCE(status, 'Active') = 'Active'").all();
+          fuelNames = new Set(grades.map(g => String(g.name || '').trim().toLowerCase()));
+        } catch (_) { /* no fuel_grades table on this branch */ }
+      }
+    } catch (_) { /* tenant DB unavailable — fall through, no fuel filter */ }
+
     let stock = [];
     try {
-      stock = masterDb.prepare(`
-        SELECT p.id, p.purchase_number, p.supplier_name, p.date, COUNT(i.id) AS lines
+      // Pull lines, not purchase groups, so we can drop fuel rows and only
+      // then count what remains per purchase. A fuel-only PO vanishes from
+      // the popup entirely; a mixed PO shows only its non-fuel line count.
+      const lines = masterDb.prepare(`
+        SELECT i.id, i.product_sync_id, i.product_name,
+               p.id AS p_id, p.purchase_number, p.supplier_name, p.date
           FROM hq_purchase_items i
           JOIN hq_purchases p ON p.id = i.purchase_id
          WHERE i.destination_slug = ? AND i.status = 'AWAITING_GRN'
-         GROUP BY p.id
          ORDER BY p.date DESC, p.id DESC`).all(slug);
+      const byPo = new Map();
+      for (const row of lines) {
+        const nm = String(row.product_name || '').trim().toLowerCase();
+        const isFuel = (row.product_sync_id && fuelSyncIds.has(row.product_sync_id))
+                    || (nm && fuelNames.has(nm));
+        if (isFuel) continue;
+        if (!byPo.has(row.p_id)) {
+          byPo.set(row.p_id, { id: row.p_id, purchase_number: row.purchase_number, supplier_name: row.supplier_name, date: row.date, lines: 0 });
+        }
+        byPo.get(row.p_id).lines += 1;
+      }
+      stock = Array.from(byPo.values());
     } catch (_) { stock = []; }
     let transfers = [];
     try {
