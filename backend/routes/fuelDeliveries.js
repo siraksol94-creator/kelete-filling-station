@@ -23,37 +23,53 @@ function nextDeliveryNumber() {
   return require('../config/syncConfig').generateNumber('FD', 'fuel_deliveries');
 }
 
-// 2026-12-19 — one-shot heal: before this fix the /receive endpoint set the
-// PO line status to GRN_SUBMITTED, which parks fuel items on HQ's Generate
-// GRN queue forever (fuel is filtered out of that page by design). Any line
-// that was already received by the branch (received_by_name set, received_at
-// set) and matches an existing fuel_deliveries row by date+litres is flipped
-// to CONFIRMED so the PO closes cleanly on HQ.
+// 2026-12-19 — one-shot heal: earlier passes wrote fuel receives first as
+// GRN_SUBMITTED and then as CONFIRMED, both wrong. Fuel goes through the
+// regular HQ Generate GRN flow like any other item (the user gets a GRN
+// number, supplier AP posts through the GRN). Flip every prior fuel-receive
+// line (variance_notes starts with "Dip ") back to RECEIPT_REPORTED and
+// stamp confirmed_at_branch on its PO so HQ Generate GRN picks it up.
 let healedOnBoot = false;
-function healStuckFuelGrnSubmitted() {
+function healFuelReceivesIntoGrnQueue() {
   if (healedOnBoot || !masterDb) return;
   healedOnBoot = true;
   try {
     const stuck = masterDb.prepare(`
-      SELECT id, received_qty, received_at, variance_notes
+      SELECT id, purchase_sync_id, received_at, received_by, received_by_name, status, destination_slug
         FROM hq_purchase_items
-       WHERE status = 'GRN_SUBMITTED'
+       WHERE status IN ('GRN_SUBMITTED', 'CONFIRMED')
          AND variance_notes LIKE 'Dip %'
     `).all();
     if (!stuck.length) return;
-    const upd = masterDb.prepare(`
+    const updItem = masterDb.prepare(`
       UPDATE hq_purchase_items
-         SET status = 'CONFIRMED',
-             confirmed_by_name = COALESCE(confirmed_by_name, received_by_name, 'Branch (fuel receive)'),
-             confirmed_at      = COALESCE(confirmed_at, received_at, datetime('now'))
+         SET status = 'RECEIPT_REPORTED'
        WHERE id = ?
     `);
+    const stampHeader = masterDb.prepare(`
+      UPDATE hq_purchases
+         SET confirmed_by_branch       = COALESCE(confirmed_by_branch, ?),
+             confirmed_by_branch_name  = COALESCE(confirmed_by_branch_name, ?),
+             confirmed_at_branch       = COALESCE(confirmed_at_branch, ?, datetime('now')),
+             confirmed_branch_slug     = COALESCE(confirmed_branch_slug, ?)
+       WHERE sync_id = ?
+    `);
     let n = 0;
-    for (const row of stuck) { upd.run(row.id); n += 1; }
-    if (n) console.log(`[fuel-deliveries] healed ${n} fuel PO line(s) from GRN_SUBMITTED → CONFIRMED`);
+    const stampedPurchases = new Set();
+    for (const row of stuck) {
+      updItem.run(row.id);
+      if (row.purchase_sync_id && !stampedPurchases.has(row.purchase_sync_id)) {
+        stampHeader.run(row.received_by || null, row.received_by_name || 'Branch (fuel receive)',
+                        row.received_at || null, row.destination_slug || null,
+                        row.purchase_sync_id);
+        stampedPurchases.add(row.purchase_sync_id);
+      }
+      n += 1;
+    }
+    if (n) console.log(`[fuel-deliveries] healed ${n} fuel PO line(s) back to RECEIPT_REPORTED (visible on HQ Generate GRN)`);
   } catch (err) { console.error('[fuel-deliveries] heal pass failed:', err.message); }
 }
-healStuckFuelGrnSubmitted();
+healFuelReceivesIntoGrnQueue();
 
 router.get('/', auth, supervisorsOnly, (req, res) => {
   try {
@@ -303,36 +319,45 @@ router.post('/receive', auth, supervisorsOnly, (req, res) => {
 
     const fdId = tx();
 
-    // Flip the HQ PO line to CONFIRMED (terminal). Fuel bypasses HQ's
-    // Generate GRN entirely: the branch has already received the litres
-    // (tank_movements posted) and the fuel_delivery row itself carries the
-    // supplier AP debit. GRN_SUBMITTED would have made the PO sit on HQ's
-    // Generate GRN queue forever because fuel items are filtered out of
-    // that queue by design.
+    // Flip the HQ PO line to RECEIPT_REPORTED and stamp the PO header with
+    // confirmed_at_branch so HQ's Generate GRN queue picks it up — same two
+    // writes branchReceipts.js does for the regular Confirm Received flow.
+    // Fuel items go through HQ Generate GRN like any other item so the user
+    // gets a GRN number against the PO and supplier AP posts through the
+    // GRN row. The stock-posting half of HQ generate-GRN is a no-op for
+    // fuel — the litres already moved into the tank via tank_movements.
+    const confirmerName = req.user?.firstName || req.user?.email || 'Branch';
     try {
       masterDb.prepare(`
         UPDATE hq_purchase_items
-           SET status           = 'CONFIRMED',
+           SET status           = 'RECEIPT_REPORTED',
                received_qty     = ?,
                variance_notes   = ?,
                reason           = ?,
                received_by      = ?,
                received_by_name = ?,
-               received_at      = datetime('now'),
-               confirmed_by      = ?,
-               confirmed_by_name = ?,
-               confirmed_at      = datetime('now')
+               received_at      = datetime('now')
          WHERE id = ?
       `).run(
         actualLitres,
         `Dip ${dipB} → ${dipA} = ${actualLitres} L (ordered ${orderedLitres} L)`,
         Math.abs(varianceL) < 0.001 ? 'OK' : (varianceL < 0 ? 'Short' : 'OK'),
-        req.user?.id || null, req.user?.firstName || req.user?.email || 'Branch',
-        req.user?.id || null, req.user?.firstName || req.user?.email || 'Branch',
+        req.user?.id || null, confirmerName,
         item.id,
       );
+      masterDb.prepare(`
+        UPDATE hq_purchases
+           SET supplier_invoice_number   = COALESCE(supplier_invoice_number, ?),
+               confirmed_by_branch       = COALESCE(confirmed_by_branch, ?),
+               confirmed_by_branch_name  = COALESCE(confirmed_by_branch_name, ?),
+               confirmed_at_branch       = COALESCE(confirmed_at_branch, datetime('now')),
+               confirmed_branch_slug     = COALESCE(confirmed_branch_slug, ?)
+         WHERE sync_id = ?
+      `).run(invoice_number || null,
+             req.user?.id || null, confirmerName, slug,
+             item.purchase_sync_id);
     } catch (err) {
-      console.error('[fuel-deliveries] failed to flip HQ PO line to CONFIRMED:', err.message);
+      console.error('[fuel-deliveries] failed to flip HQ PO line to RECEIPT_REPORTED:', err.message);
     }
 
     // Auto Credit Note on short. supplier_credit_notes lives in the tenant

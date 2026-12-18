@@ -97,12 +97,19 @@ test('/receive records the delivery, posts tank movement, flips PO line status',
   const vol = db.prepare('SELECT current_volume AS v FROM tanks WHERE id = ?').get(fuel.t1.id).v;
   assert.equal(vol, 19950, 'tank volume should now be 10,000 + 9,950');
 
-  // PO line is CONFIRMED on masterDB (fuel skips HQ Generate GRN)
+  // PO line is RECEIPT_REPORTED on masterDB so it appears on HQ Generate GRN
+  // (same status the normal branch Confirm Received flow writes).
   const { masterDb } = require('../config/masterDb');
   const after = masterDb.prepare('SELECT status, received_qty, reason FROM hq_purchase_items WHERE id = ?').get(line.hq_purchase_item_id);
-  assert.equal(after.status, 'CONFIRMED');
+  assert.equal(after.status, 'RECEIPT_REPORTED');
   assert.equal(Number(after.received_qty), 9950);
   assert.equal(after.reason, 'Short');
+
+  // The PO header must also be stamped with confirmed_at_branch so HQ's
+  // Generate GRN query (/api/hq/grns/awaiting-generation) finds it.
+  const header = masterDb.prepare('SELECT confirmed_at_branch, confirmed_branch_slug FROM hq_purchases WHERE sync_id = ?').get(line.purchase_sync_id);
+  assert.ok(header.confirmed_at_branch, 'hq_purchases.confirmed_at_branch must be set after fuel receive');
+  assert.equal(header.confirmed_branch_slug, SLUG);
 
   // The branch supplier was auto-created from the HQ PO's supplier_name
   // ("Test Supplier" in seedMasterPo) and linked to the fuel_delivery row.
