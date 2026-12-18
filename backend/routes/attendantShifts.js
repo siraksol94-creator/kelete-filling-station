@@ -93,7 +93,20 @@ router.get('/all-tickets', auth, (req, res) => {
     if (method)             { where.push("cs.payment_method = ?"); params.push(method); }
     if (from)               { where.push(`COALESCE(cs.date, ${businessTime.sqlBusinessDate('cs.created_at')}) >= ?`); params.push(from); }
     if (to)                 { where.push(`COALESCE(cs.date, ${businessTime.sqlBusinessDate('cs.created_at')}) <= ?`); params.push(to); }
-    if (customer_id)        { where.push("cs.customer_id = ?"); params.push(customer_id); }
+    if (customer_id) {
+      // 2026-12-18 — also OR-match on cs.customer_name against the picked
+      // customer's name. If an older ticket saved with customer_id=NULL
+      // (because the frontend lookup failed on whitespace / case), the
+      // filter still finds it — no data orphaned on display.
+      const picked = db.prepare('SELECT name FROM customers WHERE id = ?').get(customer_id);
+      if (picked && picked.name) {
+        where.push('(cs.customer_id = ? OR (cs.customer_id IS NULL AND TRIM(LOWER(cs.customer_name)) = TRIM(LOWER(?))))');
+        params.push(customer_id, picked.name);
+      } else {
+        where.push("cs.customer_id = ?");
+        params.push(customer_id);
+      }
+    }
     if (attendant_user_id)  { where.push("s.attendant_user_id = ?"); params.push(attendant_user_id); }
     if (shift_id)           { where.push("cs.shift_id = ?"); params.push(shift_id); }
     const sql = `
@@ -224,10 +237,23 @@ router.get('/day-summary', auth, (req, res) => {
     // the deliveries that landed inside the window.
     //
     // Dip formula (physical, per tank): opening_dip + deliveries − closing_dip.
-    // If there is no prior dip we cannot know opening, so dip_total stays
-    // null (the UI shows "needs 2+ dips"). No ledger fallback: the
-    // ledger's opening can be 0 on a fresh tank, which used to yield
-    // "−closing_dip" as the variance (what the user saw as −44,000 L).
+    //
+    // Opening source priority (2026-12-18):
+    //   1. Prior dip (previous shift's closing dip) — the gold standard.
+    //   2. Fallback: tank_movements balance at the START of the dip day,
+    //      EXCLUDING dip_adjustment / reversal rows (those are reconciliation
+    //      posts from the current dip itself and would double-count). This
+    //      is exactly the "Book" value shown on the Tank Dips page before a
+    //      dip is saved — i.e. what the ledger says the tank should contain.
+    //      For a NIGHT shift the window also includes the DAY shift's prior
+    //      activity, so we take all movements strictly BEFORE the dip row.
+    //   3. If neither exists (brand-new tank, no opening movement yet) —
+    //      dip_total stays null and the UI shows "needs 2+ dips".
+    //
+    // Historical note: a prior naïve fallback used `tanks.current_volume`
+    // which gave "−closing_dip" as the variance on a fresh tank with a 0
+    // balance (the −44,000 L bug). The new fallback uses movement history,
+    // so a brand-new tank with no activity simply has no fallback value.
     const tankDipsDetail = db.prepare(`
       SELECT t.id AS tank_id, t.code AS tank_code, t.name AS tank_name, t.group_code,
              fg.id AS grade_id, fg.name AS grade_name, fg.color AS grade_color,
@@ -250,15 +276,32 @@ router.get('/day-summary', auth, (req, res) => {
              (
                SELECT COALESCE(SUM(fd.litres_delivered), 0) FROM fuel_deliveries fd
                 WHERE fd.tank_id = t.id AND DATE(fd.delivery_date) = DATE(?)
-             ) AS deliveries
+             ) AS deliveries,
+             (
+               SELECT COALESCE(SUM(tm.litres), 0) FROM tank_movements tm
+                WHERE tm.tank_id = t.id
+                  AND tm.type NOT IN ('dip_adjustment', 'reversal')
+                  AND (
+                    DATE(tm.movement_date) < DATE(?)
+                    OR (DATE(tm.movement_date) = DATE(?) AND ? = 'NIGHT' AND tm.type NOT IN ('dip_adjustment','reversal'))
+                  )
+             ) AS ledger_opening
         FROM tanks t
         LEFT JOIN fuel_grades fg ON fg.id = t.fuel_grade_id
        WHERE t.status = 'Active'
        ORDER BY t.code
-    `).all(date, t, t, date, date, t, date);
+    `).all(date, t, t, date, date, t, date, date, date, t);
     for (const row of tankDipsDetail) {
-      row.opening_dip = row.prior_dip != null ? Number(row.prior_dip) : null;
-      row.opening_source = row.prior_dip != null ? 'dip' : null;
+      if (row.prior_dip != null) {
+        row.opening_dip = Number(row.prior_dip);
+        row.opening_source = 'dip';
+      } else if (row.ledger_opening != null && Number(row.ledger_opening) > 0) {
+        row.opening_dip = Number(row.ledger_opening);
+        row.opening_source = 'ledger';
+      } else {
+        row.opening_dip = null;
+        row.opening_source = null;
+      }
     }
 
     // Roll per-tank drops into per-grade DIP totals, but only count tanks

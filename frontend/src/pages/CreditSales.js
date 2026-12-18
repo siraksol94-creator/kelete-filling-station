@@ -46,10 +46,12 @@ export function TicketsPage({ method }) {
     if (isCard) { setCustomerVehicles([]); return; }
     // 2026-12-18 — resolve the customer id from either form.customer_id
     // or, if that's blank (customers list loaded AFTER the name was typed),
-    // from the current customer_name against the customers list.
+    // from the current customer_name against the customers list. Trim +
+    // case-insensitive so a stray space / Caps doesn't silently miss.
     let cid = form.customer_id;
     if (!cid && form.customer_name) {
-      const match = customers.find(c => c.name === form.customer_name);
+      const needle = form.customer_name.trim().toLowerCase();
+      const match = customers.find(c => String(c.name || '').trim().toLowerCase() === needle);
       if (match) cid = match.id;
     }
     if (!cid) { setCustomerVehicles([]); return; }
@@ -93,11 +95,23 @@ export function TicketsPage({ method }) {
     try {
       if (!form.shift_id) throw new Error('Pick an open shift / attendant');
       if (isCard && !form.supplier_id) throw new Error('Pick the fuel-card supplier (Engen, Puma, …)');
+      // 2026-12-18 — resolve customer_id from the typed name as a fallback
+      // if onChange missed the match (trailing whitespace, case, or a race
+      // where the customers list loaded after the name was typed). Without
+      // this, the ticket saved with customer_id=NULL and the Customer
+      // filter + vehicle-history lookup both silently found nothing.
+      let resolvedCustomerId = form.customer_id;
+      let resolvedCustomerSync = form.customer_sync_id;
+      if (!isCard && !resolvedCustomerId && form.customer_name) {
+        const needle = form.customer_name.trim().toLowerCase();
+        const m = customers.find(c => String(c.name || '').trim().toLowerCase() === needle);
+        if (m) { resolvedCustomerId = m.id; resolvedCustomerSync = m.sync_id || ''; }
+      }
       const res = await addShiftCreditSale(form.shift_id, {
         payment_method: method,
         customer_name: form.customer_name.trim(),
-        customer_id: !isCard ? (form.customer_id || null) : null,
-        customer_sync_id: !isCard ? (form.customer_sync_id || null) : null,
+        customer_id: !isCard ? (resolvedCustomerId || null) : null,
+        customer_sync_id: !isCard ? (resolvedCustomerSync || null) : null,
         supplier_id: isCard ? (form.supplier_id || null) : null,
         card_number: isCard ? form.card_number : '',
         vehicle_registration: form.vehicle_registration,
@@ -273,19 +287,24 @@ export function TicketsPage({ method }) {
                     onChange={e => setForm({ ...form, vehicle_registration: e.target.value.toUpperCase() })}
                     style={S.input}
                     placeholder={customerVehicles.length ? 'Pick a saved plate or type a new one' : 'e.g. CAA 3626'} />
-                  {customerVehicles.length > 0 && (
+                  {/* 2026-12-18 — always render the Used-before strip when a
+                      non-1Card customer is picked, so an empty history is
+                      visibly distinct from a broken fetch. Chips are
+                      clickable; typing a brand-new plate still works. */}
+                  {!isCard && (form.customer_id || form.customer_name) && (
                     <>
-                      <datalist id="cs-vehicle-list">
-                        {customerVehicles.map(v => <option key={v} value={v} />)}
-                      </datalist>
-                      {/* 2026-12-18 — the native datalist dropdown is subtle
-                          (only shows on arrow-down or a tiny triangle click),
-                          so saved plates were "invisible". Clickable chips
-                          below the input make the history obvious; typing a
-                          new plate still works. */}
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
-                        <span style={{ fontSize: 10, color: '#64748b', alignSelf: 'center', marginRight: 2 }}>Used before:</span>
-                        {customerVehicles.map(v => {
+                      {customerVehicles.length > 0 && (
+                        <datalist id="cs-vehicle-list">
+                          {customerVehicles.map(v => <option key={v} value={v} />)}
+                        </datalist>
+                      )}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4, alignItems: 'center' }}>
+                        <span style={{ fontSize: 10, color: '#64748b', marginRight: 2 }}>Used before:</span>
+                        {customerVehicles.length === 0 ? (
+                          <span style={{ fontSize: 10, color: '#94a3b8', fontStyle: 'italic' }}>
+                            no prior vehicle on this customer's tickets
+                          </span>
+                        ) : customerVehicles.map(v => {
                           const active = form.vehicle_registration === v;
                           return (
                             <button key={v} type="button"
