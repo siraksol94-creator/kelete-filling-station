@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import NumberField from '../ux/NumberField';
 import { FiDollarSign, FiCheckCircle, FiRefreshCw, FiShield, FiUnlock, FiLock, FiExternalLink, FiPrinter } from 'react-icons/fi';
@@ -61,6 +61,10 @@ export default function FuelCashReport() {
     getSettings().then(r => setBusinessInfo(r.data?.business || r.data || {})).catch(() => setBusinessInfo({}));
   }, []);
   const logoUrl = useMemo(() => new URL(keleteLogo, window.location.origin).href, []);
+  // DaySummaryPanel exposes its print() through this ref so the Print
+  // button can live in the top PageHero with Refresh.
+  const printFnRef = useRef(null);
+  const [canPrint, setCanPrint] = useState(false);
   const profileOf = (s, list = history) => profileFor(list, { id: s.attendant_user_id, name: s.attendant_name });
 
   const load = async () => {
@@ -85,6 +89,9 @@ export default function FuelCashReport() {
     setLoaded(true);
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [date, shiftFilter]);
+  // Panel is only shown when there's data — reset print readiness whenever
+  // we start a reload so the top button disables itself in the empty state.
+  useEffect(() => { setCanPrint(false); printFnRef.current = null; }, [date, shiftFilter]);
 
   // UX-1 — day progress (closed → cash entered → approved), from saved figures.
   const progress = useMemo(() => dayProgress(rows), [rows]);
@@ -185,6 +192,11 @@ export default function FuelCashReport() {
             </select>
           </label>
           <button type="button" onClick={load} className="k-fc-btn-ghost"><FiRefreshCw /> Refresh</button>
+          <button type="button" onClick={() => printFnRef.current && printFnRef.current()}
+            disabled={!canPrint} className="k-fc-btn-ghost"
+            title={canPrint ? 'Export this report as PDF' : 'Nothing to print yet'}>
+            <FiPrinter /> Print / PDF
+          </button>
           <ShortcutHint onClick={() => setHelpOpen(true)} />
         </>} />
 
@@ -362,7 +374,8 @@ export default function FuelCashReport() {
         const scopedRows = shiftFilter ? rows.filter(r => (r.shift_type || 'DAY') === shiftFilter) : rows;
         return (
           <DaySummaryPanel summary={summary} liveOverride={liveTotals(scopedRows, inputs)} shiftFilter={shiftFilter}
-            rows={scopedRows} inputs={inputs} date={date} businessInfo={businessInfo} logoUrl={logoUrl} />
+            rows={scopedRows} inputs={inputs} date={date} businessInfo={businessInfo} logoUrl={logoUrl}
+            printFnRef={printFnRef} onReady={setCanPrint} />
         );
       })()}
       {celebrate && <Celebration who={celebrate.who} items={celebrate.items} onDone={() => setCelebrate(null)} />}
@@ -414,7 +427,7 @@ function approvalBlockers({ windowShifts, shiftType }) {
   return list;
 }
 
-function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs = {}, date, businessInfo = {}, logoUrl = '' }) {
+function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs = {}, date, businessInfo = {}, logoUrl = '', printFnRef, onReady }) {
   const { pumpGrades = [], dips = [], credits = [], onecards = [], deductions = {}, totals = {} } = summary;
 
   // Swap in the live typed amounts (if any) and recompute totals so the
@@ -761,22 +774,19 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
     }
   };
 
+  // Expose openPrintReport to the parent so the Print button in the
+  // PageHero can trigger it. Report "ready" when there's data worth
+  // printing; disable the hero button otherwise.
+  useEffect(() => {
+    if (printFnRef) printFnRef.current = openPrintReport;
+    if (onReady) onReady(true);
+    return () => { if (onReady) onReady(false); if (printFnRef) printFnRef.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [summary, rows, inputs, shiftFilter, date, businessInfo, logoUrl]);
+
   return (
     <div style={{ marginTop: 20 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8, flexWrap: 'wrap' }}>
-        <h3 className="k-cr-section" style={{ margin: 0 }}>Day summary · {scopeLabel}</h3>
-        <button type="button" onClick={openPrintReport} className="no-print"
-          title="Export this report as PDF (browser print dialog)"
-          style={{
-            display: 'inline-flex', alignItems: 'center', gap: 6,
-            padding: '8px 14px', fontSize: 13, fontWeight: 700,
-            background: '#0e7490', color: '#fff',
-            border: '1px solid #0e7490', borderRadius: 8,
-            cursor: 'pointer', boxShadow: '0 1px 2px rgba(15,23,42,.08)',
-          }}>
-          <FiPrinter /> Print / PDF
-        </button>
-      </div>
+      <h3 className="k-cr-section" style={{ margin: '0 0 10px' }}>Day summary · {scopeLabel}</h3>
 
       {/* Per-grade totals banner — the 'how much Petrol / Diesel today' answer */}
       {gradeList.length > 0 && (
