@@ -192,7 +192,7 @@ export default function PumpsNozzles() {
                     {tankPickerOptions(tanks).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
                 </label>
-                <label style={S.lbl}>Meter Reading<NumberField value={nozForm.current_meter_reading} onChange={v => setNozForm({ ...nozForm, current_meter_reading: v })} style={S.input} suffix="L" /></label>
+                <label style={S.lbl}>Meter Reading<NumberField value={nozForm.current_meter_reading} onChange={v => setNozForm({ ...nozForm, current_meter_reading: v })} decimals={3} style={S.input} suffix="L" /></label>
               </div>
               <div style={S.modalFooter}>
                 <button type="button" onClick={() => setNozForm(null)} style={S.btnSecondary}>Cancel</button>
