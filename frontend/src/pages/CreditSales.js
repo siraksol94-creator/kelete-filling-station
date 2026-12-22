@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import NumberField from '../ux/NumberField';
 import { FiPlus, FiTrash2, FiX, FiCreditCard, FiFilter, FiPrinter, FiCheckCircle, FiAlertTriangle } from 'react-icons/fi';
 import { getAllTickets, addShiftCreditSale, deleteShiftCreditSale, getShifts, getNozzles } from '../services/fuelApi';
-import { getCustomers, getSettings, getSuppliers } from '../services/api';
+import { getCustomers, getSettings, getSuppliers, getUsers } from '../services/api';
 import { fuelSuppliers } from '../ux/supplierRules';
 import { S } from './fuelStyles';
 import { printTicket, printTicketList } from './ticketPrint';
@@ -26,6 +26,7 @@ export function TicketsPage({ method }) {
   const [suppliers, setSuppliers] = useState([]);
   const [nozzles, setNozzles] = useState([]);
   const [openShifts, setOpenShifts] = useState([]);
+  const [attendants, setAttendants] = useState([]);
   const [seller, setSeller] = useState({});
   const logoUrl = useMemo(() => new URL(keleteLogo, window.location.origin).href, []);
   const [filter, setFilter] = useState({ from: today(), to: today(), customer_id: '', attendant_user_id: '' });
@@ -67,7 +68,7 @@ export function TicketsPage({ method }) {
 
   const load = async () => {
     try {
-      const [tks, cs, sh, nz, st, sp] = await Promise.all([
+      const [tks, cs, sh, nz, st, sp, us] = await Promise.all([
         getAllTickets({ method, ...stripEmpty(filter) }),
         getCustomers(),
         getShifts({ status: 'Open' }),
@@ -76,11 +77,13 @@ export function TicketsPage({ method }) {
         // 1Card picks from suppliers (Engen, Puma, …); harmless on the
         // Credit Sales page too.
         isCard ? getSuppliers().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+        getUsers().catch(() => ({ data: [] })),
       ]);
       setRows(tks.data || []); setCustomers(cs.data || []); setOpenShifts(sh.data || []); setNozzles(nz.data || []);
       setSeller(st.data?.business || {});
       // 1Card is drawn against a fuel supplier: shop-only and inactive ones are left out.
       setSuppliers(fuelSuppliers(sp.data));
+      setAttendants(us.data || []);
     } catch (e) {}
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [filter.from, filter.to, filter.customer_id, filter.attendant_user_id]);
@@ -189,6 +192,12 @@ export function TicketsPage({ method }) {
             </select>
           </label>
         )}
+        <label style={S.lbl}>Attendant
+          <select value={filter.attendant_user_id} onChange={e => setFilter({ ...filter, attendant_user_id: e.target.value })} style={S.input}>
+            <option value="">All</option>
+            {attendants.map(u => <option key={u.id} value={u.id}>{u.name || u.email || `User #${u.id}`}</option>)}
+          </select>
+        </label>
         <div style={{ marginLeft: 'auto', fontSize: 13, color: '#334155' }} className="k-fc-num">
           <strong>{rows.length}</strong> tickets · <strong>{fmtL(totalLitres, 2)}</strong> · <strong>{fmtK(totalAmount)}</strong>
         </div>
