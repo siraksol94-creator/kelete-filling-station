@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { isHqHost, getInventory, createOrder, getSettings, openCashDrawer, printReceipt, getQuickItems, addQuickItem, removeQuickItem, getCustomers, createCustomer, createDiscountRequest, getDiscountRequest, cancelDiscountRequest, getCurrentFxRate, triggerSyncNow, getEmptyVoucher, listEmptyVouchers, lookupZraCustomer, getMyCashDue } from '../services/api';
+import { getShifts } from '../services/fuelApi';
 import { isFuelSystemItem, isFuelItem, sellsHere } from '../ux/itemRules';
 import { branchKind } from '../ux/branchType';
 import { useAuth } from '../context/AuthContext';
@@ -85,6 +86,13 @@ const POS = () => {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [search, setSearch] = useState('');
   const [customerName, setCustomerName] = useState('');
+  // 2026-12-23 — fuel-station POS can pick which attendant's open shift the
+  // sale posts to (same UX as Credit Sales / 1Card Sales). Backend gate at
+  // routes/orders.js reads body.shift_id. Grocery is unaffected: the gate is
+  // only applied when !isShop, and this picker only shows on fuel tenants.
+  const [openShiftsPos, setOpenShiftsPos] = useState([]);
+  const [sellShiftId, setSellShiftId] = useState('');
+  const isFuelTill = branchKindHere === 'fuel';
   // v1.13.69 — Empty voucher (bearer ticket) redemption at POS.
   // Cashier can either type an exact voucher number OR search by name /
   // phone / partial number (split search). The picker only shows ACTIVE
@@ -573,6 +581,26 @@ const POS = () => {
   const refreshCustomers = async () => {
     try { const res = await getCustomers(); setCustomers(res.data || []); } catch { /* ignore */ }
   };
+
+  // 2026-12-23 — keep the open-shift picker current on a fuel till.
+  // Branch manager / admin rings up a lubricant; the sale must post under the
+  // attendant whose meters/cash will reconcile it, not the signed-in admin.
+  const refreshOpenShifts = async () => {
+    if (!isFuelTill) return;
+    try {
+      const res = await getShifts({ status: 'Open' });
+      const list = res.data || [];
+      setOpenShiftsPos(list);
+      // Auto-pick the only open shift, or the one the signed-in user owns.
+      setSellShiftId(prev => {
+        if (prev && list.some(s => String(s.id) === String(prev))) return prev;
+        if (list.length === 1) return String(list[0].id);
+        const mine = list.find(s => s.attendant_user_id === user?.id);
+        return mine ? String(mine.id) : '';
+      });
+    } catch { /* ignore — gate will still refuse if misused */ }
+  };
+  useEffect(() => { refreshOpenShifts(); /* eslint-disable-next-line */ }, [isFuelTill, user?.id]);
 
   const toggleQuickItem = async (product) => {
     const syncId = product.sync_id;
@@ -1135,6 +1163,7 @@ const POS = () => {
         status: 'PENDING_PAYMENT',
         currency: isDual ? 'USD' : 'K',
         sale_date: (isAdmin && saleDate && saleDate !== todayStr()) ? saleDate : null,
+        shift_id: isFuelTill && sellShiftId ? Number(sellShiftId) : undefined,
       });
 
       // Snapshot what we need to print BEFORE clearing the cart.
@@ -1436,6 +1465,9 @@ const POS = () => {
         // Only sent when an Administrator picked a non-today date in the Pay modal.
         // Backend re-validates the role before honouring it.
         sale_date: (isAdmin && saleDate && saleDate !== todayStr()) ? saleDate : null,
+        // 2026-12-23 — fuel-tenant shift picker (see POS header). Omitted on
+        // grocery tills where the backend gate never fires.
+        shift_id: isFuelTill && sellShiftId ? Number(sellShiftId) : undefined,
         // v1.13.67 — Empty voucher claim. Only sent when a valid
         // ACTIVE voucher is attached AND we actually draw from it.
         // Backend validates + decrements atomically; whole order fails
@@ -3053,6 +3085,25 @@ const POS = () => {
           </div>
 
           <div className="cart-customer">
+            {isFuelTill && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                <span style={{ color: '#64748b' }} title="Open shift">⛽</span>
+                <select
+                  value={sellShiftId}
+                  onChange={e => setSellShiftId(e.target.value)}
+                  onFocus={refreshOpenShifts}
+                  style={{ flex: 1, padding: '6px 8px', border: '1px solid #e2e8f0', borderRadius: 8, background: sellShiftId ? '#fff' : '#fef3c7' }}
+                  title="Which attendant's open shift does this sale post under?"
+                >
+                  <option value="">— pick an open attendant shift —</option>
+                  {openShiftsPos.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.attendant_name || `User #${s.attendant_user_id}`} (shift #{s.id})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, position: 'relative' }}>
               <span style={{ color: '#64748b' }}>👤</span>
               <input

@@ -590,14 +590,33 @@ router.post('/', auth, async (req, res) => {
       } catch (_) { req._shopOpenDay = null; }
     }
     if (req.headers['x-skip-shift-gate'] !== '1' && !isShop) {
-      const openShift = db.prepare(
-        "SELECT id FROM attendant_shifts WHERE attendant_user_id = ? AND status = 'Open' ORDER BY id DESC LIMIT 1"
-      ).get(req.user.id);
-      if (!openShift) {
-        return res.status(400).json({
-          error: 'No open attendant shift. Open your shift on Attendant Shifts before ringing up a sale.',
-          code: 'NO_OPEN_SHIFT',
-        });
+      // 2026-12-23 — when the till is being run by a branch manager / admin
+      // who is not the attendant, the client (fuel POS) sends body.shift_id
+      // to post the sale under that attendant's open shift (same UX as
+      // Credit Sales / 1Card Sales picker). Without it, fall back to the
+      // signed-in user's own open shift.
+      const pickedShiftId = Number(req.body?.shift_id || 0) || null;
+      let openShift;
+      if (pickedShiftId) {
+        openShift = db.prepare(
+          "SELECT id FROM attendant_shifts WHERE id = ? AND status = 'Open'"
+        ).get(pickedShiftId);
+        if (!openShift) {
+          return res.status(400).json({
+            error: 'Picked shift is not open. Pick a currently open attendant shift.',
+            code: 'SHIFT_NOT_OPEN',
+          });
+        }
+      } else {
+        openShift = db.prepare(
+          "SELECT id FROM attendant_shifts WHERE attendant_user_id = ? AND status = 'Open' ORDER BY id DESC LIMIT 1"
+        ).get(req.user.id);
+        if (!openShift) {
+          return res.status(400).json({
+            error: 'No open attendant shift. Pick an attendant with an open shift, or open your own shift on Attendant Shifts first.',
+            code: 'NO_OPEN_SHIFT',
+          });
+        }
       }
       req._keleteShiftId = openShift.id;
     }
