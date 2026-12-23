@@ -434,12 +434,16 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
   const swipesAmt   = liveOverride ? liveOverride.swipes : Number(deductions.swipes || 0);
   const otherAmt    = 0;  // "Other" tender removed from UI 2026-12-18 — we don't use it.
   const cashInHand  = liveOverride ? liveOverride.cash   : Number(totals.cash_in_hand || 0);
-  const posGross    = liveOverride ? Number(liveOverride.posGross || 0)  : 0;
-  const posCredit   = liveOverride ? Number(liveOverride.posCredit || 0) : 0;
-  const creditTotal = Number(deductions.credit_total || 0) + posCredit;
+  // 2026-12-23 — backend's totals.gross already folds pos.gross in, and
+  // deductions.credit_total already folds pos.credit in (see
+  // backend/routes/attendantShifts.js:381-382). Adding posGross/posCredit
+  // from liveOverride here double-counted shop sales: a K150 cash + K150
+  // credit lubricant sale showed gross K600 / credit K300 and a false
+  // variance of −K150. Trust the backend totals.
+  const creditTotal = Number(deductions.credit_total || 0);
   const onecardTotal = Number(deductions.onecard_total || 0);
   const totalDeductions = mobileMoney + swipesAmt + otherAmt + creditTotal + onecardTotal;
-  const gross = Number(totals.gross || 0) + posGross;
+  const gross = Number(totals.gross || 0);
   const expectedCash = Math.max(0, gross - totalDeductions);
   const variance = Number((cashInHand - expectedCash).toFixed(2));
 
