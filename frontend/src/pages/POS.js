@@ -3458,58 +3458,71 @@ const POS = () => {
               <button className="btn-clear" onClick={() => setCart([])}>
                 <FiX /> Clear
               </button>
-              {sendsToCashier ? (
-                // v1.8.49 — in 2/3-station mode the Cashier is the only one
-                // who handles money, so credit decisions belong there too.
-                // Reception just attaches the customer (if any) + sends the
-                // order. The Cashier sees the registered customer on the
-                // order and the Pay modal exposes the credit option there.
-                <button
-                  className="btn-checkout"
-                  onClick={handleSendToCashier}
-                  disabled={cart.length === 0 || (selectedCustomer && overLimit)}
-                  title={
-                    cart.length === 0 ? 'Cart is empty'
-                      : onHold ? 'Customer is cash only — Cashier collects in full'
-                      : overLimit ? 'Sale would exceed credit limit'
-                      : selectedCustomer ? 'Sends to Cashier — partial payment / credit handled there'
-                      : 'Sends the order to the Cashier inbox for payment'
-                  }
-                  style={{ background: (selectedCustomer && !onHold) ? 'linear-gradient(135deg,#d97706,#b45309)' : 'linear-gradient(135deg,#0ea5e9,#0369a1)' }}
-                >
-                  {(selectedCustomer && !onHold) ? <><FiFileText /> Send to Cashier (Credit) →</> : <><FiShoppingCart /> Confirm & Send to Cashier →</>}
-                </button>
-              ) : (selectedCustomer && !onHold) ? (
-                <button
-                  className="btn-checkout"
-                  onClick={() => setCreditModal(hasMoMoBank
-                    ? { cash: '', momo: '', bank: '', usd: '', fra: '', k: '',
-                        buyerTpin: String(selectedCustomer?.tpin || '').trim(),
-                        buyerAddress: String(selectedCustomer?.address || '').trim() }
-                    : { usd: '', fra: '', k: '',
-                        buyerTpin: String(selectedCustomer?.tpin || '').trim(),
-                        buyerAddress: String(selectedCustomer?.address || '').trim() })}
-                  disabled={cart.length === 0 || creditBlocked}
-                  title={
-                    cart.length === 0 ? 'Cart is empty'
-                      : onHold ? 'Customer on hold — payment in full required'
-                      : overLimit ? 'Sale would exceed credit limit'
-                      : ''
-                  }
-                  style={{ background: 'linear-gradient(135deg,#d97706,#b45309)' }}
-                >
-                  <FiFileText /> Credit Sale →
-                </button>
-              ) : (
-                <button
-                  className="btn-checkout"
-                  onClick={() => setPayModal({ cash: '', momo: '', bank: '', cashFRA: '0', changeUSDgiven: '0', changeFRAgiven: '0' })}
-                  disabled={cart.length === 0}
-                  title={cart.length === 0 ? 'Cart is empty' : ''}
-                >
-                  <FiShoppingCart /> Pay →
-                </button>
-              )}
+              {(() => {
+                // 2026-12-23 — on a fuel till the sale must land under an
+                // attendant's open shift. Disable every checkout button when
+                // no shift is picked so cashiers see the reason before the
+                // backend 400s them.
+                const noShift = isFuelTill && !sellShiftId;
+                const noShiftMsg = openShiftsPos.length === 0
+                  ? 'No open attendant shift. Open one on Attendant Shifts first.'
+                  : 'Pick an attendant\'s open shift above before billing.';
+                if (sendsToCashier) {
+                  return (
+                    <button
+                      className="btn-checkout"
+                      onClick={handleSendToCashier}
+                      disabled={cart.length === 0 || (selectedCustomer && overLimit) || noShift}
+                      title={
+                        noShift ? noShiftMsg
+                          : cart.length === 0 ? 'Cart is empty'
+                          : onHold ? 'Customer is cash only — Cashier collects in full'
+                          : overLimit ? 'Sale would exceed credit limit'
+                          : selectedCustomer ? 'Sends to Cashier — partial payment / credit handled there'
+                          : 'Sends the order to the Cashier inbox for payment'
+                      }
+                      style={{ background: (selectedCustomer && !onHold) ? 'linear-gradient(135deg,#d97706,#b45309)' : 'linear-gradient(135deg,#0ea5e9,#0369a1)' }}
+                    >
+                      {(selectedCustomer && !onHold) ? <><FiFileText /> Send to Cashier (Credit) →</> : <><FiShoppingCart /> Confirm & Send to Cashier →</>}
+                    </button>
+                  );
+                }
+                if (selectedCustomer && !onHold) {
+                  return (
+                    <button
+                      className="btn-checkout"
+                      onClick={() => setCreditModal(hasMoMoBank
+                        ? { cash: '', momo: '', bank: '', usd: '', fra: '', k: '',
+                            buyerTpin: String(selectedCustomer?.tpin || '').trim(),
+                            buyerAddress: String(selectedCustomer?.address || '').trim() }
+                        : { usd: '', fra: '', k: '',
+                            buyerTpin: String(selectedCustomer?.tpin || '').trim(),
+                            buyerAddress: String(selectedCustomer?.address || '').trim() })}
+                      disabled={cart.length === 0 || creditBlocked || noShift}
+                      title={
+                        noShift ? noShiftMsg
+                          : cart.length === 0 ? 'Cart is empty'
+                          : onHold ? 'Customer on hold — payment in full required'
+                          : overLimit ? 'Sale would exceed credit limit'
+                          : ''
+                      }
+                      style={{ background: 'linear-gradient(135deg,#d97706,#b45309)' }}
+                    >
+                      <FiFileText /> Credit Sale →
+                    </button>
+                  );
+                }
+                return (
+                  <button
+                    className="btn-checkout"
+                    onClick={() => setPayModal({ cash: '', momo: '', bank: '', cashFRA: '0', changeUSDgiven: '0', changeFRAgiven: '0' })}
+                    disabled={cart.length === 0 || noShift}
+                    title={noShift ? noShiftMsg : cart.length === 0 ? 'Cart is empty' : ''}
+                  >
+                    <FiShoppingCart /> Pay →
+                  </button>
+                );
+              })()}
             </div>
           </div>
         </div>
