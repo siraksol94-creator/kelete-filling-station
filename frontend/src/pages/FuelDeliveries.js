@@ -137,8 +137,7 @@ export default function FuelDeliveries() {
   return (
     <div style={S.page} className="k-page">
       <PageHero icon={<FiDownloadCloud />} title="Fuel Deliveries" date={today}
-        subtitle="Tanker deliveries into the tanks — checked against the order and the dips"
-        actions={<button type="button" onClick={() => { setErr(''); setForm({ ...emptyForm, delivery_date: businessToday() }); }} className="k-fc-btn-hero"><FiPlus /> Record Delivery</button>} />
+        subtitle="Tanker deliveries into the tanks — checked against the order and the dips" />
 
       {pending.length > 0 && (
         <div className="k-panel" style={{ marginBottom: 16, borderLeft: '4px solid #0e7490', background: '#f0f9ff' }}>
@@ -189,8 +188,7 @@ export default function FuelDeliveries() {
       {rows.length === 0 ? (
         <div style={{ ...S.card, padding: 0 }}>
           <EmptyState art={<TankerArt width={150} moving />} title="No deliveries yet"
-            text="When a tanker offloads, record it here with the dip before and after — the screen checks the litres against the order and the dips."
-            action={<button type="button" onClick={() => setForm({ ...emptyForm, delivery_date: businessToday() })} style={S.btnPrimary}><FiPlus /> Record Delivery</button>} />
+            text="Deliveries start from an HQ purchase order — once HQ raises one for this branch, it shows up above in Pending from HQ. Click Receive to record the dip before and after." />
         </div>
       ) : (
         <ol className="k-dl-list">
