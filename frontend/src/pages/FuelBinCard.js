@@ -271,7 +271,10 @@ export default function FuelBinCard({ embedded = false }) {
               <thead>
                 <tr style={{ background: ACCENT, color: '#fff' }}>
                   {['#', 'Date', 'Tank', 'Reference', 'Type', 'In (L)', 'Out (L)', 'Balance (L)', 'Cost/L', 'Value (K)'].map((h, i) => (
-                    <th key={i} style={{ padding: '11px 14px', textAlign: i >= 5 ? 'right' : 'left', fontWeight: 700, fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.4, whiteSpace: 'nowrap', background: ACCENT, color: '#fff' }}>{h}</th>
+                    /* font: 11px / 800 / .06em letter-spacing — mirrors the
+                       k-lg .data-table thead th rule used by Sales Bin Card
+                       so headers render with identical weight and tracking. */
+                    <th key={i} style={{ padding: '11px 14px', textAlign: i >= 5 ? 'right' : 'left', fontWeight: 800, fontSize: 11, textTransform: 'uppercase', letterSpacing: '.06em', whiteSpace: 'nowrap', background: ACCENT, color: '#fff' }}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -332,7 +335,10 @@ export default function FuelBinCard({ embedded = false }) {
     </>
   );
 
-  if (embedded) return <>{dialog}{body}</>;
+  // Wrap the embedded view in k-lg so the shared thead typography (font
+  // weight / size / tracking + tabular-nums on td) applies here too and
+  // the card reads identically to the Sales Bin Card.
+  if (embedded) return <div className="k-lg">{dialog}{body}</div>;
 
   return (
     <div className="page-content k-lg" style={{ background: '#f8fafc' }}>
