@@ -234,13 +234,19 @@ router.post('/receive', auth, supervisorsOnly, (req, res) => {
       }
     }
 
+    // 2026-12-24 Phase 3 — Option B parity with grocery. Branch Receive now
+    // ONLY records the receipt details (fuel_deliveries row with status
+    // 'Pending' and the HQ PO item link). The tank_movement and WAC blend
+    // move to HQ Generate GRN so the GRN step is the single stock-release
+    // gate (same as groceries). See routes/hqGrns.js /generate — fuel branch.
     const tx = db.transaction(() => {
       const info = db.prepare(`
         INSERT INTO fuel_deliveries (
           delivery_number, supplier_id, tank_id, fuel_grade_id, delivery_date,
           litres_ordered, litres_delivered, dip_before, dip_after,
-          cost_per_litre, total_cost, invoice_number, branch_id, received_by, notes
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+          cost_per_litre, total_cost, invoice_number, branch_id, received_by,
+          notes, status, hq_purchase_item_id, hq_purchase_item_sync_id
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       `).run(
         number, supplierIdForFd, tank_id, tank.fuel_grade_id,
         require('../config/businessTime').businessDate(),
@@ -248,25 +254,8 @@ router.post('/receive', auth, supervisorsOnly, (req, res) => {
         cpl, total, invoice_number || null, null,
         req.user?.id || null,
         notes || `PO ${item.purchase_number}${varianceL ? ` · variance ${varianceL > 0 ? '+' : ''}${varianceL} L` : ''}`,
+        'Pending', item.id, item.item_sync_id || null,
       );
-
-      recordTankMovement(db, {
-        tank_id, litres: actualLitres, type: 'delivery',
-        ref_table: 'fuel_deliveries', ref_id: info.lastInsertRowid,
-        notes: `Delivery ${number} · PO ${item.purchase_number}`,
-        created_by: req.user?.id || null,
-      });
-
-      // Weighted-average cost update (same as regular deliveries)
-      const grade = db.prepare('SELECT * FROM fuel_grades WHERE id = ?').get(tank.fuel_grade_id);
-      if (grade) {
-        const oldVol = Math.max(tank.current_volume || 0, 0);
-        const wac = (oldVol * grade.cost_price + actualLitres * cpl) / Math.max(oldVol + actualLitres, 1);
-        const after = Number(wac.toFixed(4));
-        db.prepare("UPDATE fuel_grades SET cost_price = ?, updated_at = datetime('now') WHERE id = ?").run(after, grade.id);
-        db.prepare('UPDATE fuel_deliveries SET cost_before = ?, cost_after = ? WHERE id = ?').run(Number(grade.cost_price), after, info.lastInsertRowid);
-      }
-
       return info.lastInsertRowid;
     });
 

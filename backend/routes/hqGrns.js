@@ -2561,6 +2561,47 @@ router.post('/generate', hqAuth, async (req, res) => {
     try {
       const branchDb = getTenantDb(branchSlug);
       const branchMovementAt = require('../config/businessTime').businessStampUtc(grnDate);
+      // 2026-12-24 Phase 3 — fuel items use a different stock backend (tanks
+      // + fuel_grades.cost_price for WAC), not products. Pre-compute the two
+      // detector sets the branch's own routes use (is_fuel category sync_ids
+      // and active fuel_grades names) so the per-item loop below can route
+      // fuel rows through the tank path and skip the products update.
+      let branchFuelSyncIds = new Set();
+      let branchFuelNames = new Set();
+      try {
+        const rows = branchDb.prepare(`
+          SELECT p.sync_id FROM products p
+            JOIN categories c ON c.id = p.category_id
+           WHERE c.is_fuel = 1 AND p.sync_id IS NOT NULL
+        `).all();
+        branchFuelSyncIds = new Set(rows.map(r => r.sync_id));
+      } catch (_) { /* no is_fuel column on this branch */ }
+      try {
+        const grades = branchDb.prepare("SELECT name FROM fuel_grades WHERE COALESCE(status, 'Active') = 'Active'").all();
+        branchFuelNames = new Set(grades.map(g => String(g.name || '').trim().toLowerCase()));
+      } catch (_) { /* no fuel_grades table — skip */ }
+      const isFuelItem = (it) => {
+        if (it.product_sync_id && branchFuelSyncIds.has(it.product_sync_id)) return true;
+        const nm = String(it.product_name || '').trim().toLowerCase();
+        return !!(nm && branchFuelNames.has(nm));
+      };
+      // Load this PO's hq_purchase_items so fuel lines can be matched by
+      // product_sync_id to find the branch-side fuel_delivery row.
+      const poItemsByProduct = new Map();
+      try {
+        const rows = masterDb.prepare('SELECT id, sync_id, product_sync_id, product_name FROM hq_purchase_items WHERE purchase_sync_id = ?').all(purchase_sync_id);
+        for (const r of rows) {
+          if (r.product_sync_id) poItemsByProduct.set(r.product_sync_id, r);
+        }
+      } catch (_) { /* leave empty — fuel branch will skip */ }
+      // Prepared statements for the fuel branch (tank_movement + WAC + flip
+      // fuel_delivery status). recordTankMovement lives in fuelSchema.js.
+      const { recordTankMovement } = require('../config/fuelSchema');
+      const findFd = branchDb.prepare('SELECT * FROM fuel_deliveries WHERE hq_purchase_item_id = ? OR hq_purchase_item_sync_id = ? LIMIT 1');
+      const getTank = branchDb.prepare('SELECT * FROM tanks WHERE id = ?');
+      const getGrade = branchDb.prepare('SELECT * FROM fuel_grades WHERE id = ?');
+      const updGradeWac = branchDb.prepare("UPDATE fuel_grades SET cost_price = ?, updated_at = datetime('now') WHERE id = ?");
+      const updFdConfirmed = branchDb.prepare('UPDATE fuel_deliveries SET cost_before = ?, cost_after = ?, status = ?, updated_at = datetime(?) WHERE id = ?');
       // v1.10.55 — atomic UPDATE that bumps current_stock AND blends
       // avg_cost_price in one statement. Uses the pre-update snapshot of
       // both fields (SQLite evaluates the row RHS before applying the SET).
@@ -2600,6 +2641,47 @@ router.post('/generate', hqAuth, async (req, res) => {
          WHERE sync_id = ?
       `);
       for (const it of validItems) {
+        // 2026-12-24 Phase 3 — fuel items route to tanks + fuel_grades
+        // (parity with grocery: branch Receive stored a 'Pending' fuel_delivery,
+        // HQ GRN here fires the tank_movement + WAC blend + flips to
+        // 'Confirmed'). Short-circuit before the products lookup; a fuel
+        // product may or may not have a products row mirror and must never
+        // double-count on products.current_stock.
+        if (isFuelItem(it)) {
+          try {
+            const poItem = it.product_sync_id ? poItemsByProduct.get(it.product_sync_id) : null;
+            if (!poItem) { console.warn('[hq.grns.generate] fuel item with no matching PO line, product_sync_id=', it.product_sync_id); continue; }
+            const fd = findFd.get(poItem.id, poItem.sync_id || null);
+            if (!fd) { console.warn('[hq.grns.generate] fuel item with no branch fuel_delivery for PO item id=', poItem.id); continue; }
+            if (String(fd.status || '').toLowerCase() !== 'pending') {
+              console.warn('[hq.grns.generate] fuel_delivery already confirmed, skipping:', fd.delivery_number);
+              continue;
+            }
+            const tank = getTank.get(fd.tank_id);
+            const grade = tank ? getGrade.get(tank.fuel_grade_id) : null;
+            const actualLitres = Number(fd.litres_delivered) || 0;
+            const cpl = Number(fd.cost_per_litre) || 0;
+            const costBefore = grade ? Number(grade.cost_price) : null;
+            // Blend WAC and bump the tank via recordTankMovement.
+            recordTankMovement(branchDb, {
+              tank_id: fd.tank_id, litres: actualLitres, type: 'delivery',
+              ref_table: 'fuel_deliveries', ref_id: fd.id,
+              notes: `Delivery ${fd.delivery_number} · PO ${purchase.purchase_number} · HQ GRN ${grnNumber}`,
+              created_by: generatorId,
+            });
+            let costAfter = costBefore;
+            if (grade) {
+              const oldVol = Math.max(Number(tank.current_volume) || 0, 0);
+              const wac = (oldVol * (costBefore || 0) + actualLitres * cpl) / Math.max(oldVol + actualLitres, 1);
+              costAfter = Number(wac.toFixed(4));
+              updGradeWac.run(costAfter, grade.id);
+            }
+            updFdConfirmed.run(costBefore, costAfter, 'Confirmed', new Date().toISOString().replace('T', ' ').slice(0, 19), fd.id);
+          } catch (fuelErr) {
+            console.error('[hq.grns.generate] fuel-branch failure:', fuelErr.message);
+          }
+          continue;
+        }
         if (!it.product_sync_id) continue; // extra items without a known product — skip stock posting
         const qty = parseFloat(it.quantity) || 0;
         if (qty <= 0) continue;

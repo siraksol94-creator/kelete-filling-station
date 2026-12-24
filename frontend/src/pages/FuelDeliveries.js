@@ -207,6 +207,9 @@ export default function FuelDeliveries() {
                         <span className="k-dl-tank"><i style={{ background: r.grade_color || '#64748b' }} aria-hidden="true" />{r.tank_code} · {r.grade_name || '—'}</span>
                         <span>{r.supplier_name || 'No supplier'}</span>
                         {r.invoice_number && <span>Invoice {r.invoice_number}</span>}
+                        {String(r.status || 'Confirmed').toLowerCase() === 'pending'
+                          ? <span style={{ background: '#fef3c7', color: '#92400e', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700 }}>Pending HQ GRN</span>
+                          : <span style={{ background: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700 }}>Confirmed</span>}
                       </div>
                     </div>
                     <button type="button" onClick={() => remove(r)} style={S.iconBtnDanger} aria-label={`Delete delivery ${r.delivery_number}`} title="Delete"><FiTrash2 /></button>

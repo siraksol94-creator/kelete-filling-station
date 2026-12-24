@@ -601,6 +601,22 @@ module.exports = [
     },
   },
   {
+    version: 29,
+    name: 'fuel_delivery_hq_po_link_pending_status',
+    // 2026-12-24 — Phase 3 of the Fuel Delivery refactor. To mirror grocery
+    // (stock only lands after HQ Generate GRN), branch Receive must now
+    // record just the receipt details and keep the fuel_delivery row as
+    // 'Pending' until HQ Generate GRN fires the tank_movement + WAC blend.
+    // Two new columns tie each fuel_delivery back to its HQ PO item so HQ
+    // can find it when confirming.
+    up(db) {
+      const cols = db.prepare('PRAGMA table_info(fuel_deliveries)').all().map(c => c.name);
+      if (!cols.length) return;
+      if (!cols.includes('hq_purchase_item_id')) db.exec('ALTER TABLE fuel_deliveries ADD COLUMN hq_purchase_item_id INTEGER');
+      if (!cols.includes('hq_purchase_item_sync_id')) db.exec('ALTER TABLE fuel_deliveries ADD COLUMN hq_purchase_item_sync_id TEXT');
+    },
+  },
+  {
     version: 28,
     name: 'tank_dips_per_shift_unique',
     // Older tenant DBs carry a FULL unique index on tank_dips(tank_id, dip_date)

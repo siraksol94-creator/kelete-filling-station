@@ -72,7 +72,7 @@ test('/pending?debug=1 reports slug, raw count, match counts', async () => {
   assert.ok(r.body.diag.fuelNames >= 1, `fuel_grades should have at least Petrol+Diesel (saw ${r.body.diag.fuelNames})`);
 });
 
-test('/receive records the delivery, posts tank movement, flips PO line status', async () => {
+test('/receive records the delivery as Pending (Option B — tank fires on HQ GRN, not here)', async () => {
   const po = seedMasterPo({ fuelSyncId: randomUUID(), nonFuelSyncId: randomUUID(), litres: 10000, cpl: 22 });
   const pending = await app.request('GET', '/api/fuel-deliveries/pending', { token: T(), headers: hdr });
   const line = pending.body.items.find(i => i.purchase_number === po.purchaseNumber);
@@ -93,9 +93,14 @@ test('/receive records the delivery, posts tank movement, flips PO line status',
   assert.equal(r.body.variance_litres, -50);
   assert.ok(r.body.delivery?.delivery_number?.startsWith('FD-'));
 
-  // Tank volume updated through the ledger
+  // Phase 3 (Option B): tank volume stays at opening (10,000) because the
+  // tank_movement is posted at HQ Generate GRN, not here. The fuel_delivery
+  // row is saved with status='Pending' and a link back to the HQ PO item.
   const vol = db.prepare('SELECT current_volume AS v FROM tanks WHERE id = ?').get(fuel.t1.id).v;
-  assert.equal(vol, 19950, 'tank volume should now be 10,000 + 9,950');
+  assert.equal(vol, 10000, 'tank volume must NOT move at branch Receive (HQ GRN posts the tank_movement)');
+  const fdRow = db.prepare('SELECT status, hq_purchase_item_id FROM fuel_deliveries WHERE delivery_number = ?').get(r.body.delivery.delivery_number);
+  assert.equal(String(fdRow.status).toLowerCase(), 'pending', 'fuel_delivery should be Pending until HQ GRN');
+  assert.equal(Number(fdRow.hq_purchase_item_id), Number(line.hq_purchase_item_id));
 
   // PO line is RECEIPT_REPORTED on masterDB so it appears on HQ Generate GRN
   // (same status the normal branch Confirm Received flow writes).
