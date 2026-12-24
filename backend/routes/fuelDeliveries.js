@@ -41,46 +41,66 @@ router.get('/', auth, supervisorsOnly, (req, res) => {
     // Enrich each delivery with its HQ PO number, GRN number and the
     // supplier invoice number recorded on the HQ GRN (if HQ has already
     // confirmed the GRN). All of that lives in master.db — a fuel
-    // delivery links by hq_purchase_item_sync_id.
+    // delivery links by hq_purchase_item_sync_id (preferred) or by the
+    // numeric hq_purchase_item_id (fallback for very old rows).
     if (masterDb && rows.length) {
-      const itemSyncIds = rows
-        .map(r => r.hq_purchase_item_sync_id)
-        .filter(Boolean);
-      if (itemSyncIds.length) {
-        const list = itemSyncIds.map(() => '?').join(',');
-        // PO number + purchase_sync_id + product_sync_id for each item.
-        const poInfo = masterDb.prepare(`
-          SELECT i.sync_id AS pi_sync, i.purchase_sync_id, i.product_sync_id,
-                 p.purchase_number
-            FROM hq_purchase_items i
-            JOIN hq_purchases p ON p.id = i.purchase_id
-           WHERE i.sync_id IN (${list})
-        `).all(...itemSyncIds);
-        const byPi = {};
-        for (const r of poInfo) byPi[r.pi_sync] = r;
+      const bySync = {};
+      const byId = {};
+      const syncIds = Array.from(new Set(rows.map(r => r.hq_purchase_item_sync_id).filter(Boolean)));
+      const ids     = Array.from(new Set(rows.map(r => r.hq_purchase_item_id).filter(Boolean)));
 
-        // Find the GRN for each PO-item (matched by po_sync_id + product_sync_id).
-        const findGrn = masterDb.prepare(`
-          SELECT g.grn_number, g.supplier_invoice_number
-            FROM hq_grns g
-           WHERE g.po_sync_id = ?
-             AND EXISTS (
-               SELECT 1 FROM hq_grn_items gi
-                WHERE gi.grn_sync_id = g.sync_id
-                  AND gi.product_sync_id = ?
-             )
-           ORDER BY g.id DESC LIMIT 1
-        `);
-        for (const r of rows) {
-          const info = r.hq_purchase_item_sync_id && byPi[r.hq_purchase_item_sync_id];
-          if (!info) continue;
-          r.po_number = info.purchase_number || null;
-          const grn = info.purchase_sync_id && info.product_sync_id
-            ? findGrn.get(info.purchase_sync_id, info.product_sync_id)
-            : null;
-          r.grn_number = grn?.grn_number || null;
-          r.supplier_invoice_number = grn?.supplier_invoice_number || null;
+      const loadPoInfo = (where, params) => masterDb.prepare(`
+        SELECT i.id AS pi_id, i.sync_id AS pi_sync, i.purchase_sync_id, i.product_sync_id,
+               p.purchase_number
+          FROM hq_purchase_items i
+          JOIN hq_purchases p ON p.id = i.purchase_id
+         ${where}
+      `).all(...params);
+
+      if (syncIds.length) {
+        const list = syncIds.map(() => '?').join(',');
+        for (const r of loadPoInfo(`WHERE i.sync_id IN (${list})`, syncIds)) {
+          bySync[r.pi_sync] = r;
         }
+      }
+      if (ids.length) {
+        const list = ids.map(() => '?').join(',');
+        for (const r of loadPoInfo(`WHERE i.id IN (${list})`, ids)) {
+          byId[r.pi_id] = r;
+        }
+      }
+
+      // Find the GRN for this PO-item. First try matching product_sync_id,
+      // then fall back to any GRN against the same PO (partial-GRN against
+      // a single-line fuel PO is the same row).
+      const findGrnStrict = masterDb.prepare(`
+        SELECT g.grn_number, g.supplier_invoice_number
+          FROM hq_grns g
+         WHERE g.po_sync_id = ?
+           AND EXISTS (SELECT 1 FROM hq_grn_items gi
+                        WHERE gi.grn_sync_id = g.sync_id
+                          AND gi.product_sync_id = ?)
+         ORDER BY g.id DESC LIMIT 1
+      `);
+      const findGrnLoose = masterDb.prepare(`
+        SELECT g.grn_number, g.supplier_invoice_number
+          FROM hq_grns g
+         WHERE g.po_sync_id = ?
+         ORDER BY g.id DESC LIMIT 1
+      `);
+
+      for (const r of rows) {
+        const info = (r.hq_purchase_item_sync_id && bySync[r.hq_purchase_item_sync_id])
+                  || (r.hq_purchase_item_id && byId[r.hq_purchase_item_id]);
+        if (!info) continue;
+        r.po_number = info.purchase_number || null;
+        let grn = null;
+        if (info.purchase_sync_id) {
+          grn = (info.product_sync_id ? findGrnStrict.get(info.purchase_sync_id, info.product_sync_id) : null)
+             || findGrnLoose.get(info.purchase_sync_id);
+        }
+        r.grn_number = grn?.grn_number || null;
+        r.supplier_invoice_number = grn?.supplier_invoice_number || null;
       }
     }
 
