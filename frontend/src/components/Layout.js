@@ -113,7 +113,7 @@ const Layout = () => {
   // pending + Incoming Stock from HQ + Incoming Inter-Branch Transfers).
   // Derives slug the same way StockTransfers / IncomingStock do: HQ
   // X-Branch when on bare keletezm.com, else host's first subdomain.
-  const [badges, setBadges] = useState({ cashier_pending: 0, dispatch_pending: 0, incoming_stock: 0, incoming_transfers: 0, hq_pending_grn: 0, hq_pending_damages: 0 });
+  const [badges, setBadges] = useState({ cashier_pending: 0, dispatch_pending: 0, incoming_stock: 0, incoming_transfers: 0, hq_pending_grn: 0, hq_pending_damages: 0, hq_pending_variances: 0 });
   useEffect(() => {
     let cancelled = false;
     const slug = hq ? (currentHqBranch || '') : (typeof window !== 'undefined' ? window.location.hostname.split('.')[0] : '');
@@ -144,7 +144,7 @@ const Layout = () => {
   // window.__rsPosBusy) the big notice waits and the small corner card shows
   // instead. "Later" closes the big notice and leaves the corner card up until
   // everything is received; its × hides it until the next arrival or app open.
-  const [incoming, setIncoming] = useState({ stock: [], transfers: [], grns: [] });
+  const [incoming, setIncoming] = useState({ stock: [], transfers: [], grns: [], damages: [], variances: [] });
   const [noticePhase, setNoticePhase] = useState('none'); // 'none' | 'big' | 'later'
   const [cornerClosed, setCornerClosed] = useState(false);
   const [posBusy, setPosBusy] = useState(() => !!window.__rsPosBusy);
@@ -249,11 +249,19 @@ const Layout = () => {
         const stock = Array.isArray(r.data?.stock) ? r.data.stock : [];
         const transfers = Array.isArray(r.data?.transfers) ? r.data.transfers : [];
         const grns = Array.isArray(r.data?.grns) ? r.data.grns : [];
-        setIncoming({ stock, transfers, grns });
+        const damages = Array.isArray(r.data?.damages) ? r.data.damages : [];
+        const variances = Array.isArray(r.data?.variances) ? r.data.variances : [];
+        setIncoming({ stock, transfers, grns, damages, variances });
         if (!hq) {
           setBadges((b) => ({ ...b, incoming_stock: stock.reduce((s, p) => s + (Number(p.lines) || 0), 0), incoming_transfers: transfers.length }));
         }
-        const keys = [...stock.map((p) => `p${p.id}`), ...transfers.map((t) => `t${t.id}`), ...grns.map((g) => `g${g.id}-${g.slug}`)];
+        const keys = [
+          ...stock.map((p) => `p${p.id}`),
+          ...transfers.map((t) => `t${t.id}`),
+          ...grns.map((g) => `g${g.id}-${g.slug}`),
+          ...damages.map((d) => `d${d.slug}-${d.id}`),
+          ...variances.map((v) => `v${v.transfer_sync_id}`),
+        ];
         if (!keys.length) { setNoticePhase('none'); incomingSeenRef.current = new Set(); return; }
         const fresh = keys.filter((k) => !incomingSeenRef.current.has(k));
         incomingSeenRef.current = new Set(keys);
@@ -267,9 +275,11 @@ const Layout = () => {
               stock.length && `${stock.length} delivery(ies) from HQ`,
               transfers.length && `${transfers.length} transfer(s)`,
               grns.length && `${grns.length} delivery(ies) to turn into a GRN`,
+              damages.length && `${damages.length} damage(s) waiting`,
+              variances.length && `${variances.length} transfer variance(s)`,
             ].filter(Boolean).join(' · ');
             const note = new window.Notification(
-              hq ? 'Deliveries waiting for a GRN' : 'Stock waiting to be received',
+              hq ? 'HQ actions waiting' : 'Stock waiting to be received',
               { body, tag: 'incoming-stock' });
             note.onclick = () => { window.focus(); note.close(); };
           } catch (_) { /* notifications unavailable here */ }
@@ -1042,6 +1052,7 @@ const Layout = () => {
                   {hq && hasPageAccess('HQVariances') && (
                     <div className={`nav-item ${isActive('/hq/variances') ? 'active' : ''}`} onClick={() => navigate('/hq/variances')}>
                       <FiAlertTriangle className="nav-icon" /> <span>Transit Variances</span>
+                      {badges.hq_pending_variances > 0 && <SidebarBadge n={badges.hq_pending_variances} />}
                     </div>
                   )}
                   {hq && hasPageAccess('HQConfirmDamages') && (
@@ -1715,10 +1726,11 @@ const Layout = () => {
           dark one (like the POS change screen) when the cashier is free; the
           small corner card while they are mid-sale, or after "Later". */}
       {(() => {
-        const { stock, transfers, grns = [] } = incoming;
+        const { stock, transfers, grns = [], damages = [], variances = [] } = incoming;
         // 2026-09-19 — the same notice now serves HQ, for the other direction:
         // deliveries a depot has confirmed, waiting to be turned into a GRN.
-        if (noticePhase === 'none' || (!stock.length && !transfers.length && !grns.length)) return null;
+        // 2026-12-24 — HQ also sees pending damages and open transfer variances.
+        if (noticePhase === 'none' || (!stock.length && !transfers.length && !grns.length && !damages.length && !variances.length)) return null;
         const showBig = noticePhase === 'big' && !posBusy;
         const showCorner = !showBig && !cornerClosed;
         const fmtDate = (s) => {
@@ -1736,10 +1748,16 @@ const Layout = () => {
           ...grns.map((g) => ({ key: `g${g.id}-${g.slug}`, kind: 'grn', ref: g.purchase_number,
             from: g.branch_name || g.slug,
             items: `${g.lines} line${Number(g.lines) === 1 ? '' : 's'}`, date: fmtDate(g.confirmed_at || g.date) })),
+          ...damages.map((d) => ({ key: `d${d.slug}-${d.id}`, kind: 'damage', ref: d.return_number || `#${d.id}`,
+            from: d.branch_name || d.slug,
+            items: d.reason || 'damage', date: fmtDate(d.created_at) })),
+          ...variances.map((v) => ({ key: `v${v.transfer_sync_id}`, kind: 'variance', ref: v.transfer_number,
+            from: `${v.from_name || v.from_slug} → ${v.to_name || v.to_slug}`,
+            items: `${v.lines} line${Number(v.lines) === 1 ? '' : 's'}`, date: fmtDate(v.created_at) })),
         ];
         const openPath = (path) => { setNoticePhase('later'); navigate(path); };
         const title = hq
-          ? 'Deliveries waiting for a GRN'
+          ? 'HQ actions waiting'
           : (stock.length && transfers.length ? 'Stock waiting to be received'
             : stock.length ? 'Incoming stock' : 'Stock transfer');
         const shown = rows.slice(0, 3);
@@ -1757,17 +1775,17 @@ const Layout = () => {
                 <div style={{ fontSize: 13, color: '#64748b', letterSpacing: 1, textTransform: 'uppercase' }}>{title}</div>
                 <div style={{ fontSize: 44, fontWeight: 800, color: '#15803d', lineHeight: 1.1, margin: '4px 0 2px' }}>{rows.length}</div>
                 <div style={{ fontSize: 14, color: '#334155', marginBottom: 16 }}>
-                  {hq ? 'confirmed by depots, waiting for a GRN' : 'waiting to be received at this depot'}
+                  {hq ? 'waiting on HQ' : 'waiting to be received at this depot'}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, textAlign: 'left', marginBottom: 18 }}>
                   {shown.map((r) => (
                     <div key={r.key} style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: '10px 12px', background: '#f8fafc' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
-                        <span style={{ fontWeight: 700, color: '#0f172a' }}>{r.kind === 'stock' ? 'From HQ' : r.kind === 'grn' ? 'Confirmed' : 'Transfer'} · {r.ref}</span>
+                        <span style={{ fontWeight: 700, color: '#0f172a' }}>{r.kind === 'stock' ? 'From HQ' : r.kind === 'grn' ? 'Confirmed' : r.kind === 'damage' ? 'Damage' : r.kind === 'variance' ? 'Variance' : 'Transfer'} · {r.ref}</span>
                         <span style={{ color: '#64748b', whiteSpace: 'nowrap' }}>{r.date}</span>
                       </div>
                       <div style={{ fontSize: 13, color: '#334155', marginTop: 2 }}>
-                        {r.kind === 'stock' ? r.from : `From ${r.from}`} · {r.items}
+                        {r.kind === 'stock' ? r.from : r.kind === 'variance' ? r.from : `From ${r.from}`} · {r.items}
                       </div>
                     </div>
                   ))}
@@ -1800,6 +1818,20 @@ const Layout = () => {
                       Open incoming stock
                     </button>
                   )}
+                  {damages.length > 0 && (
+                    <button type="button" onClick={() => openPath('/hq/confirm-damages')}
+                      style={{ flex: '1 1 150px', padding: '12px 16px', borderRadius: 10, border: 'none', background: '#dc2626',
+                               color: '#fff', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}>
+                      Open damages
+                    </button>
+                  )}
+                  {variances.length > 0 && (
+                    <button type="button" onClick={() => openPath('/hq/variances')}
+                      style={{ flex: '1 1 150px', padding: '12px 16px', borderRadius: 10, border: 'none', background: '#b45309',
+                               color: '#fff', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}>
+                      Open variances
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1830,16 +1862,23 @@ const Layout = () => {
               // it needs turning into a GRN before there is any payable.
               grns.length > 0 && { path: '/hq/confirm-grn', title: 'Delivery confirmed by a depot',
                 text: `${grns.length} waiting to become a GRN` },
+              // 2026-12-24 — damages + variances also surface as HQ cards.
+              damages.length > 0 && { path: '/hq/confirm-damages', title: 'Damages reported by a depot',
+                text: `${damages.length} waiting to be confirmed`, accent: '#dc2626' },
+              variances.length > 0 && { path: '/hq/variances', title: 'Transfer variance',
+                text: `${variances.length} open to review`, accent: '#b45309' },
             ].filter(Boolean).map((a) => (
               <div key={a.path} title="Drag to move"
                 // A drag that ends on the card must not also open the page.
                 onClick={() => { if (movedRef.current) { movedRef.current = false; return; } openPath(a.path); }}
-                style={{ background: '#fff', border: '1px solid #e2e8f0', borderLeft: '4px solid #15803d', borderRadius: 12,
+                style={{ background: '#fff', border: '1px solid #e2e8f0', borderLeft: `4px solid ${a.accent || '#15803d'}`, borderRadius: 12,
                          boxShadow: '0 12px 30px rgba(15,23,42,0.18)', padding: '12px 14px', cursor: 'pointer',
                          display: 'flex', gap: 10, alignItems: 'flex-start' }}>
                 {a.path === '/stock/transfers?tab=incoming'
-                  ? <FiTruck style={{ color: '#15803d', marginTop: 3, flex: '0 0 auto' }} />
-                  : <FiInbox style={{ color: '#15803d', marginTop: 3, flex: '0 0 auto' }} />}
+                  ? <FiTruck style={{ color: a.accent || '#15803d', marginTop: 3, flex: '0 0 auto' }} />
+                  : (a.path === '/hq/confirm-damages' || a.path === '/hq/variances')
+                    ? <FiAlertTriangle style={{ color: a.accent || '#15803d', marginTop: 3, flex: '0 0 auto' }} />
+                    : <FiInbox style={{ color: a.accent || '#15803d', marginTop: 3, flex: '0 0 auto' }} />}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>{a.title}</div>
                   <div style={{ fontSize: 13, color: '#334155', marginTop: 2 }}>{a.text}</div>

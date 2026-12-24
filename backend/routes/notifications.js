@@ -91,13 +91,20 @@ router.get('/badges', hqAuth, (req, res) => {
         } catch (_) { /* skip broken branch */ }
       }
     } catch (_) { /* listTenants failure → 0 */ }
+    // 2026-12-24 — unresolved inter-branch transfer variances. Purchase-side
+    // variances aren't counted here because they have no resolved-tracking,
+    // so the number would never go down.
+    const hqPendingVariances = safeCount(() => masterDb.prepare(
+      `SELECT COUNT(*) AS n FROM transfer_variances WHERE resolved_at IS NULL`
+    ).get()?.n);
 
     if (!slug || !isRegistered(slug)) {
       return res.json({
         cashier_pending: 0, dispatch_pending: 0,
         incoming_stock: 0, incoming_transfers: 0,
-        hq_pending_grn:     hqPendingGrn,
-        hq_pending_damages: hqPendingDamages,
+        hq_pending_grn:       hqPendingGrn,
+        hq_pending_damages:   hqPendingDamages,
+        hq_pending_variances: hqPendingVariances,
       });
     }
 
@@ -129,12 +136,13 @@ router.get('/badges', hqAuth, (req, res) => {
     ).get(slug)?.n);
 
     res.json({
-      cashier_pending:     cashier,
-      dispatch_pending:    dispatch,
-      incoming_stock:      incomingStock,
-      incoming_transfers:  incomingTransfers,
-      hq_pending_grn:      hqPendingGrn,
-      hq_pending_damages:  hqPendingDamages,
+      cashier_pending:      cashier,
+      dispatch_pending:     dispatch,
+      incoming_stock:       incomingStock,
+      incoming_transfers:   incomingTransfers,
+      hq_pending_grn:       hqPendingGrn,
+      hq_pending_damages:   hqPendingDamages,
+      hq_pending_variances: hqPendingVariances,
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -173,9 +181,40 @@ router.get('/incoming', hqAuth, (req, res) => {
         try { return listTenants().find(t => t.slug === s)?.business_name || s; }
         catch (_) { return s; }
       };
+      // 2026-12-24 — damages and variances surface as HQ-scope notices too.
+      // Damages: per-tenant PENDING sales_returns. Variances: unresolved
+      // transfer_variances, grouped by transfer so the popup shows one row
+      // per incident.
+      let damages = [];
+      try {
+        for (const t of listTenants()) {
+          try {
+            const tdb = getTenantDb(t.slug);
+            if (!tdb) continue;
+            const rows = tdb.prepare(`
+              SELECT id, return_number, reason, created_at, total_amount
+                FROM sales_returns
+               WHERE deleted_at IS NULL AND status = 'PENDING'
+               ORDER BY created_at DESC, id DESC`).all();
+            for (const r of rows) damages.push({ ...r, slug: t.slug, branch_name: t.business_name || t.slug });
+          } catch (_) { /* skip broken branch */ }
+        }
+      } catch (_) { damages = []; }
+      let variances = [];
+      try {
+        variances = masterDb.prepare(`
+          SELECT transfer_sync_id, transfer_number, from_slug, to_slug,
+                 COUNT(*) AS lines, MAX(created_at) AS created_at
+            FROM transfer_variances
+           WHERE resolved_at IS NULL
+           GROUP BY transfer_sync_id
+           ORDER BY created_at DESC`).all();
+        variances = variances.map(v => ({ ...v, from_name: nameOf(v.from_slug), to_name: nameOf(v.to_slug) }));
+      } catch (_) { variances = []; }
       return res.json({
         stock: [], transfers: [],
         grns: grns.map(g => ({ ...g, branch_name: nameOf(g.slug) })),
+        damages, variances,
       });
     }
 
