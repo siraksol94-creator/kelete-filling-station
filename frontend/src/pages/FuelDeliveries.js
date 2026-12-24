@@ -214,7 +214,38 @@ export default function FuelDeliveries() {
                       <div className="k-dl-meta">
                         <span className="k-dl-tank"><i style={{ background: r.grade_color || '#64748b' }} aria-hidden="true" />{r.tank_code} · {r.grade_name || '—'}</span>
                         <span>{r.supplier_name || 'No supplier'}</span>
-                        {r.invoice_number && <span>Invoice {r.invoice_number}</span>}
+                        {/* PO (always when we have it), GRN (once HQ confirms), supplier invoice from the
+                            HQ GRN (preferred), else what the user typed on Receive. */}
+                        {r.po_number && (
+                          <span style={{ background: '#e0f2fe', color: '#075985', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700 }}>
+                            PO {r.po_number}
+                          </span>
+                        )}
+                        {r.grn_number && (
+                          <span style={{ background: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700 }}>
+                            GRN {r.grn_number}
+                          </span>
+                        )}
+                        {(r.supplier_invoice_number || r.invoice_number) && (
+                          <span>Invoice {r.supplier_invoice_number || r.invoice_number}</span>
+                        )}
+                        {(() => {
+                          const ord = Number(r.litres_ordered || 0);
+                          const del = Number(r.litres_delivered || 0);
+                          if (!ord) return null;
+                          const v = Number((del - ord).toFixed(3));
+                          if (Math.abs(v) < 0.5) return null;
+                          const over = v > 0;
+                          return (
+                            <span style={{
+                              background: over ? '#fef9c3' : '#fee2e2',
+                              color: over ? '#854d0e' : '#b91c1c',
+                              padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700,
+                            }}>
+                              Variance {over ? '+' : ''}{v} L
+                            </span>
+                          );
+                        })()}
                         {String(r.status || 'Confirmed').toLowerCase() === 'pending'
                           ? <span style={{ background: '#fef3c7', color: '#92400e', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700 }}>Pending HQ GRN</span>
                           : <span style={{ background: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700 }}>Confirmed</span>}
