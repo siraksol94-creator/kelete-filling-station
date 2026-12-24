@@ -72,6 +72,11 @@ export default function AttendantShifts() {
   const [passwordDialog, askPassword] = usePasswordDialog();   // UX-3: masked, replaces window.prompt
   const [dialog, ui] = useDialog();   // UX-10: in-app confirm / alert
   const [worked, setWorked] = useState([]);
+  // 2026-12-24 — table filters. Default: no date, 'ALL' shift type. Crew
+  // stats + summary strip still read full shifts state; only the table rows
+  // narrow down.
+  const [filterDate, setFilterDate] = useState('');
+  const [filterShiftType, setFilterShiftType] = useState('ALL');
   const closeFormRef = useRef(null);
   const openFormRef = useRef(null);
 
@@ -370,6 +375,27 @@ export default function AttendantShifts() {
         </div>
       ))}
 
+      {loaded && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', margin: '0 0 10px' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#334155' }}>
+            <span style={{ fontWeight: 600 }}>Date</span>
+            <input type="date" value={filterDate} onChange={(e) => setFilterDate(e.target.value)}
+              style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }} />
+            {filterDate && <button type="button" onClick={() => setFilterDate('')}
+              style={{ border: 0, background: 'transparent', color: '#64748b', cursor: 'pointer', fontSize: 12, textDecoration: 'underline' }}>clear</button>}
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#334155' }}>
+            <span style={{ fontWeight: 600 }}>Shift</span>
+            <select value={filterShiftType} onChange={(e) => setFilterShiftType(e.target.value)}
+              style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13, background: '#fff' }}>
+              <option value="ALL">All shifts</option>
+              <option value="DAY">Day only</option>
+              <option value="NIGHT">Night only</option>
+            </select>
+          </label>
+        </div>
+      )}
+
       <div style={S.card} className="k-table-scroll">
         {!loaded ? <FuelLoader message="Loading shifts…" /> : (
         <table style={S.table} className="phone-cards">
@@ -383,7 +409,14 @@ export default function AttendantShifts() {
             <th style={S.th}></th>
           </tr></thead>
           <tbody>
-            {shifts.map(s => (
+            {shifts.filter(s => {
+              if (filterShiftType !== 'ALL' && String(s.shift_type || 'DAY').toUpperCase() !== filterShiftType) return false;
+              if (filterDate) {
+                const d = String(s.shift_date || s.opened_at || '').slice(0, 10);
+                if (d !== filterDate) return false;
+              }
+              return true;
+            }).map(s => (
               <tr key={s.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                 <td style={S.td}><span style={S.pill(s.status === 'Open' ? '#16a34a' : '#64748b')}>{s.status}</span></td>
                 <td style={S.td}>
