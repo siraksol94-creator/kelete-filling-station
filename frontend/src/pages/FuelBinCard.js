@@ -271,7 +271,7 @@ export default function FuelBinCard({ embedded = false }) {
               <thead>
                 <tr style={{ background: ACCENT, color: '#fff' }}>
                   {['#', 'Date', 'Tank', 'Reference', 'Type', 'In (L)', 'Out (L)', 'Balance (L)', 'Cost/L', 'Value (K)'].map((h, i) => (
-                    <th key={i} style={{ padding: '11px 14px', textAlign: i >= 5 ? 'right' : 'left', fontWeight: 700, fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.4, whiteSpace: 'nowrap', background: ACCENT }}>{h}</th>
+                    <th key={i} style={{ padding: '11px 14px', textAlign: i >= 5 ? 'right' : 'left', fontWeight: 700, fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.4, whiteSpace: 'nowrap', background: ACCENT, color: '#fff' }}>{h}</th>
                   ))}
                 </tr>
               </thead>

@@ -113,14 +113,47 @@ router.get('/bin-card', auth, (req, res) => {
        ORDER BY m.movement_date, m.id
     `).all(...params);
 
-    // Build a human reference per row. fuel_deliveries → delivery_number,
-    // else fall back to the ref_table + ref_id or the type label.
-    const fdIds = movements.filter(m => m.ref_table === 'fuel_deliveries' && m.ref_id).map(m => m.ref_id);
+    // Build a human reference per row.
+    //   fuel_deliveries  → delivery_number
+    //   attendant_shifts → "Attendant Name · DAY/NIGHT"
+    //   tank_dips        → "Dip <date> · DAY/NIGHT"
+    //   anything else    → ref_table:ref_id or the type label
+    const collect = (table) => movements.filter(m => m.ref_table === table && m.ref_id).map(m => m.ref_id);
+
     const fdMap = {};
+    const fdIds = collect('fuel_deliveries');
     if (fdIds.length) {
       const list = fdIds.map(() => '?').join(',');
-      const rows = db.prepare(`SELECT id, delivery_number FROM fuel_deliveries WHERE id IN (${list})`).all(...fdIds);
-      for (const r of rows) fdMap[r.id] = r.delivery_number;
+      const r = db.prepare(`SELECT id, delivery_number FROM fuel_deliveries WHERE id IN (${list})`).all(...fdIds);
+      for (const row of r) fdMap[row.id] = row.delivery_number;
+    }
+
+    const shiftMap = {};
+    const shiftIds = collect('attendant_shifts');
+    if (shiftIds.length) {
+      const list = shiftIds.map(() => '?').join(',');
+      const r = db.prepare(`
+        SELECT s.id, s.shift_type,
+               COALESCE(u.first_name || ' ' || u.last_name, u.first_name, u.last_name, 'Attendant') AS name
+          FROM attendant_shifts s
+          LEFT JOIN users u ON u.id = s.attendant_user_id
+         WHERE s.id IN (${list})
+      `).all(...shiftIds);
+      for (const row of r) {
+        const type = row.shift_type ? ` · ${row.shift_type}` : '';
+        shiftMap[row.id] = `${row.name}${type}`;
+      }
+    }
+
+    const dipMap = {};
+    const dipIds = collect('tank_dips');
+    if (dipIds.length) {
+      const list = dipIds.map(() => '?').join(',');
+      const r = db.prepare(`SELECT id, dip_date, shift_type FROM tank_dips WHERE id IN (${list})`).all(...dipIds);
+      for (const row of r) {
+        const type = row.shift_type ? ` · ${row.shift_type}` : '';
+        dipMap[row.id] = `Dip ${row.dip_date}${type}`;
+      }
     }
 
     let running = openingLitres;
@@ -132,7 +165,9 @@ router.get('/bin-card', auth, (req, res) => {
       const value = Number((litres * cpl).toFixed(2));
       if (litres > 0) { totalIn  += litres;        totalInValue  += value; }
       else            { totalOut += Math.abs(litres); totalOutValue += Math.abs(value); }
-      const reference = m.ref_table === 'fuel_deliveries' ? (fdMap[m.ref_id] || `FD-${m.ref_id}`)
+      const reference = m.ref_table === 'fuel_deliveries'  ? (fdMap[m.ref_id]    || `FD-${m.ref_id}`)
+                      : m.ref_table === 'attendant_shifts' ? (shiftMap[m.ref_id] || `Shift ${m.ref_id}`)
+                      : m.ref_table === 'tank_dips'        ? (dipMap[m.ref_id]   || `Dip ${m.ref_id}`)
                       : m.ref_table ? `${m.ref_table}:${m.ref_id || '—'}`
                       : null;
       return {
