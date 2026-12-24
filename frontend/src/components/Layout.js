@@ -113,7 +113,7 @@ const Layout = () => {
   // pending + Incoming Stock from HQ + Incoming Inter-Branch Transfers).
   // Derives slug the same way StockTransfers / IncomingStock do: HQ
   // X-Branch when on bare keletezm.com, else host's first subdomain.
-  const [badges, setBadges] = useState({ cashier_pending: 0, dispatch_pending: 0, incoming_stock: 0, incoming_transfers: 0, hq_pending_grn: 0, hq_pending_damages: 0, hq_pending_variances: 0 });
+  const [badges, setBadges] = useState({ cashier_pending: 0, dispatch_pending: 0, incoming_stock: 0, incoming_transfers: 0, fuel_deliveries_pending: 0, hq_pending_grn: 0, hq_pending_damages: 0, hq_pending_variances: 0 });
   useEffect(() => {
     let cancelled = false;
     const slug = hq ? (currentHqBranch || '') : (typeof window !== 'undefined' ? window.location.hostname.split('.')[0] : '');
@@ -144,7 +144,7 @@ const Layout = () => {
   // window.__rsPosBusy) the big notice waits and the small corner card shows
   // instead. "Later" closes the big notice and leaves the corner card up until
   // everything is received; its × hides it until the next arrival or app open.
-  const [incoming, setIncoming] = useState({ stock: [], transfers: [], grns: [], damages: [], variances: [] });
+  const [incoming, setIncoming] = useState({ stock: [], transfers: [], grns: [], damages: [], variances: [], fuel: [] });
   const [noticePhase, setNoticePhase] = useState('none'); // 'none' | 'big' | 'later'
   const [cornerClosed, setCornerClosed] = useState(false);
   const [posBusy, setPosBusy] = useState(() => !!window.__rsPosBusy);
@@ -251,9 +251,15 @@ const Layout = () => {
         const grns = Array.isArray(r.data?.grns) ? r.data.grns : [];
         const damages = Array.isArray(r.data?.damages) ? r.data.damages : [];
         const variances = Array.isArray(r.data?.variances) ? r.data.variances : [];
-        setIncoming({ stock, transfers, grns, damages, variances });
+        const fuel = Array.isArray(r.data?.fuel) ? r.data.fuel : [];
+        setIncoming({ stock, transfers, grns, damages, variances, fuel });
         if (!hq) {
-          setBadges((b) => ({ ...b, incoming_stock: stock.reduce((s, p) => s + (Number(p.lines) || 0), 0), incoming_transfers: transfers.length }));
+          setBadges((b) => ({
+            ...b,
+            incoming_stock: stock.reduce((s, p) => s + (Number(p.lines) || 0), 0),
+            incoming_transfers: transfers.length,
+            fuel_deliveries_pending: fuel.reduce((s, p) => s + (Number(p.lines) || 0), 0),
+          }));
         }
         const keys = [
           ...stock.map((p) => `p${p.id}`),
@@ -261,6 +267,7 @@ const Layout = () => {
           ...grns.map((g) => `g${g.id}-${g.slug}`),
           ...damages.map((d) => `d${d.slug}-${d.id}`),
           ...variances.map((v) => `v${v.transfer_sync_id}`),
+          ...fuel.map((p) => `f${p.id}`),
         ];
         if (!keys.length) { setNoticePhase('none'); incomingSeenRef.current = new Set(); return; }
         const fresh = keys.filter((k) => !incomingSeenRef.current.has(k));
@@ -274,6 +281,7 @@ const Layout = () => {
             const body = [
               stock.length && `${stock.length} delivery(ies) from HQ`,
               transfers.length && `${transfers.length} transfer(s)`,
+              fuel.length && `${fuel.length} fuel delivery(ies) to receive`,
               grns.length && `${grns.length} delivery(ies) to turn into a GRN`,
               damages.length && `${damages.length} damage(s) waiting`,
               variances.length && `${variances.length} transfer variance(s)`,
@@ -875,6 +883,7 @@ const Layout = () => {
                   {['Administrator', 'Manager', 'Supervisor'].includes(user?.role) && (
                   <div className={`nav-item ${isActive('/fuel/deliveries') ? 'active' : ''}`} onClick={() => navigate('/fuel/deliveries')}>
                     <FiDownload className="nav-icon" /> <span>Fuel Deliveries</span>
+                    {badges.fuel_deliveries_pending > 0 && <SidebarBadge n={badges.fuel_deliveries_pending} />}
                   </div>
                   )}
                   <div className={`nav-item ${isActive('/fuel/tanks') || isActive('/fuel/tank-dips') ? 'active' : ''}`} onClick={() => navigate('/fuel/tanks')}>
@@ -1726,11 +1735,12 @@ const Layout = () => {
           dark one (like the POS change screen) when the cashier is free; the
           small corner card while they are mid-sale, or after "Later". */}
       {(() => {
-        const { stock, transfers, grns = [], damages = [], variances = [] } = incoming;
+        const { stock, transfers, grns = [], damages = [], variances = [], fuel = [] } = incoming;
         // 2026-09-19 — the same notice now serves HQ, for the other direction:
         // deliveries a depot has confirmed, waiting to be turned into a GRN.
-        // 2026-12-24 — HQ also sees pending damages and open transfer variances.
-        if (noticePhase === 'none' || (!stock.length && !transfers.length && !grns.length && !damages.length && !variances.length)) return null;
+        // 2026-12-24 — HQ also sees pending damages and open transfer variances;
+        // branches get a separate fuel-delivery notice for HQ POs with fuel lines.
+        if (noticePhase === 'none' || (!stock.length && !transfers.length && !grns.length && !damages.length && !variances.length && !fuel.length)) return null;
         const showBig = noticePhase === 'big' && !posBusy;
         const showCorner = !showBig && !cornerClosed;
         const fmtDate = (s) => {
@@ -1742,6 +1752,9 @@ const Layout = () => {
           ...stock.map((p) => ({ key: `p${p.id}`, kind: 'stock', ref: p.purchase_number,
             from: p.supplier_name ? `HQ · ${p.supplier_name}` : 'HQ',
             items: `${p.lines} item${Number(p.lines) === 1 ? '' : 's'}`, date: fmtDate(p.date) })),
+          ...fuel.map((p) => ({ key: `f${p.id}`, kind: 'fuel', ref: p.purchase_number,
+            from: p.supplier_name ? `HQ · ${p.supplier_name}` : 'HQ',
+            items: `${p.lines} fuel line${Number(p.lines) === 1 ? '' : 's'}`, date: fmtDate(p.date) })),
           ...transfers.map((t) => ({ key: `t${t.id}`, kind: 'transfer', ref: t.transfer_number,
             from: t.from_name || t.from_slug,
             items: `${t.total_items} item${Number(t.total_items) === 1 ? '' : 's'}`, date: fmtDate(t.created_at) })),
@@ -1781,11 +1794,11 @@ const Layout = () => {
                   {shown.map((r) => (
                     <div key={r.key} style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: '10px 12px', background: '#f8fafc' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
-                        <span style={{ fontWeight: 700, color: '#0f172a' }}>{r.kind === 'stock' ? 'From HQ' : r.kind === 'grn' ? 'Confirmed' : r.kind === 'damage' ? 'Damage' : r.kind === 'variance' ? 'Variance' : 'Transfer'} · {r.ref}</span>
+                        <span style={{ fontWeight: 700, color: '#0f172a' }}>{r.kind === 'stock' ? 'From HQ' : r.kind === 'fuel' ? 'Fuel delivery' : r.kind === 'grn' ? 'Confirmed' : r.kind === 'damage' ? 'Damage' : r.kind === 'variance' ? 'Variance' : 'Transfer'} · {r.ref}</span>
                         <span style={{ color: '#64748b', whiteSpace: 'nowrap' }}>{r.date}</span>
                       </div>
                       <div style={{ fontSize: 13, color: '#334155', marginTop: 2 }}>
-                        {r.kind === 'stock' ? r.from : r.kind === 'variance' ? r.from : `From ${r.from}`} · {r.items}
+                        {r.kind === 'stock' ? r.from : r.kind === 'fuel' ? r.from : r.kind === 'variance' ? r.from : `From ${r.from}`} · {r.items}
                       </div>
                     </div>
                   ))}
@@ -1816,6 +1829,13 @@ const Layout = () => {
                       style={{ flex: '1 1 150px', padding: '12px 16px', borderRadius: 10, border: 'none', background: '#16a34a',
                                color: '#fff', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}>
                       Open incoming stock
+                    </button>
+                  )}
+                  {fuel.length > 0 && (
+                    <button type="button" autoFocus={!transfers.length && !stock.length} onClick={() => openPath('/fuel/deliveries')}
+                      style={{ flex: '1 1 150px', padding: '12px 16px', borderRadius: 10, border: 'none', background: '#1d4ed8',
+                               color: '#fff', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}>
+                      Open fuel deliveries
                     </button>
                   )}
                   {damages.length > 0 && (
@@ -1856,6 +1876,8 @@ const Layout = () => {
             {[
               stock.length > 0 && { path: '/stock/incoming', title: 'Incoming stock from HQ',
                 text: `${stock.length} deliver${stock.length === 1 ? 'y' : 'ies'} waiting to be received` },
+              fuel.length > 0 && { path: '/fuel/deliveries', title: 'Fuel delivery from HQ',
+                text: `${fuel.length} deliver${fuel.length === 1 ? 'y' : 'ies'} waiting to be received`, accent: '#1d4ed8' },
               transfers.length > 0 && { path: '/stock/transfers?tab=incoming', title: 'Inter-branch transfer',
                 text: `${transfers.length} transfer${transfers.length === 1 ? '' : 's'} waiting to be received` },
               // 2026-09-19 — HQ's card: a depot has confirmed a delivery and
@@ -1878,7 +1900,9 @@ const Layout = () => {
                   ? <FiTruck style={{ color: a.accent || '#15803d', marginTop: 3, flex: '0 0 auto' }} />
                   : (a.path === '/hq/confirm-damages' || a.path === '/hq/variances')
                     ? <FiAlertTriangle style={{ color: a.accent || '#15803d', marginTop: 3, flex: '0 0 auto' }} />
-                    : <FiInbox style={{ color: a.accent || '#15803d', marginTop: 3, flex: '0 0 auto' }} />}
+                    : a.path === '/fuel/deliveries'
+                      ? <FiDownload style={{ color: a.accent || '#15803d', marginTop: 3, flex: '0 0 auto' }} />
+                      : <FiInbox style={{ color: a.accent || '#15803d', marginTop: 3, flex: '0 0 auto' }} />}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>{a.title}</div>
                   <div style={{ fontSize: 13, color: '#334155', marginTop: 2 }}>{a.text}</div>

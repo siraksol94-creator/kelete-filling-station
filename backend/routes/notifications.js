@@ -121,28 +121,36 @@ router.get('/badges', hqAuth, (req, res) => {
     // for the branch until HQ confirms / rejects.
     // 2026-12-19 — fuel lines are received on the Fuel Deliveries page
     // (dip reading), so they must not inflate the Incoming Stock badge.
+    // 2026-12-24 — but they DO count against a separate "Fuel Deliveries"
+    // badge, so the branch sees a notification when an HQ PO drops a fuel
+    // line to receive.
     let incomingStock = 0;
+    let fuelDeliveriesPending = 0;
     try {
       const rows = masterDb.prepare(
         `SELECT product_sync_id, product_name FROM hq_purchase_items
           WHERE destination_slug = ? AND status = 'AWAITING_GRN'`
       ).all(slug);
       const isFuel = branchFuelDetector(slug);
-      for (const r of rows) if (!isFuel(r)) incomingStock += 1;
-    } catch (_) { incomingStock = 0; }
+      for (const r of rows) {
+        if (isFuel(r)) fuelDeliveriesPending += 1;
+        else incomingStock += 1;
+      }
+    } catch (_) { incomingStock = 0; fuelDeliveriesPending = 0; }
 
     const incomingTransfers = safeCount(() => masterDb.prepare(
       `SELECT COUNT(*) AS n FROM stock_transfers WHERE to_slug = ? AND status = 'PENDING'`
     ).get(slug)?.n);
 
     res.json({
-      cashier_pending:      cashier,
-      dispatch_pending:     dispatch,
-      incoming_stock:       incomingStock,
-      incoming_transfers:   incomingTransfers,
-      hq_pending_grn:       hqPendingGrn,
-      hq_pending_damages:   hqPendingDamages,
-      hq_pending_variances: hqPendingVariances,
+      cashier_pending:          cashier,
+      dispatch_pending:         dispatch,
+      incoming_stock:           incomingStock,
+      incoming_transfers:       incomingTransfers,
+      fuel_deliveries_pending:  fuelDeliveriesPending,
+      hq_pending_grn:           hqPendingGrn,
+      hq_pending_damages:       hqPendingDamages,
+      hq_pending_variances:     hqPendingVariances,
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -245,10 +253,14 @@ router.get('/incoming', hqAuth, (req, res) => {
     } catch (_) { /* tenant DB unavailable — fall through, no fuel filter */ }
 
     let stock = [];
+    let fuel = [];
     try {
       // Pull lines, not purchase groups, so we can drop fuel rows and only
       // then count what remains per purchase. A fuel-only PO vanishes from
       // the popup entirely; a mixed PO shows only its non-fuel line count.
+      // 2026-12-24 — fuel lines get their OWN group list so the branch
+      // sees a separate "Fuel delivery pending" notification pointing at
+      // the Fuel Deliveries page.
       const lines = masterDb.prepare(`
         SELECT i.id, i.product_sync_id, i.product_name,
                p.id AS p_id, p.purchase_number, p.supplier_name, p.date
@@ -257,18 +269,20 @@ router.get('/incoming', hqAuth, (req, res) => {
          WHERE i.destination_slug = ? AND i.status = 'AWAITING_GRN'
          ORDER BY p.date DESC, p.id DESC`).all(slug);
       const byPo = new Map();
+      const byPoFuel = new Map();
       for (const row of lines) {
         const nm = String(row.product_name || '').trim().toLowerCase();
         const isFuel = (row.product_sync_id && fuelSyncIds.has(row.product_sync_id))
                     || (nm && fuelNames.has(nm));
-        if (isFuel) continue;
-        if (!byPo.has(row.p_id)) {
-          byPo.set(row.p_id, { id: row.p_id, purchase_number: row.purchase_number, supplier_name: row.supplier_name, date: row.date, lines: 0 });
+        const bucket = isFuel ? byPoFuel : byPo;
+        if (!bucket.has(row.p_id)) {
+          bucket.set(row.p_id, { id: row.p_id, purchase_number: row.purchase_number, supplier_name: row.supplier_name, date: row.date, lines: 0 });
         }
-        byPo.get(row.p_id).lines += 1;
+        bucket.get(row.p_id).lines += 1;
       }
       stock = Array.from(byPo.values());
-    } catch (_) { stock = []; }
+      fuel  = Array.from(byPoFuel.values());
+    } catch (_) { stock = []; fuel = []; }
     let transfers = [];
     try {
       transfers = masterDb.prepare(`
@@ -277,7 +291,7 @@ router.get('/incoming', hqAuth, (req, res) => {
          WHERE to_slug = ? AND status = 'PENDING'
          ORDER BY created_at DESC, id DESC`).all(slug);
     } catch (_) { transfers = []; }
-    res.json({ stock, transfers });
+    res.json({ stock, transfers, fuel });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
