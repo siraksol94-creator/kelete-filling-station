@@ -108,7 +108,7 @@ const ProfitReport = () => {
     const bizAddr = esc(businessInfo?.business_address || '');
     const bizPhone = esc(businessInfo?.business_phone || '');
     const pc = (v, row) => (v == null ? '—' : esc(money(v, row.op === '±' || row.total)));
-    const plRows = view.rows.map(r => `<tr style="border-bottom:1px solid #e2e8f0${r.total ? ';background:#f1f5f9' : ''}">
+    const plRows = view.rows.filter(r => !(r.fuelOnly && shopOnly)).map(r => `<tr style="border-bottom:1px solid #e2e8f0${r.total ? ';background:#f1f5f9' : ''}">
       <td style="padding:6px 10px;font-weight:${r.total ? 700 : 500}">${r.op ? r.op + ' ' : ''}${esc(r.label)}</td>
       ${(shopOnly ? ['station'] : ['shop', 'fuel', 'station']).map(k => `<td style="padding:6px 10px;text-align:right;font-family:monospace;font-weight:${r.total || k === 'station' ? 700 : 500}">${pc(r[k], r)}</td>`).join('')}
     </tr>`).join('');
@@ -280,7 +280,7 @@ const ProfitReport = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {view.rows.map(r => (
+                  {view.rows.filter(r => !(r.fuelOnly && shopOnly)).map(r => (
                     <tr key={r.key} className={r.total ? 'is-total' : ''}>
                       <th scope="row"><span className="k-pr-op" aria-hidden="true">{r.op}</span>{r.label}</th>
                       {!shopOnly && <td>{cell(r.shop, r)}</td>}

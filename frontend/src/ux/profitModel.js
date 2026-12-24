@@ -30,6 +30,10 @@ export function stationPL(range = {}, fuel = {}) {
     { key: 'rebates', label: 'Supplier rebates', op: '+', shop: r2(range.supplier_rebates), fuel: null, station: r2(range.supplier_rebates) },
     { key: 'stock', label: 'Stock variance', op: '±', shop: r2(range.diff_value), fuel: null, station: r2(range.diff_value) },
     { key: 'cash', label: 'Cash short / over', op: '±', shop: r2(range.cash_difference), fuel: r2(f.cash_variance), station: sum(range.cash_difference, f.cash_variance) },
+    // 2026-12-24 — fuel stock variance (dip adjustments valued at WAC). Fuel
+    // column only; shop has no tank so it stays null. Row hides itself on
+    // shop-only businesses because stationPL callers skip all-null-value rows.
+    { key: 'fuelvar', label: 'Fuel stock variance', op: '±', shop: null, fuel: r2(f.dip_variance_value), station: r2(f.dip_variance_value), fuelOnly: true },
     { key: 'gross', label: 'Gross profit', op: '=', shop: shopGross, fuel: fuelGross, station: stationGross, total: true },
     { key: 'expenses', label: 'Expenses & loan interest', op: '−', shop: null, fuel: null, station: expenses },
     { key: 'net', label: 'Net profit', op: '=', shop: null, fuel: null, station: r2(stationGross - expenses), total: true },

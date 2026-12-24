@@ -125,6 +125,32 @@ function fuelProfit(db, { from, to, daily = false } = {}) {
     `).all(...range)) dayOf(c.day).cash_variance += Number(c.variance) || 0;
   }
 
+  // 2026-12-24 — fuel stock (litre) variance from dip adjustments posted on
+  // shift approval. Each dip_adjustment tank_movement reduces the tank's book
+  // volume; here we value those litres at the current grade WAC so the Profit
+  // Report can show the loss (or gain) as its own line. Only shows for
+  // businesses that have a Fuel column at all.
+  let dipVarianceValue = 0;
+  try {
+    const dipRange = [];
+    let dipWhere = "m.type = 'dip_adjustment'";
+    const dipDateCol = `COALESCE(DATE(m.created_at), ${SHIFT_DAY})`;
+    if (from) { dipWhere += ' AND DATE(m.created_at) >= ?'; dipRange.push(from); }
+    if (to)   { dipWhere += ' AND DATE(m.created_at) <= ?'; dipRange.push(to); }
+    const dipRows = db.prepare(`
+      SELECT m.litres, DATE(m.created_at) AS day, g.cost_price AS cost_per_litre
+        FROM tank_movements m
+        JOIN tanks t ON t.id = m.tank_id
+        JOIN fuel_grades g ON g.id = t.fuel_grade_id
+       WHERE ${dipWhere}
+    `).all(...dipRange);
+    for (const d of dipRows) {
+      const val = r2((Number(d.litres) || 0) * (Number(d.cost_per_litre) || 0));
+      dipVarianceValue += val;
+      if (daily && d.day) dayOf(d.day).dip_variance_value = (dayOf(d.day).dip_variance_value || 0) + val;
+    }
+  } catch (_) { /* tank_movements / tanks / fuel_grades missing — skip */ }
+
   // Credit fuel tickets inside the shop's stored revenue (profitHelper's
   // revenue rule: COALESCE(business_date, DATE(created_at)), not Reversed).
   const ordDay = 'COALESCE(o.business_date, DATE(o.created_at))';
@@ -156,6 +182,7 @@ function fuelProfit(db, { from, to, daily = false } = {}) {
   const cost = r2(grades.reduce((a, g) => a + g.cost, 0));
   const margin = r2(revenue - cost);
   const cashVariance = r2(cash.variance);
+  const dipVariance = r2(dipVarianceValue);
   const estimatedLitres = grades.reduce((a, g) => a + g.estimated_litres, 0);
 
   return {
@@ -167,7 +194,8 @@ function fuelProfit(db, { from, to, daily = false } = {}) {
       revenue, cost, margin,
       margin_per_litre: litres > 0 ? r2(margin / litres) : 0,
       cash_variance: cashVariance,
-      gross_profit: r2(margin + cashVariance),
+      dip_variance_value: dipVariance,
+      gross_profit: r2(margin + cashVariance + dipVariance),
       estimated_litres: Math.round(estimatedLitres * 1000) / 1000,
     },
     credit_in_shop: r2(credit.amount),
@@ -178,7 +206,8 @@ function fuelProfit(db, { from, to, daily = false } = {}) {
         litres: Math.round(d.litres * 1000) / 1000,
         revenue: r2(d.revenue), cost: r2(d.cost), margin: r2(d.revenue - d.cost),
         cash_variance: r2(d.cash_variance),
-        gross_profit: r2(d.revenue - d.cost + d.cash_variance),
+        dip_variance_value: r2(d.dip_variance_value || 0),
+        gross_profit: r2(d.revenue - d.cost + d.cash_variance + (d.dip_variance_value || 0)),
         credit_in_shop: r2(d.credit_in_shop),
       })),
     } : {}),
