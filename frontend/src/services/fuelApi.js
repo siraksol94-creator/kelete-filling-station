@@ -17,6 +17,8 @@ export const deleteTank         = (id)      => api.delete(`/tanks/${id}`);
 export const dipTank            = (id, d)   => api.post(`/tanks/${id}/dip`, d);
 export const getTankBinCard     = (id, p)   => api.get(`/tanks/${id}/bin-card`, { params: p });
 export const getTankGroupBinCard = (code, p) => api.get(`/tanks/group/${code}/bin-card`, { params: p });
+// Cross-tank bin card — every tank movement, filterable by grade / tank / date.
+export const getFuelBinCard     = (params)  => api.get('/tanks/bin-card', { params: params || {} });
 
 // Tank Dips — one per tank per SHIFT (shift_id). Falls back to a date
 // filter when no shift context is passed (legacy).

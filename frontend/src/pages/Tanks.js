@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import NumberField from '../ux/NumberField';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { FiPlus, FiEdit2, FiTrash2, FiX, FiDatabase, FiAlertTriangle, FiActivity, FiBook } from 'react-icons/fi';
+import { FiPlus, FiEdit2, FiTrash2, FiX, FiDatabase, FiAlertTriangle, FiActivity, FiBook, FiClipboard } from 'react-icons/fi';
 import { getTanks, createTank, updateTank, deleteTank, getFuelGrades, getTankInsights } from '../services/fuelApi';
 // UX-7 — the Forecourt kit and the animated tanks from the Dashboard.
 import { PageHero, EmptyState, useDialog } from '../ux/ForecourtKit';
@@ -12,6 +12,7 @@ import { S } from './fuelStyles';
 import { useAuth } from '../context/AuthContext';
 import TankDips from './TankDips';
 import TankLedger from './TankLedger';
+import FuelBinCard from './FuelBinCard';
 
 // UX-7 — tanks are drawn with ux/Tank3D (glass, moving fuel, days left) and
 // plumbed groups are joined by ux/TankRow's flowing pipe; the old flat
@@ -48,7 +49,11 @@ export default function Tanks() {
   // Administrators only; everyone else gets Dips and the Ledger (as before).
   const { user } = useAuth();
   const canManage = user?.role === 'Administrator';
-  const tabFromPath = p => p.includes('tank-dips') ? 'dips' : (p.includes('tank-ledger') ? 'ledger' : (canManage ? 'tanks' : 'dips'));
+  const tabFromPath = p =>
+      p.includes('tank-dips')    ? 'dips'
+    : p.includes('tank-ledger')  ? 'ledger'
+    : p.includes('bin-card')     ? 'bincard'
+    : (canManage ? 'tanks' : 'dips');
   const [tab, setTab] = useState(tabFromPath(location.pathname));
   useEffect(() => {
     const want = tabFromPath(location.pathname);
@@ -57,7 +62,10 @@ export default function Tanks() {
 
   const switchTab = (t) => {
     setTab(t);
-    const path = t === 'dips' ? '/fuel/tank-dips' : (t === 'ledger' ? '/fuel/tank-ledger' : '/fuel/tanks');
+    const path = t === 'dips'    ? '/fuel/tank-dips'
+               : t === 'ledger'  ? '/fuel/tank-ledger'
+               : t === 'bincard' ? '/fuel/bin-card'
+               :                   '/fuel/tanks';
     navigate(path, { replace: true });
   };
 
@@ -116,6 +124,7 @@ export default function Tanks() {
   );
   const subtitle = tab === 'dips' ? 'One dip per tank or plumbed group, every shift'
     : tab === 'ledger' ? 'Every litre in and out, with the running balance'
+    : tab === 'bincard' ? 'Every litre in and out across tanks, with value at WAC'
     : 'Levels, space left and the last dip for every tank';
 
   return (
@@ -130,11 +139,12 @@ export default function Tanks() {
 
       <div className="k-fc-tabs" role="tablist" aria-label="Tanks views">
         {canManage && tabBtn('tanks',  'Tanks',       <FiDatabase size={15} />)}
-        {tabBtn('dips',   'Tank Dips',   <FiActivity size={15} />)}
-        {tabBtn('ledger', 'Tank Ledger', <FiBook size={15} />)}
+        {tabBtn('dips',    'Tank Dips',     <FiActivity size={15} />)}
+        {tabBtn('ledger',  'Tank Ledger',   <FiBook size={15} />)}
+        {tabBtn('bincard', 'Fuel Bin Card', <FiClipboard size={15} />)}
       </div>
 
-      {tab === 'dips' ? <TankDips embedded /> : tab === 'ledger' ? <TankLedger embedded /> : (
+      {tab === 'dips' ? <TankDips embedded /> : tab === 'ledger' ? <TankLedger embedded /> : tab === 'bincard' ? <FuelBinCard embedded /> : (
       <>
       {rows.length > 0 && <TankSummary rows={rows} />}
       <div className="k-tk-grid">

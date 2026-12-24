@@ -451,6 +451,7 @@ function AppRoutes() {
             the Tanks page (which detects the path and opens the right tab). */}
         <Route path="fuel/tank-dips"     element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><Tanks /></PermRoute>} />
         <Route path="fuel/tank-ledger"   element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><Tanks /></PermRoute>} />
+        <Route path="fuel/bin-card"      element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><Tanks /></PermRoute>} />
         {/* Fuel Station access (decision 2026-11-18): deliveries for Managers / Supervisors /
             Administrators; prices (grades) for Administrators; Pumps & Nozzles opens for
             Managers / Supervisors in meter-correction-only mode (set-up is Administrator-only).

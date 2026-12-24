@@ -54,6 +54,127 @@ router.get('/ledger-check', auth, adminOnly, (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// Cross-tank Fuel Bin Card — every tank_movements row, optionally filtered by
+// grade, tank and date range. Returns both per-row running balance (overall)
+// and tank-scoped balance so a tank filter still reads like a bin card. Value
+// uses the current fuel_grades.cost_price (WAC) as a stand-in — tank_movements
+// does not store the cost at the moment of movement. Declared before '/:id'.
+router.get('/bin-card', auth, (req, res) => {
+  try {
+    const { grade = null, tank_id = null, from = null, to = null } = req.query;
+    const where = [];
+    const params = [];
+    if (grade && String(grade).toLowerCase() !== 'all') {
+      where.push('UPPER(fg.name) = UPPER(?)'); params.push(grade);
+    }
+    if (tank_id && String(tank_id).toLowerCase() !== 'all') {
+      where.push('m.tank_id = ?'); params.push(tank_id);
+    }
+    if (from && to) {
+      where.push('m.movement_date BETWEEN ? AND ?'); params.push(from, to);
+    }
+    const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
+
+    // Opening: everything BEFORE `from` under the same grade/tank filter.
+    const openWhere = [];
+    const openParams = [];
+    if (grade && String(grade).toLowerCase() !== 'all') {
+      openWhere.push('UPPER(fg.name) = UPPER(?)'); openParams.push(grade);
+    }
+    if (tank_id && String(tank_id).toLowerCase() !== 'all') {
+      openWhere.push('m.tank_id = ?'); openParams.push(tank_id);
+    }
+    let openingLitres = 0, openingValue = 0;
+    if (from) {
+      openWhere.push('m.movement_date < ?'); openParams.push(from);
+      const opWhereSql = 'WHERE ' + openWhere.join(' AND ');
+      const row = db.prepare(`
+        SELECT COALESCE(SUM(m.litres), 0) AS litres,
+               COALESCE(SUM(m.litres * fg.cost_price), 0) AS value
+          FROM tank_movements m
+          JOIN tanks t ON t.id = m.tank_id
+          JOIN fuel_grades fg ON fg.id = t.fuel_grade_id
+          ${opWhereSql}
+      `).get(...openParams);
+      openingLitres = Number(row.litres || 0);
+      openingValue  = Number(row.value  || 0);
+    }
+
+    const movements = db.prepare(`
+      SELECT m.id, m.tank_id, m.movement_date, m.type, m.litres,
+             m.ref_table, m.ref_id, m.notes, m.created_at,
+             t.code AS tank_code, t.name AS tank_name,
+             fg.name AS grade_name, fg.code AS grade_code, fg.color AS grade_color,
+             fg.cost_price AS cost_per_l
+        FROM tank_movements m
+        JOIN tanks t ON t.id = m.tank_id
+        JOIN fuel_grades fg ON fg.id = t.fuel_grade_id
+        ${whereSql}
+       ORDER BY m.movement_date, m.id
+    `).all(...params);
+
+    // Build a human reference per row. fuel_deliveries → delivery_number,
+    // else fall back to the ref_table + ref_id or the type label.
+    const fdIds = movements.filter(m => m.ref_table === 'fuel_deliveries' && m.ref_id).map(m => m.ref_id);
+    const fdMap = {};
+    if (fdIds.length) {
+      const list = fdIds.map(() => '?').join(',');
+      const rows = db.prepare(`SELECT id, delivery_number FROM fuel_deliveries WHERE id IN (${list})`).all(...fdIds);
+      for (const r of rows) fdMap[r.id] = r.delivery_number;
+    }
+
+    let running = openingLitres;
+    let totalIn = 0, totalOut = 0, totalInValue = 0, totalOutValue = 0;
+    const rows = movements.map(m => {
+      const litres = Number(m.litres) || 0;
+      running += litres;
+      const cpl = Number(m.cost_per_l) || 0;
+      const value = Number((litres * cpl).toFixed(2));
+      if (litres > 0) { totalIn  += litres;        totalInValue  += value; }
+      else            { totalOut += Math.abs(litres); totalOutValue += Math.abs(value); }
+      const reference = m.ref_table === 'fuel_deliveries' ? (fdMap[m.ref_id] || `FD-${m.ref_id}`)
+                      : m.ref_table ? `${m.ref_table}:${m.ref_id || '—'}`
+                      : null;
+      return {
+        id: m.id,
+        date: m.movement_date,
+        tank_id: m.tank_id,
+        tank_code: m.tank_code,
+        tank_name: m.tank_name,
+        grade_code: m.grade_code,
+        grade_name: m.grade_name,
+        grade_color: m.grade_color,
+        type: m.type,
+        reference,
+        ref_table: m.ref_table,
+        ref_id: m.ref_id,
+        notes: m.notes,
+        litres,
+        in_l:  litres > 0 ?  litres : 0,
+        out_l: litres < 0 ? -litres : 0,
+        balance_l: Number(running.toFixed(2)),
+        cost_per_l: Number(cpl.toFixed(4)),
+        value: Number(value.toFixed(2)),
+      };
+    });
+
+    const closingLitres = running;
+    const closingValue  = openingValue + totalInValue - totalOutValue;
+
+    res.json({
+      opening: { litres: Number(openingLitres.toFixed(2)), value: Number(openingValue.toFixed(2)) },
+      totals: {
+        in_l:  Number(totalIn.toFixed(2)),
+        out_l: Number(totalOut.toFixed(2)),
+        in_value:  Number(totalInValue.toFixed(2)),
+        out_value: Number(totalOutValue.toFixed(2)),
+      },
+      closing: { litres: Number(closingLitres.toFixed(2)), value: Number(closingValue.toFixed(2)) },
+      rows,
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 router.get('/:id', auth, (req, res) => {
   const row = db.prepare(`
     SELECT t.*, fg.code AS grade_code, fg.name AS grade_name, fg.color AS grade_color
