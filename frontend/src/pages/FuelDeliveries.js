@@ -33,6 +33,12 @@ export default function FuelDeliveries() {
   const [receive, setReceive] = useState(null);   // { po_item, tank_id, dip_before, dip_after, invoice_number, notes }
   const [recMsg, setRecMsg] = useState('');
   const today = businessToday();
+  // Date + grade filters above the list. Defaults match the Fuel Bin Card —
+  // first-of-month → today, all grades.
+  const firstOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0];
+  const [fromDate, setFromDate] = useState(firstOfMonth);
+  const [toDate,   setToDate]   = useState(today);
+  const [gradeFilter, setGradeFilter] = useState('all');
 
   const load = async () => {
     try {
@@ -120,11 +126,18 @@ export default function FuelDeliveries() {
 
 
   const total = form ? (Number(form.litres_delivered || 0) * Number(form.cost_per_litre || 0)) : 0;
-  const month = today.slice(0, 7);
-  const monthRows = useMemo(() => rows.filter((r) => String(r.delivery_date || '').startsWith(month)), [rows, month]);
-  const monthLitres = monthRows.reduce((a, r) => a + Number(r.litres_delivered || 0), 0);
-  const monthCost = monthRows.reduce((a, r) => a + Number(r.total_cost || 0), 0);
-  const checked = monthRows.map(deliveryCheck).filter((c) => c.band);
+  // Filtered rows feed both the summary tiles and the list, so the two always
+  // agree — pick June and the counters move to June with it.
+  const filteredRows = useMemo(() => rows.filter((r) => {
+    const d = String(r.delivery_date || '').slice(0, 10);
+    if (fromDate && d < fromDate) return false;
+    if (toDate   && d > toDate)   return false;
+    if (gradeFilter !== 'all' && String(r.grade_name || '').toLowerCase() !== gradeFilter.toLowerCase()) return false;
+    return true;
+  }), [rows, fromDate, toDate, gradeFilter]);
+  const monthLitres = filteredRows.reduce((a, r) => a + Number(r.litres_delivered || 0), 0);
+  const monthCost   = filteredRows.reduce((a, r) => a + Number(r.total_cost || 0), 0);
+  const checked     = filteredRows.map(deliveryCheck).filter((c) => c.band);
   const formTank = form ? tanks.find((t) => String(t.id) === String(form.tank_id)) : null;
   const fit = formTank ? fitCheck(formTank.capacity_litres, formTank.current_volume, form.litres_delivered) : null;
   const formCheck = form ? deliveryCheck(form) : null;
@@ -145,7 +158,18 @@ export default function FuelDeliveries() {
   return (
     <div style={S.page} className="k-page">
       <PageHero icon={<FiDownloadCloud />} title="Fuel Deliveries" date={today}
-        subtitle="Tanker deliveries into the tanks — checked against the order and the dips" />
+        subtitle="Tanker deliveries into the tanks — checked against the order and the dips"
+        actions={<>
+          <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)}
+            className="k-fc-hero-date" aria-label="From date" />
+          <input type="date" value={toDate} onChange={e => setToDate(e.target.value)}
+            className="k-fc-hero-date" aria-label="To date" />
+          <select value={gradeFilter} onChange={e => setGradeFilter(e.target.value)}
+            className="k-fc-hero-date" aria-label="Fuel grade">
+            <option value="all">All grades</option>
+            {grades.map(g => <option key={g.id} value={g.name}>{g.name}</option>)}
+          </select>
+        </>} />
 
       {pending.length > 0 && (
         <div className="k-panel" style={{ marginBottom: 16, borderLeft: '4px solid #0e7490', background: '#f0f9ff' }}>
@@ -183,12 +207,12 @@ export default function FuelDeliveries() {
         </div>
       )}
 
-      {rows.length > 0 && (
-        <div className="k-dl-summary" aria-label="This month">
-          <div><span>This month</span><strong className="k-fc-num">{monthRows.length}</strong><em>deliver{monthRows.length === 1 ? 'y' : 'ies'}</em></div>
+      {filteredRows.length > 0 && (
+        <div className="k-dl-summary" aria-label="In range">
+          <div><span>In range</span><strong className="k-fc-num">{filteredRows.length}</strong><em>deliver{filteredRows.length === 1 ? 'y' : 'ies'}</em></div>
           <div><span>Litres in</span><strong className="k-fc-num">{fmtL(monthLitres)}</strong></div>
           <div><span>Cost</span><strong className="k-fc-num">{fmtK(monthCost)}</strong></div>
-          <div><span>Checked against dips</span><strong className="k-fc-num">{checked.length} of {monthRows.length}</strong>
+          <div><span>Checked against dips</span><strong className="k-fc-num">{checked.length} of {filteredRows.length}</strong>
             <em>{checked.filter((c) => c.band.level !== 'ok').length} outside 0.5%</em></div>
         </div>
       )}
@@ -198,9 +222,14 @@ export default function FuelDeliveries() {
           <EmptyState art={<TankerArt width={150} moving />} title="No deliveries yet"
             text="Deliveries start from an HQ purchase order — once HQ raises one for this branch, it shows up above in Pending from HQ. Click Receive to record the dip before and after." />
         </div>
+      ) : filteredRows.length === 0 ? (
+        <div style={{ ...S.card, padding: 0 }}>
+          <EmptyState art={<TankerArt width={150} />} title="No deliveries in this range"
+            text="Widen the date range or pick a different grade." />
+        </div>
       ) : (
         <ol className="k-dl-list">
-          {rows.map((r) => {
+          {filteredRows.map((r) => {
             const c = deliveryCheck(r);
             const d = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(r.delivery_date || '')) || [];
             const mon = d[2] ? new Date(Date.UTC(+d[1], +d[2] - 1, 1)).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }) : '';
