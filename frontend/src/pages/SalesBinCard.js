@@ -71,9 +71,11 @@ const typeStyle = (type) => {
   return { background: '#f1f5f9', color: '#334155' };
 };
 
-const ACCENT = '#b91c1c';
-const ACCENT_DARK = '#7f1d1d';
-const ACCENT_LIGHT = '#fef2f2';
+// Kelete gold — kept in sync with the rest of the app (PageHero, Tanks,
+// Fuel Bin Card, etc.). Previously red from the Red Sea port.
+const ACCENT = '#b45309';
+const ACCENT_DARK = '#92400e';
+const ACCENT_LIGHT = '#fef3c7';
 
 const SalesBinCard = () => {
   const [dialog, ui] = useDialog();   // in-app boxes instead of browser pop-ups
@@ -687,7 +689,7 @@ const SalesBinCard = () => {
 
           <div style={{ flex: 1, overflowY: 'auto', padding: '30px 20px' }}>
             <div id="print-document" style={{ width: 740, margin: '0 auto', background: '#fff', borderRadius: 8, overflow: 'hidden', boxShadow: '0 8px 40px rgba(0,0,0,0.4)' }}>
-              <div style={{ background: `linear-gradient(135deg,${ACCENT_DARK},${ACCENT},#f87171)`, padding: '28px 32px', color: '#fff' }}>
+              <div style={{ background: `linear-gradient(135deg,${ACCENT_DARK},${ACCENT},#fbbf24)`, padding: '28px 32px', color: '#fff' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                   <div>
                     <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 2, opacity: 0.75, marginBottom: 4 }}>Sales Document</div>
@@ -862,14 +864,14 @@ const SalesBinCard = () => {
                       </div>
 
                       <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, overflow: 'hidden' }}>
-                        <div style={{ background: '#fef2f2', color: ACCENT, padding: '9px 12px', fontSize: 11,
+                        <div style={{ background: ACCENT_LIGHT, color: ACCENT, padding: '9px 12px', fontSize: 11,
                                       fontWeight: 800, letterSpacing: 0.5 }}>
                           LINE ITEMS ({(hqGrn.items || []).length})
                         </div>
                         <div style={{ overflowX: 'auto' }}>
                           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                             <thead>
-                              <tr style={{ background: '#fff7f7', color: ACCENT }}>
+                              <tr style={{ background: ACCENT_LIGHT, color: ACCENT }}>
                                 <th style={{ textAlign: 'left',  padding: '8px 12px', fontSize: 11, letterSpacing: 0.4 }}>PRODUCT</th>
                                 <th style={{ textAlign: 'left',  padding: '8px 12px', fontSize: 11, letterSpacing: 0.4 }}>UNIT</th>
                                 <th style={{ textAlign: 'right', padding: '8px 12px', fontSize: 11, letterSpacing: 0.4 }}>QTY</th>

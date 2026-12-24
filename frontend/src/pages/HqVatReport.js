@@ -26,7 +26,7 @@ const fmtInt   = (n) => Number(n || 0).toLocaleString();
 const fmtDate  = (d) => d ? serverDate(d)?.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
 const fmtDay   = (d) => d ? new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 
-const ACCENT = '#b91c1c';
+const ACCENT = '#b45309';   // Kelete gold — unified with the rest of the app
 const PAGE = 500;
 
 // ZRA VAT categories, VSDC API spec §6.1 — the same list the depot report labels.

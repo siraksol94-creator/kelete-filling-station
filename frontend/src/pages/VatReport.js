@@ -20,7 +20,7 @@ const firstOfMonth = stationFirstOfMonth(); // was local midnight → ISO: the 3
 const fmtMoney = (n) => Number(n || 0).toFixed(2);
 const fmtDate = (d) => d ? serverDate(d)?.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
 
-const ACCENT = '#b91c1c';
+const ACCENT = '#b45309';   // Kelete gold — unified with the rest of the app
 
 // ZRA VAT category labels — used only for the tooltip / export legend.
 // Codes come straight from the VSDC API spec §6.1.
