@@ -93,7 +93,14 @@ export default function FuelDeliveries() {
       await ui.alert({ title: 'Fuel received', text: msg });
     } catch (ex) { setRecMsg(ex.response?.data?.error || 'Save failed'); }
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    // 2026-12-24 — poll every 15 s like /stock/incoming so the page picks
+    // up a new HQ PO (fuel line → Pending from HQ strip) or a Confirmed
+    // GRN flip without the user mashing refresh.
+    const id = setInterval(load, 15_000);
+    return () => clearInterval(id);
+  }, []);
 
   const save = async (e) => {
     e.preventDefault(); setErr('');
