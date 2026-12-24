@@ -72,10 +72,10 @@ export default function AttendantShifts() {
   const [passwordDialog, askPassword] = usePasswordDialog();   // UX-3: masked, replaces window.prompt
   const [dialog, ui] = useDialog();   // UX-10: in-app confirm / alert
   const [worked, setWorked] = useState([]);
-  // 2026-12-24 — table filters. Default: no date, 'ALL' shift type. Crew
-  // stats + summary strip still read full shifts state; only the table rows
-  // narrow down.
-  const [filterDate, setFilterDate] = useState('');
+  // 2026-12-24 — table filters live in the hero (like Fuel Cash Report).
+  // Default: today, All shifts. Crew stats + summary strip + streak still
+  // read the full shifts state; only the table rows narrow down.
+  const [filterDate, setFilterDate] = useState(businessToday());
   const [filterShiftType, setFilterShiftType] = useState('ALL');
   const closeFormRef = useRef(null);
   const openFormRef = useRef(null);
@@ -328,6 +328,14 @@ export default function AttendantShifts() {
       <PageHero icon={<FiClock />} title="Attendant Shifts" date={businessToday()}
         subtitle="Open a shift on the pumps, close it with the meters, then count the cash"
         actions={<>
+          <label className="k-fc-hero-date"><span>Date</span><input type="date" value={filterDate} onChange={(e) => setFilterDate(e.target.value)} /></label>
+          <label className="k-fc-hero-date"><span>Shift</span>
+            <select value={filterShiftType} onChange={(e) => setFilterShiftType(e.target.value)} aria-label="Filter by shift type">
+              <option value="ALL">All shifts</option>
+              <option value="DAY">DAY shift</option>
+              <option value="NIGHT">NIGHT shift</option>
+            </select>
+          </label>
           <ShortcutHint onClick={() => setHelpOpen(true)} />
           <button type="button" onClick={startOpen} className="k-fc-btn-hero" title="Open Shift (Alt + N)"><FiPlay /> Open Shift</button>
         </>} />
@@ -374,27 +382,6 @@ export default function AttendantShifts() {
           {' '}If it stays open, it counts as {x.shifts_covered > 1 ? `${x.shifts_covered} shifts` : 'more than one shift'} for {x.attendant_name} and the {runsIntoText(x.runs_into) || 'next'} shift cannot be approved until it is closed.
         </div>
       ))}
-
-      {loaded && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', margin: '0 0 10px' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#334155' }}>
-            <span style={{ fontWeight: 600 }}>Date</span>
-            <input type="date" value={filterDate} onChange={(e) => setFilterDate(e.target.value)}
-              style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }} />
-            {filterDate && <button type="button" onClick={() => setFilterDate('')}
-              style={{ border: 0, background: 'transparent', color: '#64748b', cursor: 'pointer', fontSize: 12, textDecoration: 'underline' }}>clear</button>}
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#334155' }}>
-            <span style={{ fontWeight: 600 }}>Shift</span>
-            <select value={filterShiftType} onChange={(e) => setFilterShiftType(e.target.value)}
-              style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13, background: '#fff' }}>
-              <option value="ALL">All shifts</option>
-              <option value="DAY">Day only</option>
-              <option value="NIGHT">Night only</option>
-            </select>
-          </label>
-        </div>
-      )}
 
       <div style={S.card} className="k-table-scroll">
         {!loaded ? <FuelLoader message="Loading shifts…" /> : (
