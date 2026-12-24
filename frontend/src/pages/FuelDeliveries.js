@@ -243,21 +243,6 @@ export default function FuelDeliveries() {
                       <div className="k-dl-meta">
                         <span className="k-dl-tank"><i style={{ background: r.grade_color || '#64748b' }} aria-hidden="true" />{r.tank_code} · {r.grade_name || '—'}</span>
                         <span>{r.supplier_name || 'No supplier'}</span>
-                        {/* PO (always when we have it), GRN (once HQ confirms), supplier invoice from the
-                            HQ GRN (preferred), else what the user typed on Receive. */}
-                        {r.po_number && (
-                          <span style={{ background: '#e0f2fe', color: '#075985', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700 }}>
-                            PO {r.po_number}
-                          </span>
-                        )}
-                        {r.grn_number && (
-                          <span style={{ background: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700 }}>
-                            GRN {r.grn_number}
-                          </span>
-                        )}
-                        {(r.supplier_invoice_number || r.invoice_number) && (
-                          <span>Invoice {r.supplier_invoice_number || r.invoice_number}</span>
-                        )}
                         {(() => {
                           const ord = Number(r.litres_ordered || 0);
                           const del = Number(r.litres_delivered || 0);
@@ -301,6 +286,19 @@ export default function FuelDeliveries() {
                     </dl>
                   </div>
                   {r.notes && <p className="k-dl-notes">{r.notes}</p>}
+                  {(r.po_number || r.grn_number || r.supplier_invoice_number || r.invoice_number) && (
+                    <div style={{ marginTop: 6, paddingTop: 8, borderTop: '1px dashed #e2e8f0', display: 'flex', flexWrap: 'wrap', gap: 14, fontSize: 12, color: '#475569' }}>
+                      {r.po_number && (
+                        <span><strong style={{ color: '#075985' }}>PO</strong> {r.po_number}</span>
+                      )}
+                      {r.grn_number && (
+                        <span><strong style={{ color: '#166534' }}>GRN</strong> {r.grn_number}</span>
+                      )}
+                      {(r.supplier_invoice_number || r.invoice_number) && (
+                        <span><strong style={{ color: '#334155' }}>Invoice</strong> {r.supplier_invoice_number || r.invoice_number}</span>
+                      )}
+                    </div>
+                  )}
                 </article>
               </li>
             );

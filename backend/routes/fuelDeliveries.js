@@ -332,7 +332,10 @@ router.post('/receive', auth, supervisorsOnly, (req, res) => {
         orderedLitres || null, actualLitres, dipB, dipA,
         cpl, total, invoice_number || null, null,
         req.user?.id || null,
-        notes || `PO ${item.purchase_number}${varianceL ? ` · variance ${varianceL > 0 ? '+' : ''}${varianceL} L` : ''}`,
+        notes || null,
+        // 2026-12-24 — PO + variance now shown as their own pill/footer line
+        // on each delivery card, so we no longer stuff them into notes when
+        // the user leaves the field blank. Keeps notes = free-form user text.
         'Pending', item.id, item.item_sync_id || null,
       );
       return info.lastInsertRowid;
