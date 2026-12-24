@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FiPlus, FiTrash2, FiX, FiDownloadCloud, FiAlertTriangle, FiCheckCircle } from 'react-icons/fi';
+import { FiPlus, FiX, FiDownloadCloud, FiAlertTriangle, FiCheckCircle } from 'react-icons/fi';
 // UX-8 — Forecourt kit: delivery timeline, three-way check, "will it fit?".
 import { PageHero, EmptyState, useDialog } from '../ux/ForecourtKit';
 import { fmtK, fmtL, fmtSignedL, fmtDay, daysAgo, deliveryCheck, fitCheck } from '../ux/forecourt';
 import Tank3D from '../ux/Tank3D';
 import TankerArt from '../ux/TankerArt';
-import { getFuelDeliveries, createFuelDelivery, deleteFuelDelivery, getTanks, getFuelGrades, getFuelDeliveriesPending, receiveFuelDelivery } from '../services/fuelApi';
+import { getFuelDeliveries, createFuelDelivery, getTanks, getFuelGrades, getFuelDeliveriesPending, receiveFuelDelivery } from '../services/fuelApi';
 import NumberField from '../ux/NumberField';
 import { costSuggestions } from '../ux/deliveryCost';
 import { groupTanks, groupLabel } from '../ux/tankGroups';
@@ -48,7 +48,13 @@ export default function FuelDeliveries() {
   // Receive a pending PO fuel line — asks for tank + dips + invoice, then
   // submits; actual litres = dip_after − dip_before. Auto CN on short.
   const openReceive = (po) => {
-    const t = tanks.find((x) => Number(x.fuel_grade_id) && String(x.status || '').toLowerCase() === 'active');
+    // 2026-12-24 — pre-pick a tank whose grade matches the PO's fuel
+    // (e.g. DIESEL PO → first active DIESEL tank). Falls back to blank
+    // when nothing matches so the user picks explicitly.
+    const poGrade = String(po.product_name || '').trim().toLowerCase();
+    const t = tanks.find((x) =>
+      String(x.status || '').toLowerCase() === 'active'
+      && poGrade && String(x.grade_name || '').trim().toLowerCase() === poGrade);
     setReceive({
       po_item: po,
       tank_id: t ? String(t.id) : '',
@@ -105,11 +111,6 @@ export default function FuelDeliveries() {
     } catch (ex) { setErr(ex.response?.data?.error || 'Save failed'); }
   };
 
-  const remove = async (r) => {
-    if (!(await ui.confirm({ title: 'Delete delivery', text: `Delete delivery ${r.delivery_number}? Tank volume will be reversed.`, okLabel: 'Delete', danger: true }))) return;
-    try { await deleteFuelDelivery(r.id); await load(); }
-    catch (ex) { await ui.alert({ title: 'Delete failed', text: ex.response?.data?.error || 'Delete failed' }); }
-  };
 
   const total = form ? (Number(form.litres_delivered || 0) * Number(form.cost_per_litre || 0)) : 0;
   const month = today.slice(0, 7);
@@ -212,7 +213,6 @@ export default function FuelDeliveries() {
                           : <span style={{ background: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700 }}>Confirmed</span>}
                       </div>
                     </div>
-                    <button type="button" onClick={() => remove(r)} style={S.iconBtnDanger} aria-label={`Delete delivery ${r.delivery_number}`} title="Delete"><FiTrash2 /></button>
                   </header>
                   <div className="k-dl-body">
                     <div className="k-dl-main">
@@ -347,12 +347,17 @@ export default function FuelDeliveries() {
                   <label style={S.lbl}>Tank *
                     <select value={receive.tank_id} onChange={(e) => setReceive({ ...receive, tank_id: e.target.value })} required style={S.input}>
                       <option value="">— pick the tank —</option>
-                      {/* Grouped picker — plumbed tanks share fluid so a delivery
-                          is one reading across the group (e.g. "A · T1+T4"). The
-                          group's first tank carries the ledger row; group members
-                          read the same dip. Singles stay listed on their own. */}
-                      {groupTanks(tanks.filter((t) => String(t.status || '').toLowerCase() === 'active'))
-                        .map((item) => {
+                      {/* 2026-12-24 — only tanks whose grade matches the PO's
+                          fuel (e.g. a DIESEL PO shows only DIESEL tanks); the
+                          backend enforces the same rule. Grouped picker —
+                          plumbed tanks share fluid so a delivery is one
+                          reading across the group (e.g. "A · T1+T4"). */}
+                      {(() => {
+                        const poGrade = String(po.product_name || '').trim().toLowerCase();
+                        const matches = tanks.filter((t) =>
+                          String(t.status || '').toLowerCase() === 'active'
+                          && poGrade && String(t.grade_name || '').trim().toLowerCase() === poGrade);
+                        return groupTanks(matches).map((item) => {
                           if (item.kind === 'single') {
                             const t = item.tank;
                             return (
@@ -369,7 +374,8 @@ export default function FuelDeliveries() {
                               {item.code} · {label}{grade ? ` (${grade})` : ''}
                             </option>
                           );
-                        })}
+                        });
+                      })()}
                     </select>
                   </label>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>

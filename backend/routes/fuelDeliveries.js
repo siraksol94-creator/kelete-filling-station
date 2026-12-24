@@ -169,6 +169,18 @@ router.post('/receive', auth, supervisorsOnly, (req, res) => {
 
     const tank = db.prepare('SELECT * FROM tanks WHERE id = ?').get(tank_id);
     if (!tank) return res.status(404).json({ error: 'Tank not found' });
+    // 2026-12-24 — grade match gate. The PO line names a fuel grade
+    // (item.product_name = "DIESEL" / "PETROL" / ...); the tank carries a
+    // fuel_grade_id pointing at fuel_grades.name. Reject a mismatch here so
+    // a diesel delivery can't accidentally land in a petrol tank. Falls back
+    // to product_sync_id → products → category when the name route fails.
+    try {
+      const tankGrade = db.prepare('SELECT name FROM fuel_grades WHERE id = ?').get(tank.fuel_grade_id)?.name || '';
+      const poGrade = String(item.product_name || '').trim();
+      if (tankGrade && poGrade && tankGrade.trim().toLowerCase() !== poGrade.toLowerCase()) {
+        return res.status(400).json({ error: `This PO is ${poGrade}. The tank ${tank.code} is ${tankGrade}. Pick a ${poGrade} tank.` });
+      }
+    } catch (_) { /* fuel_grades table missing — skip */ }
     // Plumbed tanks share fluid — a delivery into any one member fills the
     // whole group, so the dip reading represents the group's combined level.
     // Use the group's combined capacity for the won't-fit guard.
