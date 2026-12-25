@@ -286,9 +286,11 @@ const ItemDetails = () => {
       if (found) {
         setSearch(found.name);
       } else {
-        // Open Add New with scanned code pre-filled
+        // Open Add New with the scan pre-filled in BOTH the item code and
+        // the barcode field — matches grocery's behaviour so the user can
+        // just add a name / category / price and save.
         setEditItem(null);
-        setForm({ code, name: '', category_id: '', unit: 'pcs', barcode: '', cost_price: '', selling_price: '', current_stock: '', opening_base: '', min_stock: '', min_stock_unit: '', product_type: 'sellable', status: 'Active', packagings: [], container_product_sync_id: '', units_per_container: '', default_unit: '' });
+        setForm({ code, name: '', category_id: '', unit: 'pcs', barcode: code, cost_price: '', selling_price: '', current_stock: '', opening_base: '', min_stock: '', min_stock_unit: '', product_type: 'sellable', status: 'Active', packagings: [], container_product_sync_id: '', units_per_container: '', default_unit: '' });
         setImageFile(null); setImagePreview(null); setFormError('');
         setShowModal(true);
       }
