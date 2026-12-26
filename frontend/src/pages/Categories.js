@@ -63,6 +63,13 @@ const Categories = () => {
     if (job?.perform) await job.perform();
   };
 
+  // Main Categories are locked after initial setup: edit/delete requires this
+  // override code (Director's PIN). Shape: { action, target }
+  const MAIN_CAT_OVERRIDE_CODE = '108120';
+  const [mainCatGate, setMainCatGate] = useState(null);
+  const [gatePwd, setGatePwd] = useState('');
+  const [gateErr, setGateErr] = useState('');
+
   const { hasPermission } = useAuth();
 
   const showToast = (msg, type = 'success') => {
@@ -147,17 +154,27 @@ const Categories = () => {
     }
   };
   const handleDeleteMain = (m) => {
-    const linkedCount = categories.filter(c => String(c.main_category_id) === String(m.id)).length;
-    const note = linkedCount > 0
-      ? ` (${linkedCount} categor${linkedCount === 1 ? 'y' : 'ies'} will be unlinked)`
-      : '';
-    setPendingDelete({
-      subject: `Main category: ${m.name}${note}`,
-      perform: async () => {
-        try { await deleteMainCategory(m.id); await fetchData(); showToast('Main category deleted.', 'error'); }
+    // 2026-12-26 — main categories are locked; override PIN required.
+    setGatePwd(''); setGateErr('');
+    setMainCatGate({ action: 'delete', target: m });
+  };
+  const requestEditMain = (m) => {
+    setGatePwd(''); setGateErr('');
+    setMainCatGate({ action: 'edit', target: m });
+  };
+  const submitMainCatGate = () => {
+    if (gatePwd !== MAIN_CAT_OVERRIDE_CODE) { setGateErr('Wrong override code.'); return; }
+    const job = mainCatGate;
+    setMainCatGate(null); setGatePwd(''); setGateErr('');
+    if (!job) return;
+    if (job.action === 'edit') {
+      openEditMain(job.target);
+    } else {
+      (async () => {
+        try { await deleteMainCategory(job.target.id); await fetchData(); showToast('Main category deleted.', 'error'); }
         catch (err) { alert(err.response?.data?.error || 'Failed to delete main category.'); }
-      },
-    });
+      })();
+    }
   };
 
   // ── Unit handlers ─────────────────────────────────────────────────────
@@ -634,7 +651,7 @@ const Categories = () => {
                         <td>
                           <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
                             {hasPermission('Categories:Edit') && !(isBranch && m.is_hq_owned) && (
-                              <button className="cat-edit-btn" onClick={() => openEditMain(m)} title="Edit">
+                              <button className="cat-edit-btn" onClick={() => requestEditMain(m)} title="Edit (locked — override code required)">
                                 <FiEdit2 size={15} />
                               </button>
                             )}
@@ -1065,6 +1082,52 @@ const Categories = () => {
             </div>
           </div>
         </div>
+        </Portal>
+      )}
+
+      {/* Main-category override PIN gate (edit or delete). */}
+      {mainCatGate && (
+        <Portal>
+          <div
+            onClick={(e) => { if (e.target === e.currentTarget) setMainCatGate(null); }}
+            style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          >
+            <form
+              onSubmit={(e) => { e.preventDefault(); submitMainCatGate(); }}
+              style={{ background: '#fff', borderRadius: 12, padding: 24, width: 420, maxWidth: 'calc(100vw - 32px)', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}
+            >
+              <h2 style={{ fontSize: 17, fontWeight: 700, margin: '0 0 10px', color: '#0f172a', display: 'flex', alignItems: 'center', gap: 10 }}>
+                <FiAlertTriangle color="#b45309" /> Main Category Locked
+              </h2>
+              <div style={{ background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: 8, padding: '10px 14px', marginBottom: 16, fontSize: 13, color: '#78350f' }}>
+                You're about to <b>{mainCatGate.action === 'edit' ? 'edit' : 'delete'}</b> main category <b>{mainCatGate.target?.name}</b>. Main categories are locked after setup — enter the override code to continue.
+              </div>
+              <label style={{ fontSize: 13, fontWeight: 600, color: '#334155', display: 'block', marginBottom: 6 }}>Override Code</label>
+              <input
+                type="password"
+                value={gatePwd}
+                onChange={(e) => { setGatePwd(e.target.value); setGateErr(''); }}
+                autoFocus
+                placeholder="••••••"
+                style={{ width: '100%', padding: '10px 12px', border: `1px solid ${gateErr ? '#dc2626' : '#cbd5e1'}`, borderRadius: 8, fontSize: 14, boxSizing: 'border-box', outline: 'none', letterSpacing: 2 }}
+              />
+              {gateErr && (
+                <div style={{ marginTop: 10, color: '#b91c1c', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <FiAlertTriangle size={14} /> {gateErr}
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 20 }}>
+                <button type="button" onClick={() => setMainCatGate(null)}
+                  style={{ padding: '9px 18px', background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={!gatePwd}
+                  style={{ padding: '9px 18px', background: !gatePwd ? '#fcd34d' : '#b45309', color: '#fff', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: !gatePwd ? 'not-allowed' : 'pointer' }}>
+                  Unlock & {mainCatGate.action === 'edit' ? 'Edit' : 'Delete'}
+                </button>
+              </div>
+            </form>
+          </div>
         </Portal>
       )}
 
