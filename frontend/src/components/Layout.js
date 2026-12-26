@@ -1677,7 +1677,8 @@ const Layout = () => {
             A branch staff member who signed in directly at the branch sees
             nothing — they never came from HQ. */}
         {(viewedBranch || user?.viaHqHandoff) && (
-          <div className={`k-viewing is-${viewedBranch ? kind : 'branch'}`} role="status">
+          <div className={`k-viewing is-${viewedBranch ? kind : 'branch'}`} role="status"
+               style={!viewedBranch ? { background: '#b45309', color: '#fff' } : undefined}>
             <span>
               <b>Viewing {viewedBranch ? (viewedBranch.name || viewedBranch.slug)
                                        : (typeof window !== 'undefined' ? window.location.hostname.split('.')[0] : 'branch')}</b>
