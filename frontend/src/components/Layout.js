@@ -104,6 +104,13 @@ const Layout = () => {
     return () => { live = false; };
   }, [hq]);
   const viewedBranch = hq && currentHqBranch ? (hqBranchList.find(b => b.slug === currentHqBranch) || { slug: currentHqBranch, name: currentHqBranch }) : null;
+  // 2026-12-26 — on a branch host, wipe any stale hq.branch key left over
+  // from a previous impersonation visit so it doesn't bleed into axios
+  // headers (ports feedback from Red Sea: project_redsea_hq_branch_stuck_localstorage.md).
+  useEffect(() => {
+    if (hq) return;
+    try { if (localStorage.getItem('hq.branch')) localStorage.removeItem('hq.branch'); } catch (_) {}
+  }, [hq]);
   const viewBranch = (slug) => {
     // 2026-12-26 — switched from X-Branch impersonation (which left the HQ
     // bundle loaded, so HQ figures kept leaking into branch tiles) to a real
