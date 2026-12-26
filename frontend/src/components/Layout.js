@@ -1671,9 +1671,19 @@ const Layout = () => {
         </div>
 
         {/* Page Content - rendered by child routes */}
-        {viewedBranch && (
-          <div className={`k-viewing is-${kind}`} role="status">
-            <span><b>Viewing {viewedBranch.name || viewedBranch.slug}</b> ({kind === 'shop' ? 'shop' : 'fuel station'}) · every screen shows this branch's books</span>
+        {/* 2026-12-26 — banner also shows after an HQ → Branch handoff. On a
+            branch host the viaHqHandoff flag in the session identifies the
+            operator as coming from HQ, so they get the Return-to-HQ shortcut.
+            A branch staff member who signed in directly at the branch sees
+            nothing — they never came from HQ. */}
+        {(viewedBranch || user?.viaHqHandoff) && (
+          <div className={`k-viewing is-${viewedBranch ? kind : 'branch'}`} role="status">
+            <span>
+              <b>Viewing {viewedBranch ? (viewedBranch.name || viewedBranch.slug)
+                                       : (typeof window !== 'undefined' ? window.location.hostname.split('.')[0] : 'branch')}</b>
+              {viewedBranch ? ` (${kind === 'shop' ? 'shop' : 'fuel station'}) · every screen shows this branch's books`
+                            : ' — every action applies to this branch (signed in from HQ)'}
+            </span>
             <button type="button" onClick={() => viewBranch('')}>Back to HQ</button>
           </div>
         )}
