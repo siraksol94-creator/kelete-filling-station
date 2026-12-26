@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { isLogin, isPhone, phoneTyping, normalisePhone } from '../ux/contactRules';
 import { useDialog } from '../ux/ForecourtKit';
-import { getUsers, getUserStats, createUser, updateUser, deleteUser, isHqHost } from '../services/api';
+import { getUsers, getUserStats, createUser, updateUser, deleteUser, isHqHost, getHqBranches } from '../services/api';
 import { FiPlus, FiSearch, FiEdit2, FiTrash2, FiUsers, FiUserCheck, FiUserX, FiShield, FiX, FiEye, FiEyeOff, FiUser, FiMail, FiPhone, FiLock } from 'react-icons/fi';
 import { PageHero } from '../ux/ForecourtKit';
 import Toast from '../components/Toast';
@@ -217,6 +217,14 @@ const Users = () => {
   const [accessLevel, setAccessLevel] = useState('Custom'); // 'All' | 'Custom'
   const [permList, setPermList] = useState([]);
   const [savingPerms, setSavingPerms] = useState(false);
+  // 2026-12-26 — HQ/Branch tabs + per-branch rules (ported from Red Sea).
+  const [permTab, setPermTab] = useState('hq'); // 'hq' | 'branch'
+  const [branchList, setBranchList] = useState([]);
+  const [branchSlug, setBranchSlug] = useState('__all__');
+  const [branchAccessLevel, setBranchAccessLevel] = useState('Custom'); // 'All' | 'Custom'
+  const [branchPermList, setBranchPermList] = useState([]);
+  // Mutable draft of the whole branch_permissions bundle while the modal is open.
+  const [branchPermBundle, setBranchPermBundle] = useState({});
 
   const showToast = (msg, type = 'success') => {
     setToast({ msg, type });
@@ -356,8 +364,71 @@ const Users = () => {
       setAccessLevel('Custom');
       setPermList(expandOldPerms(perms));
     }
+    // 2026-12-26 — hydrate branch tab from user.branch_permissions.
+    const bp = (u.branch_permissions && typeof u.branch_permissions === 'object')
+      ? { ...u.branch_permissions } : {};
+    setBranchPermBundle(bp);
+    setPermTab('hq');
+    setBranchSlug('__all__');
+    const rule = bp.__all__ || null;
+    if (rule && rule.mode === 'all') {
+      setBranchAccessLevel('All');
+      setBranchPermList([]);
+    } else {
+      setBranchAccessLevel('Custom');
+      setBranchPermList(Array.isArray(rule?.pages) ? [...rule.pages] : []);
+    }
     setPermModal(true);
   };
+
+  // When the user switches the branch picker, snapshot the current branch's
+  // rule into the bundle first, then hydrate editor state from the new slug.
+  const switchBranchInModal = (nextSlug) => {
+    const currentRule = branchAccessLevel === 'All'
+      ? { mode: 'all',    pages: [] }
+      : { mode: 'custom', pages: [...branchPermList] };
+    const nextBundle = { ...branchPermBundle, [branchSlug]: currentRule };
+    // Drop a completely-empty custom rule so the JSON stays clean.
+    if (currentRule.mode === 'custom' && currentRule.pages.length === 0 && branchSlug !== '__all__') {
+      delete nextBundle[branchSlug];
+    }
+    setBranchPermBundle(nextBundle);
+    setBranchSlug(nextSlug);
+    const rule = nextBundle[nextSlug] || null;
+    if (rule && rule.mode === 'all') {
+      setBranchAccessLevel('All');
+      setBranchPermList([]);
+    } else {
+      setBranchAccessLevel('Custom');
+      setBranchPermList(Array.isArray(rule?.pages) ? [...rule.pages] : []);
+    }
+  };
+
+  const toggleBranchPerm = (key) => {
+    setBranchPermList(prev =>
+      prev.includes(key) ? prev.filter(p => p !== key) : [...prev, key]
+    );
+  };
+
+  const toggleBranchPageAll = (pageKey) => {
+    const allKeys = ACTIONS.map(a => `${pageKey}:${a}`);
+    const allChecked = allKeys.every(k => branchPermList.includes(k));
+    if (allChecked) {
+      setBranchPermList(prev => prev.filter(p => !allKeys.includes(p)));
+    } else {
+      setBranchPermList(prev => [...new Set([...prev, ...allKeys])]);
+    }
+  };
+
+  // Load the branch picker list when the modal opens at HQ.
+  useEffect(() => {
+    if (!permModal || !isHqHost()) return;
+    let live = true;
+    getHqBranches()
+      .then(r => { if (live) setBranchList(Array.isArray(r.data) ? r.data : (r.data?.branches || [])); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [permModal]);
 
   const togglePerm = (key) => {
     setPermList(prev =>
@@ -379,7 +450,18 @@ const Users = () => {
     setSavingPerms(true);
     try {
       const permissions = accessLevel === 'All' ? ['All'] : permList;
-      await updateUser(permUser.id, {
+      // Snapshot the current branch tab's editor state back into the bundle
+      // before saving — the user may not have switched away from this slug.
+      const currentRule = branchAccessLevel === 'All'
+        ? { mode: 'all',    pages: [] }
+        : { mode: 'custom', pages: [...branchPermList] };
+      const bundle = { ...branchPermBundle, [branchSlug]: currentRule };
+      if (currentRule.mode === 'custom' && currentRule.pages.length === 0 && branchSlug !== '__all__') {
+        delete bundle[branchSlug];
+      }
+      // Branch rules only make sense on HQ hosts; on a branch host we don't
+      // send branchPermissions at all so the backend leaves it untouched.
+      const payload = {
         firstName: permUser.first_name,
         lastName: permUser.last_name,
         email: permUser.email,
@@ -387,7 +469,11 @@ const Users = () => {
         role: permUser.role,
         status: permUser.status || 'Active',
         permissions,
-      });
+      };
+      if (isHqHost()) {
+        payload.branchPermissions = Object.keys(bundle).length > 0 ? bundle : null;
+      }
+      await updateUser(permUser.id, payload);
       await fetchAll();
       setPermModal(false);
       showToast('Permissions saved successfully.');
@@ -684,77 +770,191 @@ const Users = () => {
 
             {/* Body */}
             <div style={{ padding: '20px 24px', overflowY: 'auto', flex: 1 }}>
-              {/* Access Level Radio */}
-              <div style={{ marginBottom: 20 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#334155', marginBottom: 10 }}>Access Level</div>
-                <div style={{ display: 'flex', gap: 12 }}>
-                  {['All', 'Custom'].map(level => (
-                    <label key={level} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', padding: '10px 18px', borderRadius: 10, border: `2px solid ${accessLevel === level ? (level === 'All' ? '#16a34a' : '#2563eb') : '#e2e8f0'}`, background: accessLevel === level ? (level === 'All' ? '#f0fdf4' : '#eff6ff') : '#f8fafc', fontWeight: accessLevel === level ? 700 : 400, fontSize: 14, color: accessLevel === level ? (level === 'All' ? '#15803d' : '#2563eb') : '#64748b' }}>
-                      <input
-                        type="radio"
-                        name="accessLevel"
-                        value={level}
-                        checked={accessLevel === level}
-                        onChange={() => setAccessLevel(level)}
-                        style={{ accentColor: level === 'All' ? '#16a34a' : '#2563eb' }}
-                      />
-                      {level === 'All' ? 'All (Full Access)' : 'Custom'}
-                    </label>
+              {/* 2026-12-26 — HQ / Branch tabs. HQ host only — on a branch
+                  subdomain the whole concept of per-branch rules is HQ's job. */}
+              {isHqHost() && (
+                <div style={{ display: 'flex', gap: 2, marginBottom: 18, borderBottom: '1px solid #e5e7eb' }}>
+                  {[
+                    { k: 'hq',     label: 'HQ Permissions' },
+                    { k: 'branch', label: 'Branch Permissions' },
+                  ].map(t => (
+                    <button key={t.k} onClick={() => setPermTab(t.k)}
+                      style={{
+                        padding: '10px 16px', background: 'none',
+                        border: 'none', borderBottom: `2px solid ${permTab === t.k ? '#b45309' : 'transparent'}`,
+                        fontSize: 13, fontWeight: permTab === t.k ? 700 : 500,
+                        color: permTab === t.k ? '#92400e' : '#6b7280', cursor: 'pointer',
+                        marginBottom: -1,
+                      }}>
+                      {t.label}
+                    </button>
                   ))}
-                </div>
-              </div>
-
-              {/* All Access Message */}
-              {accessLevel === 'All' && (
-                <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 10, padding: '16px 20px', color: '#15803d', fontSize: 14, fontWeight: 500 }}>
-                  This user has <strong>full access</strong> to all pages and all actions. No restrictions applied.
                 </div>
               )}
 
-              {/* Custom Permissions */}
-              {accessLevel === 'Custom' && (
-                <div>
-                  {/* Column headers */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 60px 60px 60px 70px', gap: 4, padding: '0 8px 8px', borderBottom: '2px solid #f1f5f9', marginBottom: 4 }}>
-                    <div style={{ fontSize: 12, color: '#64748b', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1 }}>Page</div>
-                    {ACTIONS.map(a => (
-                      <div key={a} style={{ fontSize: 12, color: '#64748b', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, textAlign: 'center' }}>{a}</div>
-                    ))}
+              {/* ─────────────── HQ PERMISSIONS TAB (default/only) ─────────────── */}
+              {(!isHqHost() || permTab === 'hq') && (
+                <>
+                  {/* Access Level Radio */}
+                  <div style={{ marginBottom: 20 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: '#334155', marginBottom: 10 }}>Access Level</div>
+                    <div style={{ display: 'flex', gap: 12 }}>
+                      {['All', 'Custom'].map(level => (
+                        <label key={level} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', padding: '10px 18px', borderRadius: 10, border: `2px solid ${accessLevel === level ? (level === 'All' ? '#16a34a' : '#2563eb') : '#e2e8f0'}`, background: accessLevel === level ? (level === 'All' ? '#f0fdf4' : '#eff6ff') : '#f8fafc', fontWeight: accessLevel === level ? 700 : 400, fontSize: 14, color: accessLevel === level ? (level === 'All' ? '#15803d' : '#2563eb') : '#64748b' }}>
+                          <input
+                            type="radio"
+                            name="accessLevel"
+                            value={level}
+                            checked={accessLevel === level}
+                            onChange={() => setAccessLevel(level)}
+                            style={{ accentColor: level === 'All' ? '#16a34a' : '#2563eb' }}
+                          />
+                          {level === 'All' ? 'All (Full Access)' : 'Custom'}
+                        </label>
+                      ))}
+                    </div>
                   </div>
 
-                  {filterGroupsForContext(PAGE_GROUPS, isHqHost()).map(({ group, pages }) => (
-                    <div key={group} style={{ marginBottom: 16 }}>
-                      <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: 2, padding: '10px 8px 6px' }}>{group}</div>
-                      {pages.map(({ key, label }) => {
-                        const allChecked = ACTIONS.every(a => permList.includes(`${key}:${a}`));
-                        const someChecked = ACTIONS.some(a => permList.includes(`${key}:${a}`));
-                        return (
-                          <div key={key} style={{ display: 'grid', gridTemplateColumns: '1fr 60px 60px 60px 70px', gap: 4, padding: '6px 8px', borderRadius: 8, background: someChecked ? '#f8faff' : 'transparent', marginBottom: 2 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <input
-                                type="checkbox"
-                                checked={allChecked}
-                                ref={el => { if (el) el.indeterminate = someChecked && !allChecked; }}
-                                onChange={() => togglePageAll(key)}
-                                style={{ accentColor: '#2563eb', width: 15, height: 15, cursor: 'pointer' }}
-                              />
-                              <span style={{ fontSize: 13, color: '#334155', fontWeight: someChecked ? 600 : 400 }}>{label}</span>
-                            </div>
-                            {ACTIONS.map(action => (
-                              <div key={action} style={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-                                <input
-                                  type="checkbox"
-                                  checked={permList.includes(`${key}:${action}`)}
-                                  onChange={() => togglePerm(`${key}:${action}`)}
-                                  style={{ accentColor: '#2563eb', width: 15, height: 15, cursor: 'pointer' }}
-                                />
-                              </div>
-                            ))}
-                          </div>
-                        );
-                      })}
+                  {/* All Access Message */}
+                  {accessLevel === 'All' && (
+                    <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 10, padding: '16px 20px', color: '#15803d', fontSize: 14, fontWeight: 500 }}>
+                      This user has <strong>full access</strong> to all pages and all actions. No restrictions applied.
                     </div>
-                  ))}
+                  )}
+
+                  {/* Custom Permissions */}
+                  {accessLevel === 'Custom' && (
+                    <div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 60px 60px 60px 70px', gap: 4, padding: '0 8px 8px', borderBottom: '2px solid #f1f5f9', marginBottom: 4 }}>
+                        <div style={{ fontSize: 12, color: '#64748b', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1 }}>Page</div>
+                        {ACTIONS.map(a => (
+                          <div key={a} style={{ fontSize: 12, color: '#64748b', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, textAlign: 'center' }}>{a}</div>
+                        ))}
+                      </div>
+
+                      {filterGroupsForContext(PAGE_GROUPS, isHqHost()).map(({ group, pages }) => (
+                        <div key={group} style={{ marginBottom: 16 }}>
+                          <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: 2, padding: '10px 8px 6px' }}>{group}</div>
+                          {pages.map(({ key, label }) => {
+                            const allChecked = ACTIONS.every(a => permList.includes(`${key}:${a}`));
+                            const someChecked = ACTIONS.some(a => permList.includes(`${key}:${a}`));
+                            return (
+                              <div key={key} style={{ display: 'grid', gridTemplateColumns: '1fr 60px 60px 60px 70px', gap: 4, padding: '6px 8px', borderRadius: 8, background: someChecked ? '#f8faff' : 'transparent', marginBottom: 2 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={allChecked}
+                                    ref={el => { if (el) el.indeterminate = someChecked && !allChecked; }}
+                                    onChange={() => togglePageAll(key)}
+                                    style={{ accentColor: '#2563eb', width: 15, height: 15, cursor: 'pointer' }}
+                                  />
+                                  <span style={{ fontSize: 13, color: '#334155', fontWeight: someChecked ? 600 : 400 }}>{label}</span>
+                                </div>
+                                {ACTIONS.map(action => (
+                                  <div key={action} style={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+                                    <input
+                                      type="checkbox"
+                                      checked={permList.includes(`${key}:${action}`)}
+                                      onChange={() => togglePerm(`${key}:${action}`)}
+                                      style={{ accentColor: '#2563eb', width: 15, height: 15, cursor: 'pointer' }}
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* ─────────────── BRANCH PERMISSIONS TAB ─────────────── */}
+              {isHqHost() && permTab === 'branch' && (
+                <div>
+                  <div style={{ marginBottom: 18 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 8 }}>Branch</div>
+                    <select value={branchSlug} onChange={e => switchBranchInModal(e.target.value)}
+                      style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #e5e7eb', borderRadius: 8, background: '#fff', fontSize: 14, color: '#374151' }}>
+                      <option value="__all__">All branches</option>
+                      {branchList.map(b => (
+                        <option key={b.slug || b.id} value={b.slug}>{b.name || b.slug}</option>
+                      ))}
+                    </select>
+                    <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 6 }}>
+                      "All branches" is the baseline for every branch; a specific branch overrides it just for that one.
+                    </div>
+                  </div>
+
+                  <div style={{ marginBottom: 20 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 10 }}>Access Level</div>
+                    <div style={{ display: 'flex', gap: 12 }}>
+                      {['All', 'Custom'].map(level => (
+                        <label key={level} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', padding: '10px 18px', borderRadius: 10, border: `2px solid ${branchAccessLevel === level ? (level === 'All' ? '#16a34a' : '#2563eb') : '#e5e7eb'}`, background: branchAccessLevel === level ? (level === 'All' ? '#f0fdf4' : '#eff6ff') : '#fafafa', fontWeight: branchAccessLevel === level ? 700 : 400, fontSize: 14, color: branchAccessLevel === level ? (level === 'All' ? '#15803d' : '#2563eb') : '#6b7280' }}>
+                          <input
+                            type="radio"
+                            name="branchAccessLevel"
+                            value={level}
+                            checked={branchAccessLevel === level}
+                            onChange={() => setBranchAccessLevel(level)}
+                            style={{ accentColor: level === 'All' ? '#16a34a' : '#2563eb' }}
+                          />
+                          {level === 'All' ? 'Full Access' : 'Custom'}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  {branchAccessLevel === 'All' && (
+                    <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 10, padding: '16px 20px', color: '#15803d', fontSize: 14, fontWeight: 500 }}>
+                      <strong>Full access</strong> at {branchSlug === '__all__' ? 'every branch' : (branchList.find(b => b.slug === branchSlug)?.name || branchSlug)}: this user acts as an administrator there.
+                    </div>
+                  )}
+
+                  {branchAccessLevel === 'Custom' && (
+                    <div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 60px 60px 60px 70px', gap: 4, padding: '0 8px 8px', borderBottom: '2px solid #f1f5f9', marginBottom: 4 }}>
+                        <div style={{ fontSize: 12, color: '#64748b', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1 }}>Page</div>
+                        {ACTIONS.map(a => (
+                          <div key={a} style={{ fontSize: 12, color: '#64748b', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, textAlign: 'center' }}>{a}</div>
+                        ))}
+                      </div>
+                      {filterGroupsForContext(PAGE_GROUPS, false).map(({ group, pages }) => (
+                        <div key={group} style={{ marginBottom: 16 }}>
+                          <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: 2, padding: '10px 8px 6px' }}>{group}</div>
+                          {pages.map(({ key, label }) => {
+                            const allChecked = ACTIONS.every(a => branchPermList.includes(`${key}:${a}`));
+                            const someChecked = ACTIONS.some(a => branchPermList.includes(`${key}:${a}`));
+                            return (
+                              <div key={key} style={{ display: 'grid', gridTemplateColumns: '1fr 60px 60px 60px 70px', gap: 4, padding: '6px 8px', borderRadius: 8, background: someChecked ? '#f8faff' : 'transparent', marginBottom: 2 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={allChecked}
+                                    ref={el => { if (el) el.indeterminate = someChecked && !allChecked; }}
+                                    onChange={() => toggleBranchPageAll(key)}
+                                    style={{ accentColor: '#2563eb', width: 15, height: 15, cursor: 'pointer' }}
+                                  />
+                                  <span style={{ fontSize: 13, color: '#334155', fontWeight: someChecked ? 600 : 400 }}>{label}</span>
+                                </div>
+                                {ACTIONS.map(action => (
+                                  <div key={action} style={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+                                    <input
+                                      type="checkbox"
+                                      checked={branchPermList.includes(`${key}:${action}`)}
+                                      onChange={() => toggleBranchPerm(`${key}:${action}`)}
+                                      style={{ accentColor: '#2563eb', width: 15, height: 15, cursor: 'pointer' }}
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

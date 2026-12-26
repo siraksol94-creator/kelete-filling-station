@@ -151,9 +151,29 @@ router.post('/handoff', async (req, res) => {
 
     const hqUser = hqDb.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').get(decoded.id);
     if (!hqUser) return res.status(401).json({ error: 'HQ user not found' });
-    if (hqUser.role !== 'Administrator') {
-      return res.status(403).json({ error: 'Only an Administrator can switch into a branch.' });
+
+    // 2026-12-26 — permission gate. Admin → unrestricted. Otherwise read the
+    // HQ user's branch_permissions JSON: { "<slug>": {mode, pages}, "__all__": {...} }.
+    // A match against this slug (first) or __all__ (fallback) is required.
+    let rule = null;
+    try {
+      const bp = hqUser.branch_permissions ? JSON.parse(hqUser.branch_permissions) : null;
+      if (bp && typeof bp === 'object') rule = bp[slug] || bp.__all__ || null;
+    } catch (_) { rule = null; }
+
+    const isAdmin = hqUser.role === 'Administrator';
+    if (!rule && !isAdmin) {
+      return res.status(403).json({ error: `You do not have access to ${slug}. Ask an Administrator to grant branch access.` });
     }
+
+    // Effective role + permissions at the branch. Admin everywhere; else the
+    // branch-rule decides (mode:'all' = Administrator at that branch, mode:'custom'
+    // = Cashier limited to rule.pages).
+    const effectiveMode  = rule ? rule.mode : (isAdmin ? 'all' : 'custom');
+    const effectivePerms = effectiveMode === 'all'
+      ? ['All']
+      : (rule && Array.isArray(rule.pages) ? rule.pages : []);
+    const effectiveRole  = effectiveMode === 'all' ? 'Administrator' : (hqUser.role || 'Cashier');
 
     const tenantRow = db.prepare("SELECT value FROM sync_config WHERE key = ?").get(`tenant:${slug}`);
     const tenantId = tenantRow?.value || syncConfig.getConfig().tenantId || 'local-only';
@@ -173,7 +193,7 @@ router.post('/handoff', async (req, res) => {
         WHERE id = ?
       `).run(
         hqUser.first_name, hqUser.last_name, hqUser.phone || '', hqUser.email,
-        hqUser.role, hqUser.permissions || '["All"]', hqUser.password,
+        effectiveRole, JSON.stringify(effectivePerms), hqUser.password,
         hqUser.sync_id, existing.id
       );
       depotUser = db.prepare('SELECT * FROM users WHERE id = ?').get(existing.id);
@@ -185,7 +205,7 @@ router.post('/handoff', async (req, res) => {
         VALUES (?,?,?,?,?,?,?, 'Active', ?,?,?, 0, datetime('now'), datetime('now'))
       `).run(
         hqUser.first_name, hqUser.last_name, hqUser.email, hqUser.password,
-        hqUser.phone || '', hqUser.role, hqUser.permissions || '["All"]',
+        hqUser.phone || '', effectiveRole, JSON.stringify(effectivePerms),
         hqUser.sync_id, tenantId, hqUser.device_id || 'hq-handoff'
       );
       depotUser = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
@@ -208,7 +228,7 @@ router.post('/handoff', async (req, res) => {
         email: depotUser.email,
         role: depotUser.role,
         phone: depotUser.phone,
-        permissions: JSON.parse(depotUser.permissions || '["All"]'),
+        permissions: JSON.parse(depotUser.permissions || '[]'),
         viaHqHandoff: true,
       }
     });

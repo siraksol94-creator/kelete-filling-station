@@ -2925,6 +2925,12 @@ function initTenantDb(db) {
   // 2026-09-15 — route seller tick (Users → Edit). Their sales are counted as
   // route selling in HQ → Route Selling; stock and cash stay with the depot.
   addCol('users',     'is_route_seller',   'INTEGER NOT NULL DEFAULT 0');
+  // 2026-12-26 — per-user branch_permissions JSON. Shape:
+  //   { "<slug>": { mode: "all"|"custom", pages: ["Page:action", ...] },
+  //     "__all__": { mode, pages } }  — __all__ is the baseline for every branch.
+  // Consumed by POST /api/auth/handoff to decide whether a non-admin can view
+  // the target branch, and in what role. HQ-only users leave this NULL.
+  addCol('users',     'branch_permissions', 'TEXT');
   addCol('customers', 'zra_registered_at', 'TEXT');
   addCol('customers', 'zra_last_error',    'TEXT');
 
