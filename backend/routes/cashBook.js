@@ -563,27 +563,15 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
       } catch (e) { /* non-fatal */ }
     }
 
-    // 2026-12-14 — within a business day the cashier's flow is:
-    //   (0) money IN from sales / incoming deposits / loan drawdowns,
-    //   (1) internal moves (bank→cash, mobile→cash, currency exchanges)
-    //       that consolidate the day's takings,
-    //   (2) money OUT as PVs, supplier payments, HQ deposits, drawings.
-    // That's the order a ledger reads naturally: take money, tidy it,
-    // then spend/bank it. Inside each group, order by created_at.
-    const flowRank = (r) => {
-      const inAmt  = parseFloat(r.receipt_amount || 0) + parseFloat(r.usd_in  || 0) + parseFloat(r.fra_in  || 0) + parseFloat(r.k_in  || 0);
-      const outAmt = parseFloat(r.payment_amount || 0) + parseFloat(r.usd_out || 0) + parseFloat(r.fra_out || 0) + parseFloat(r.k_out || 0);
-      if (inAmt > 0 && outAmt > 0) return 1;    // transfers / exchanges
-      if (inAmt > 0) return 0;                  // pure money in
-      if (outAmt > 0) return 2;                 // pure money out
-      return 2;
-    };
+    // 2026-12-26 — strict chronological order within a day. The old flow-rank
+    // bucketing (money in → transfers → money out) made a transfer that
+    // happened AFTER an AP payment appear above it, confusing operators who
+    // read the ledger as a timeline. created_at is the actual event time, and
+    // the running balance is still correct because every row's delta is signed.
     const merged = [...entries, ...depEntries].sort((a, b) => {
       const aDate = String(a.date || '');
       const bDate = String(b.date || '');
       if (aDate !== bDate) return aDate < bDate ? -1 : 1;
-      const aR = flowRank(a), bR = flowRank(b);
-      if (aR !== bR) return aR - bR;
       const aT = String(a.created_at || '');
       const bT = String(b.created_at || '');
       if (aT !== bT) return aT < bT ? -1 : 1;
