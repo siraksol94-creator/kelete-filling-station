@@ -1,6 +1,7 @@
 import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect } from 'react';
-import { getCashBook, getCashBookStats, setOpeningBalance, getSettings, getSalesRangeSummary, createCashTransfer, isHqHost, getBranchSlug, getCurrentFxRate, uploadInvoiceAttachment } from '../services/api';
+import { getCashBook, getCashBookStats, setOpeningBalance, getSettings, getSalesRangeSummary, createCashTransfer, isHqHost, getBranchSlug, getCurrentFxRate } from '../services/api';
+import InvoiceAttachment from '../components/InvoiceAttachment';
 import ExportButtons from '../components/ExportButtons';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
 import { useAuth } from '../context/AuthContext';
@@ -69,10 +70,6 @@ const CashBook = () => {
   const [transferForm, setTransferForm] = useState({ from_method: 'Cash', to_method: 'Bank', amount: '', date: todayStr, description: '', deposit_slip_url: '' });
   const [savingTransfer, setSavingTransfer] = useState(false);
   const [transferError, setTransferError] = useState('');
-  // 2026-12-26 — deposit slip is mandatory on every transfer.
-  const [slipFile, setSlipFile] = useState(null);
-  const [slipPreview, setSlipPreview] = useState('');
-  const [slipUploading, setSlipUploading] = useState(false);
 
   // v1.8.59 — HQ Deposit moved to its own page (Accounting → HQ Deposits)
   // to keep Cash Book focused on ledger view and to avoid conflating
@@ -134,28 +131,11 @@ const CashBook = () => {
     const amt = parseFloat(transferForm.amount || 0);
     if (!(amt > 0)) { setTransferError('Enter an amount greater than zero.'); return; }
     if (transferForm.from_method === transferForm.to_method) { setTransferError('From and To must be different.'); return; }
-    if (!slipFile && !transferForm.deposit_slip_url) {
+    if (!transferForm.deposit_slip_url) {
       setTransferError('Attach the deposit-slip picture — this is mandatory.');
       return;
     }
     setSavingTransfer(true);
-    // Upload the slip first so the backend stores the URL atomically with the transfer.
-    let slipUrl = transferForm.deposit_slip_url;
-    if (slipFile && !slipUrl) {
-      try {
-        setSlipUploading(true);
-        const r = await uploadInvoiceAttachment(slipFile, 'cashxfer');
-        slipUrl = r.data?.path || r.data?.url || '';
-        if (!slipUrl) throw new Error('Slip upload returned no path.');
-      } catch (err) {
-        setSavingTransfer(false);
-        setSlipUploading(false);
-        setTransferError(err.response?.data?.error || err.message || 'Slip upload failed.');
-        return;
-      } finally {
-        setSlipUploading(false);
-      }
-    }
     try {
       await createCashTransfer({
         date:              transferForm.date,
@@ -163,11 +143,9 @@ const CashBook = () => {
         to_method:         transferForm.to_method,
         amount:            amt,
         description:       transferForm.description || null,
-        deposit_slip_url:  slipUrl,
+        deposit_slip_url:  transferForm.deposit_slip_url,
       });
       setShowTransfer(false);
-      setSlipFile(null);
-      setSlipPreview('');
       await fetchData(from, to);
     } catch (err) {
       setTransferError(err.response?.data?.error || 'Failed to save transfer.');
@@ -565,7 +543,7 @@ const CashBook = () => {
       <PageHero icon={<FiBookOpen />} title={t('cashBookTitle')} subtitle={t('cashBookSubtitle')}
         actions={<>
           <button type="button" className="k-fc-btn-ghost"
-            onClick={() => { setTransferError(''); setTransferForm(f => ({ ...f, amount: '', description: '', date: todayStr, deposit_slip_url: '' })); setSlipFile(null); setSlipPreview(''); setShowTransfer(true); }}>
+            onClick={() => { setTransferError(''); setTransferForm(f => ({ ...f, amount: '', description: '', date: todayStr, deposit_slip_url: '' })); setShowTransfer(true); }}>
             <FiRefreshCw size={14} /> {t('transfer')}
           </button>
           {/* 2026-09-17 — the Exchange button is gone at HQ and at every depot.
@@ -1478,30 +1456,15 @@ const CashBook = () => {
               </div>
 
               <div className="form-group">
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   Deposit slip <span style={{ color: '#b91c1c', fontWeight: 700 }}>*</span>
                   <span style={{ fontSize: 11, color: '#64748b', fontWeight: 400 }}>— picture of the bank slip, teller receipt or MoMo confirmation</span>
                 </label>
-                <input
-                  type="file"
-                  accept="image/*,application/pdf"
-                  capture="environment"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0] || null;
-                    setSlipFile(f);
-                    setSlipPreview(f && f.type.startsWith('image/') ? URL.createObjectURL(f) : '');
-                    setTransferError('');
-                  }}
-                  style={{ width: '100%', padding: 8, border: '1px dashed #b45309', borderRadius: 8, background: '#fef3c7', fontSize: 13 }}
+                <InvoiceAttachment
+                  value={transferForm.deposit_slip_url || null}
+                  onChange={(path) => { setTransferForm(f => ({ ...f, deposit_slip_url: path || '' })); setTransferError(''); }}
+                  kind="cashxfer"
                 />
-                {slipPreview && (
-                  <div style={{ marginTop: 8 }}>
-                    <img src={slipPreview} alt="slip preview" style={{ maxHeight: 140, borderRadius: 8, border: '1px solid #e2e8f0' }} />
-                  </div>
-                )}
-                {slipFile && !slipPreview && (
-                  <div style={{ marginTop: 6, fontSize: 12, color: '#475569' }}>📎 {slipFile.name}</div>
-                )}
               </div>
 
               {transferError && (
