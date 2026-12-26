@@ -1063,12 +1063,16 @@ router.get('/transfers', auth, readOnlyGuard, (req, res) => {
 // Create transfer
 router.post('/transfers', auth, (req, res) => {
   try {
-    const { date, from_method, to_method, amount, description } = req.body;
+    const { date, from_method, to_method, amount, description, deposit_slip_url } = req.body;
     if (!VALID_METHODS.has(from_method)) return res.status(400).json({ error: 'Invalid from_method.' });
     if (!VALID_METHODS.has(to_method))   return res.status(400).json({ error: 'Invalid to_method.' });
     if (from_method === to_method)       return res.status(400).json({ error: 'From and To must be different.' });
     const amt = parseFloat(amount || 0);
     if (!(amt > 0))                       return res.status(400).json({ error: 'Amount must be greater than zero.' });
+    // 2026-12-26 — every transfer needs a deposit-slip picture, regardless of
+    // direction. Enforced both here and in the UI.
+    const slip = typeof deposit_slip_url === 'string' ? deposit_slip_url.trim() : '';
+    if (!slip) return res.status(400).json({ error: 'Deposit slip image is required.' });
 
     const tenantId = syncConfig.getTenantId(req);
     const { branchId, deviceId } = syncConfig.getConfig();
@@ -1076,10 +1080,10 @@ router.post('/transfers', auth, (req, res) => {
     const transferDate = date || require('../config/businessTime').businessDate();
 
     const info = db.prepare(`
-      INSERT INTO cash_transfers (transfer_number, date, from_method, to_method, amount, description, created_by,
+      INSERT INTO cash_transfers (transfer_number, date, from_method, to_method, amount, description, deposit_slip_url, created_by,
                                    sync_id, tenant_id, branch_id, device_id, synced, created_at, updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,0,datetime('now'),datetime('now'))
-    `).run(transferNum, transferDate, from_method, to_method, amt, description || null, req.user.id,
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,datetime('now'),datetime('now'))
+    `).run(transferNum, transferDate, from_method, to_method, amt, description || null, slip, req.user.id,
            randomUUID(), tenantId, branchId, deviceId);
     res.status(201).json(db.prepare('SELECT * FROM cash_transfers WHERE id = ?').get(info.lastInsertRowid));
   } catch (error) {

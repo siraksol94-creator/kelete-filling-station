@@ -1015,6 +1015,9 @@ function initTenantDb(db) {
   // can be served from /uploads/<path> on any host.
   addCol('grn',                'invoice_attachment', 'TEXT');
   addCol('payment_vouchers',   'invoice_attachment', 'TEXT');
+  // 2026-12-26 — every cash transfer must be backed by a deposit-slip picture
+  // (Cash↔Bank, Cash↔MoMo, Bank↔MoMo). The UI blocks submission without one.
+  addCol('cash_transfers',     'deposit_slip_url',   'TEXT');
   // 2026-09-17 — who deleted a PV and why (HQ → All Depots → Delete).
   addCol('payment_vouchers',   'deleted_by',         'INTEGER');
   addCol('payment_vouchers',   'deleted_by_name',    'TEXT');
