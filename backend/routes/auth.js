@@ -29,9 +29,69 @@ router.post('/login', async (req, res) => {
     const waitMs = throttle.lockedFor(throttleKey);
     if (waitMs > 0) return res.status(429).json({ error: throttle.lockedMessage(waitMs) });
 
-    const user = tenantId && tenantId !== 'local-only'
+    let user = tenantId && tenantId !== 'local-only'
       ? db.prepare('SELECT * FROM users WHERE email = ? AND tenant_id = ? AND deleted_at IS NULL').get(email, tenantId)
       : db.prepare('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL').get(email);
+
+    // 2026-12-26 — HQ-fallback login on a branch subdomain. An HQ Administrator
+    // or a user with branch_permissions for this slug (or __all__) can sign in
+    // directly at <slug>.keletezm.com/login — no handoff required. We verify
+    // against HQ's users table, resolve the rule, and upsert into the branch
+    // so every subsequent write carries a real local user id.
+    if (!user && slug) {
+      const hqDb = db.defaultDb || db;
+      const isBranch = hqDb !== db;
+      if (isBranch) {
+        const hqUser = hqDb.prepare('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL').get(email);
+        if (hqUser) {
+          const okPw = await bcrypt.compare(String(password || ''), hqUser.password);
+          if (okPw) {
+            let rule = null;
+            try {
+              const bp = hqUser.branch_permissions ? JSON.parse(hqUser.branch_permissions) : null;
+              if (bp && typeof bp === 'object') rule = bp[slug] || bp.__all__ || null;
+            } catch (_) { rule = null; }
+            const isAdmin = hqUser.role === 'Administrator';
+            if (rule || isAdmin) {
+              const effectiveMode  = rule ? rule.mode : 'all';
+              const effectivePerms = effectiveMode === 'all'
+                ? ['All']
+                : (rule && Array.isArray(rule.pages) ? rule.pages : []);
+              const effectiveRole  = effectiveMode === 'all' ? 'Administrator' : (hqUser.role || 'Cashier');
+              const existing = db.prepare(
+                'SELECT * FROM users WHERE (sync_id = ? OR email = ?) AND tenant_id = ? AND deleted_at IS NULL'
+              ).get(hqUser.sync_id, email, tenantId);
+              if (existing) {
+                db.prepare(`
+                  UPDATE users SET
+                    first_name = ?, last_name = ?, phone = ?, email = ?,
+                    role = ?, permissions = ?, password = ?, status = 'Active',
+                    sync_id = ?, updated_at = datetime('now'), synced = 0
+                  WHERE id = ?
+                `).run(
+                  hqUser.first_name, hqUser.last_name, hqUser.phone || '', email,
+                  effectiveRole, JSON.stringify(effectivePerms), hqUser.password,
+                  hqUser.sync_id, existing.id
+                );
+                user = db.prepare('SELECT * FROM users WHERE id = ?').get(existing.id);
+              } else {
+                const info = db.prepare(`
+                  INSERT INTO users
+                    (first_name, last_name, email, password, phone, role, permissions, status,
+                     sync_id, tenant_id, device_id, synced, created_at, updated_at)
+                  VALUES (?,?,?,?,?,?,?, 'Active', ?,?,?, 0, datetime('now'), datetime('now'))
+                `).run(
+                  hqUser.first_name, hqUser.last_name, email, hqUser.password,
+                  hqUser.phone || '', effectiveRole, JSON.stringify(effectivePerms),
+                  hqUser.sync_id, tenantId, hqUser.device_id || 'hq-mirror'
+                );
+                user = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
+              }
+            }
+          }
+        }
+      }
+    }
 
     if (!user) { throttle.recordFailure(throttleKey); return res.status(401).json({ error: 'Invalid credentials' }); }
     const validPassword = await bcrypt.compare(String(password || ''), user.password);
