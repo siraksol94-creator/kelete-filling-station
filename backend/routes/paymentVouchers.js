@@ -190,6 +190,20 @@ router.post('/', auth, (req, res) => {
       const { status, ...body } = gate;
       return res.status(status || 409).json(body);
     }
+    // 2026-12-26 — refuse a PV that would push a drawer below zero. Figure
+    // the per-method split the same way the Cash Book ledger will stamp it.
+    try {
+      const split = derivePVSplits(resolvedPaidFrom, totalAmount);
+      const { liveBalanceByMethod } = require('./cashBook');
+      const bal = liveBalanceByMethod(tenantId);
+      for (const [k, label] of [['cash','Cash'],['bank','Bank'],['momo','Mobile Money']]) {
+        if ((split[k] || 0) > 0 && (bal[k] || 0) - split[k] < -0.009) {
+          return res.status(400).json({
+            error: `${label} balance would go negative — have K${(bal[k]||0).toFixed(2)}, this voucher asks for K${split[k].toFixed(2)}. Record a Cash Receipt first.`,
+          });
+        }
+      }
+    } catch (_) { /* best-effort guard */ }
     const info = db.prepare(
       `INSERT INTO payment_vouchers (voucher_number, paid_to, description, category, amount,
                                      cash_amount, bank_amount, momo_amount,

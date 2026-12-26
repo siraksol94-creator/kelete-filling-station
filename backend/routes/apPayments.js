@@ -83,6 +83,23 @@ router.post('/', auth, (req, res) => {
     }
 
     const tenantId = syncConfig.getTenantId(req);
+    // 2026-12-26 — refuse any AP payment that would push the Cash/Bank/MoMo
+    // drawer below zero. Skipped for 1Card/HQ-sourced payments (those don't
+    // touch the depot's own drawer).
+    try {
+      const pf = (derivedPaidFrom || '').trim();
+      if (pf !== '1Card' && pf !== 'HQ') {
+        const { liveBalanceByMethod } = require('./cashBook');
+        const bal = liveBalanceByMethod(tenantId);
+        for (const [amount, k, label] of [[cash,'cash','Cash'],[bank,'bank','Bank'],[momo,'momo','Mobile Money']]) {
+          if (amount > 0 && (bal[k] || 0) - amount < -0.009) {
+            return res.status(400).json({
+              error: `${label} balance would go negative — have K${(bal[k]||0).toFixed(2)}, this payment asks for K${amount.toFixed(2)}. Record a Cash Receipt or transfer first.`,
+            });
+          }
+        }
+      }
+    } catch (_) { /* best-effort guard */ }
     const { branchId, deviceId } = syncConfig.getConfig();
     const paymentNum = syncConfig.generateNumber('APR', 'ap_payments');
     const supplierSyncId = req.body.supplier_sync_id
@@ -297,6 +314,23 @@ router.post('/batch', auth, (req, res) => {
       if (used.length === 1) return used[0];
       return 'Mixed';
     })();
+
+    // 2026-12-26 — refuse a batch AP payment that would push any drawer below
+    // zero. Skipped for 1Card/HQ-sourced payments.
+    try {
+      const pf = (derivedPaidFrom || '').trim();
+      if (pf !== '1Card' && pf !== 'HQ') {
+        const { liveBalanceByMethod } = require('./cashBook');
+        const bal = liveBalanceByMethod(tenantId);
+        for (const [amount, k, label] of [[cash,'cash','Cash'],[bank,'bank','Bank'],[momo,'momo','Mobile Money']]) {
+          if (amount > 0 && (bal[k] || 0) - amount < -0.009) {
+            return res.status(400).json({
+              error: `${label} balance would go negative — have K${(bal[k]||0).toFixed(2)}, this batch asks for K${amount.toFixed(2)}. Record a Cash Receipt or transfer first.`,
+            });
+          }
+        }
+      }
+    } catch (_) { /* best-effort guard */ }
 
     // Split each currency/method component in the same proportion as the
     // allocation, so every child row's parts still add up to its own amount.

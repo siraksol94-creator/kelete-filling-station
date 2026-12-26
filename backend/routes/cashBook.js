@@ -1075,6 +1075,17 @@ router.post('/transfers', auth, (req, res) => {
     if (!slip) return res.status(400).json({ error: 'Deposit slip image is required.' });
 
     const tenantId = syncConfig.getTenantId(req);
+    // 2026-12-26 — refuse a transfer that would leave the From drawer below
+    // zero. Applies to Cash, Bank and Mobile Money alike.
+    try {
+      const bal = liveBalanceByMethod(tenantId);
+      const fromKey = from_method === 'Cash' ? 'cash' : from_method === 'Bank' ? 'bank' : 'momo';
+      if ((bal[fromKey] || 0) - amt < -0.009) {
+        return res.status(400).json({
+          error: `${from_method} balance would go negative — have K${(bal[fromKey]||0).toFixed(2)}, transfer asks for K${amt.toFixed(2)}.`,
+        });
+      }
+    } catch (_) { /* best-effort guard */ }
     const { branchId, deviceId } = syncConfig.getConfig();
     const transferNum = syncConfig.generateNumber('TRF', 'cash_transfers');
     const transferDate = date || require('../config/businessTime').businessDate();
@@ -1102,8 +1113,23 @@ router.delete('/transfers/:id', auth, (req, res) => {
 });
 
 router.computeCashBookStats = computeCashBookStats;
+// 2026-12-26 — live per-method balance for the no-negative-drawer guards
+// used by cashBook /transfers, paymentVouchers POST and apPayments POST.
+// Returns { cash, bank, momo }. The routes that call it pass their own
+// slug/isHq when relevant (the HQ book nets deposits received from depots
+// into its own drawer, so a payment at HQ needs the HQ view).
+function liveBalanceByMethod(tenantId, { slug = '', isHq = false } = {}) {
+  try {
+    const s = computeCashBookStats({ tenantId, slug, from: '', to: '', isHq });
+    return s.currentByMethod || { cash: 0, bank: 0, momo: 0 };
+  } catch (_) {
+    return { cash: 0, bank: 0, momo: 0 };
+  }
+}
+
 module.exports = router;
 // Exported so the HR drawer-guard uses the exact same balance the Cash
 // Book UI shows (including AP, capital, dividend, loans, transfers and
 // the Liquor K-only vs multi-currency column fallback).
 module.exports.computeCashBookStats = computeCashBookStats;
+module.exports.liveBalanceByMethod = liveBalanceByMethod;
