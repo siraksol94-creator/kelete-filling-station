@@ -104,6 +104,46 @@ router.post('/login', async (req, res) => {
     if (user.status && user.status !== 'Active') {
       return res.status(403).json({ error: 'This account is inactive. Ask an administrator to reactivate it.' });
     }
+
+    // 2026-12-26 — HQ-revocation re-check. If this branch user originated from
+    // HQ (upserted via handoff or HQ-fallback login — identified by sync_id
+    // matching a live HQ user), re-validate against HQ's current branch_permissions
+    // on every login. HQ admin → always in. Otherwise rule for this slug or
+    // __all__ must still exist. If it doesn't, mark the local row Inactive and
+    // reject — so a permission pulled at HQ takes effect on the very next login
+    // without needing any sync job.
+    if (user && user.sync_id && slug) {
+      const hqDb = db.defaultDb || db;
+      const isBranch = hqDb !== db;
+      if (isBranch) {
+        try {
+          const hqUser = hqDb.prepare('SELECT role, branch_permissions FROM users WHERE sync_id = ? AND deleted_at IS NULL').get(user.sync_id);
+          if (hqUser) {
+            let rule = null;
+            try {
+              const bp = hqUser.branch_permissions ? JSON.parse(hqUser.branch_permissions) : null;
+              if (bp && typeof bp === 'object') rule = bp[slug] || bp.__all__ || null;
+            } catch (_) { rule = null; }
+            const isAdmin = hqUser.role === 'Administrator';
+            if (!rule && !isAdmin) {
+              db.prepare("UPDATE users SET status = 'Inactive', updated_at = datetime('now'), synced = 0 WHERE id = ?").run(user.id);
+              return res.status(403).json({ error: `Your access to ${slug} was revoked at HQ. Ask an Administrator to restore it.` });
+            }
+            // Access still allowed — refresh the local row's role + permissions
+            // from HQ so changes (admin ↔ custom, page list) take effect too.
+            const effectiveMode  = rule ? rule.mode : 'all';
+            const effectivePerms = effectiveMode === 'all' ? ['All']
+              : (rule && Array.isArray(rule.pages) ? rule.pages : []);
+            const effectiveRole  = effectiveMode === 'all' ? 'Administrator' : (hqUser.role || 'Cashier');
+            db.prepare("UPDATE users SET role = ?, permissions = ?, updated_at = datetime('now'), synced = 0 WHERE id = ?")
+              .run(effectiveRole, JSON.stringify(effectivePerms), user.id);
+            user.role = effectiveRole;
+            user.permissions = JSON.stringify(effectivePerms);
+          }
+        } catch (_) { /* HQ unreachable — fall back to local row as-is */ }
+      }
+    }
+
     throttle.clear(throttleKey);
 
     db.prepare("UPDATE users SET last_login = datetime('now'), synced=0 WHERE id = ?").run(user.id);
