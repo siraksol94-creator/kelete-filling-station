@@ -557,12 +557,13 @@ const AccountPayables = () => {
           <thead>
             <tr>
               <th>{t('supplier')}</th><th>{t('phone')}</th><th>GRNs · fuel</th><th>Bought</th>
-              <th>Paid / offset</th><th>Credits</th><th>{t('balance')}</th><th>Last purchase</th><th>{t('status')}</th><th>{t('action')}</th>
+              <th>Paid / offset</th><th>Credits</th><th>{t('balance')}</th><th>Last purchase</th><th>{t('status')}</th>
+              {/* 2026-12-26 — Pay action removed; payments go through AP Approvals → Ready for Payment. */}
             </tr>
           </thead>
           <tbody>
             {payables.length === 0 ? (
-              <tr><td colSpan="10" style={{ textAlign: 'center', color: '#64748b', padding: 40 }}>{t('noSuppliersInLedger')}</td></tr>
+              <tr><td colSpan="9" style={{ textAlign: 'center', color: '#64748b', padding: 40 }}>{t('noSuppliersInLedger')}</td></tr>
             ) : payables.map(p => (
               <tr key={p.id}>
                 <td>
@@ -600,14 +601,7 @@ const AccountPayables = () => {
                 })()}
                 <td>{formatDate(p.last_purchase_date || p.last_grn_date)}</td>
                 <td><span className={`badge ${getStatusBadge(p.status)}`}>{p.status}</span></td>
-                <td>
-                  <button
-                    onClick={() => openPayModal(p)}
-                    style={{ padding: '5px 14px', background: '#16a34a', color: '#fff', border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 13, fontWeight: 600 }}
-                  >
-                    {t('pay')}
-                  </button>
-                </td>
+                {/* 2026-12-26 — Pay cell removed; payments flow through AP Approvals → Ready for Payment. */}
               </tr>
             ))}
           </tbody>
