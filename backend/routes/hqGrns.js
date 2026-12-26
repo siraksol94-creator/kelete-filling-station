@@ -2249,6 +2249,24 @@ router.post('/generate', hqAuth, async (req, res) => {
       return res.status(400).json({ error: 'Branch did not record a supplier invoice number.' });
     }
 
+    // 2026-12-26 — block a duplicate confirm. If another non-voided GRN
+    // already carries this (supplier, invoice_number), refuse so two users
+    // tapping Generate at the same time can't book ENGEN's INV2010 twice.
+    try {
+      const dup = masterDb.prepare(`
+        SELECT grn_number FROM hq_confirmed_grn_totals
+         WHERE supplier_id = ?
+           AND TRIM(LOWER(IFNULL(invoice_number,''))) = TRIM(LOWER(?))
+           AND IFNULL(ap_status,'') != 'VOIDED'
+         LIMIT 1
+      `).get(purchase.supplier_id, purchase.supplier_invoice_number);
+      if (dup) {
+        return res.status(400).json({
+          error: `Invoice ${purchase.supplier_invoice_number} is already in the AP queue as ${dup.grn_number}. Void that first if you need to redo it.`,
+        });
+      }
+    } catch (_) { /* best-effort guard */ }
+
     const branchSlug = purchase.confirmed_branch_slug || '';
     if (!branchSlug || !isRegistered(branchSlug)) {
       return res.status(400).json({ error: 'Branch tenant not registered or missing.' });
