@@ -347,14 +347,12 @@ function ProvenanceField({ label, value, extra, mono }) {
 // v1.10.3 — cross-subdomain URL for branch-hosted invoice photos. The
 // upload landed in TENANTS_DIR/<slug>/uploads/, so we point the browser at
 // <slug>.<apex>/uploads/<path>.
+// 2026-12-26 — goes through the cross-tenant `/uploads/_x/<slug>/` route
+// on the current host so HQ-uploaded invoices resolve as well as branch ones.
 function branchUploadUrl(branchSlug, path) {
-  if (!path || !branchSlug) return null;
-  const currentHost = (typeof window !== 'undefined' && window.location && window.location.hostname) || '';
-  if (currentHost.startsWith(`${branchSlug}.`)) return `/uploads/${path}`;
-  const parts = currentHost.split('.');
-  const apex = parts.length > 2 ? parts.slice(1).join('.') : currentHost;
-  const proto = (typeof window !== 'undefined' && window.location.protocol) || 'https:';
-  return `${proto}//${branchSlug}.${apex}/uploads/${path}`;
+  if (!path) return null;
+  if (!branchSlug) return `/uploads/${path}`;
+  return `/uploads/_x/${branchSlug}/${path}`;
 }
 
 // v1.10.4 — full provenance modal. Header shows GRN #; a Provenance card

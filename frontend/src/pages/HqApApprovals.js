@@ -65,17 +65,17 @@ const TABS = KELETE_2_STAGE
 
 const fmtDate = (s) => s ? new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z').toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 
-// v1.10.3 — cross-subdomain URL for branch-hosted invoice photos. The
-// upload landed in TENANTS_DIR/<slug>/uploads/, so we point the browser at
-// <slug>.<apex>/uploads/<path>. Same helper as HqGrnArchive.
+// 2026-12-26 — resolve an invoice attachment URL by staying on the current
+// host and going through the cross-tenant `/uploads/_x/<slug>/` route. The
+// backend tries the named branch's uploads first, then the current host's
+// uploads as a fallback — so files HQ uploads during Review & Approve
+// resolve just as well as files the depot uploaded at the branch. Hopping
+// to `<slug>.<apex>` (the old behaviour) 404s whenever the file actually
+// lives on HQ.
 function branchUploadUrl(branchSlug, path) {
-  if (!path || !branchSlug) return null;
-  const currentHost = (typeof window !== 'undefined' && window.location && window.location.hostname) || '';
-  if (currentHost.startsWith(`${branchSlug}.`)) return `/uploads/${path}`;
-  const parts = currentHost.split('.');
-  const apex = parts.length > 2 ? parts.slice(1).join('.') : currentHost;
-  const proto = (typeof window !== 'undefined' && window.location.protocol) || 'https:';
-  return `${proto}//${branchSlug}.${apex}/uploads/${path}`;
+  if (!path) return null;
+  if (!branchSlug) return `/uploads/${path}`;
+  return `/uploads/_x/${branchSlug}/${path}`;
 }
 
 const HqApApprovals = () => {

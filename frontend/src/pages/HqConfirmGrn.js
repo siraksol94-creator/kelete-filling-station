@@ -25,17 +25,12 @@ const fmtQty   = (n) => parseFloat(n || 0).toLocaleString(undefined, { minimumFr
 // and served from that tenant's uploads dir. HQ (keletezm.com) can't just link
 // to the raw path — it has to point back at the branch host. Build the full
 // URL from the current hostname + the branch slug so this works in dev too.
+// 2026-12-26 — goes through the cross-tenant `/uploads/_x/<slug>/` route on
+// the current host so HQ-uploaded invoices resolve as well as branch ones.
 function branchUploadUrl(branchSlug, path) {
-  if (!path || !branchSlug) return null;
-  const currentHost = (typeof window !== 'undefined' && window.location && window.location.hostname) || '';
-  // If we're already on the branch host (dev), just link locally.
-  if (currentHost.startsWith(`${branchSlug}.`)) return `/uploads/${path}`;
-  // Strip a leading subdomain off the current host to find the apex, then
-  // prepend the branch slug. keletezm.com → mansa1.keletezm.com.
-  const parts = currentHost.split('.');
-  const apex = parts.length > 2 ? parts.slice(1).join('.') : currentHost;
-  const proto = (typeof window !== 'undefined' && window.location.protocol) || 'https:';
-  return `${proto}//${branchSlug}.${apex}/uploads/${path}`;
+  if (!path) return null;
+  if (!branchSlug) return `/uploads/${path}`;
+  return `/uploads/_x/${branchSlug}/${path}`;
 }
 
 export default function HqConfirmGrn() {
