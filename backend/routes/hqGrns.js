@@ -934,8 +934,9 @@ router.get('/ap/queue', hqAuth, (req, res) => {
     // right: it looks like the page cannot make up its mind.
     const wanted = statusFilter === 'ALL' ? allowed
                  : statusFilter === 'APPROVED' ? ['APPROVED', 'PARTIAL']
+                 : statusFilter === 'REVIEW' ? ['UNCONFIRMED', 'PENDING', 'CHECKED']
                  : allowed.includes(statusFilter) ? [statusFilter]
-                 : ['PENDING', 'CHECKED', 'APPROVED', 'PARTIAL'];
+                 : ['UNCONFIRMED', 'PENDING', 'CHECKED', 'APPROVED', 'PARTIAL'];
     const grnRows = out.filter(r => wanted.includes(r.ap_status));
 
     // 2026-08-31 — standalone credit notes join the queue as their own rows.
