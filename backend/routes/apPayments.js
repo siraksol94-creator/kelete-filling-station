@@ -90,7 +90,7 @@ router.post('/', auth, (req, res) => {
       const pf = (derivedPaidFrom || '').trim();
       if (pf !== '1Card' && pf !== 'HQ') {
         const { liveBalanceByMethod } = require('./cashBook');
-        const bal = liveBalanceByMethod(tenantId);
+        const bal = liveBalanceByMethod(req);
         for (const [amount, k, label] of [[cash,'cash','Cash'],[bank,'bank','Bank'],[momo,'momo','Mobile Money']]) {
           if (amount > 0 && (bal[k] || 0) - amount < -0.009) {
             return res.status(400).json({
@@ -321,7 +321,7 @@ router.post('/batch', auth, (req, res) => {
       const pf = (derivedPaidFrom || '').trim();
       if (pf !== '1Card' && pf !== 'HQ') {
         const { liveBalanceByMethod } = require('./cashBook');
-        const bal = liveBalanceByMethod(tenantId);
+        const bal = liveBalanceByMethod(req);
         for (const [amount, k, label] of [[cash,'cash','Cash'],[bank,'bank','Bank'],[momo,'momo','Mobile Money']]) {
           if (amount > 0 && (bal[k] || 0) - amount < -0.009) {
             return res.status(400).json({

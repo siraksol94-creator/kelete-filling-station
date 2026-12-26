@@ -1066,7 +1066,7 @@ router.post('/transfers', auth, (req, res) => {
     // 2026-12-26 — refuse a transfer that would leave the From drawer below
     // zero. Applies to Cash, Bank and Mobile Money alike.
     try {
-      const bal = liveBalanceByMethod(tenantId);
+      const bal = liveBalanceByMethod(req);
       const fromKey = from_method === 'Cash' ? 'cash' : from_method === 'Bank' ? 'bank' : 'momo';
       if ((bal[fromKey] || 0) - amt < -0.009) {
         return res.status(400).json({
@@ -1103,11 +1103,20 @@ router.delete('/transfers/:id', auth, (req, res) => {
 router.computeCashBookStats = computeCashBookStats;
 // 2026-12-26 — live per-method balance for the no-negative-drawer guards
 // used by cashBook /transfers, paymentVouchers POST and apPayments POST.
-// Returns { cash, bank, momo }. The routes that call it pass their own
-// slug/isHq when relevant (the HQ book nets deposits received from depots
-// into its own drawer, so a payment at HQ needs the HQ view).
-function liveBalanceByMethod(tenantId, { slug = '', isHq = false } = {}) {
+// Returns { cash, bank, momo }. Pass the request so the helper can detect
+// HQ via isHqRequest() — HQ's cash book nets deposits received from depots
+// into its own drawer, so an HQ view with isHq=false looks hundreds of
+// thousands lower than the Cash Book page's own figures.
+function liveBalanceByMethod(tenantIdOrReq, opts = {}) {
   try {
+    let tenantId = tenantIdOrReq;
+    let req = null;
+    if (tenantIdOrReq && typeof tenantIdOrReq === 'object') {
+      req = tenantIdOrReq;
+      tenantId = req.user?.tenantId || syncConfig.getTenantId(req);
+    }
+    const isHq = opts.isHq != null ? !!opts.isHq : (req ? isHqRequest(req) : false);
+    const slug = opts.slug != null ? String(opts.slug) : (isHq ? 'hq' : '');
     const s = computeCashBookStats({ tenantId, slug, from: '', to: '', isHq });
     return s.currentByMethod || { cash: 0, bank: 0, momo: 0 };
   } catch (_) {

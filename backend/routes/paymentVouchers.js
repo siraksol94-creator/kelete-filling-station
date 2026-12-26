@@ -195,7 +195,7 @@ router.post('/', auth, (req, res) => {
     try {
       const split = derivePVSplits(resolvedPaidFrom, totalAmount);
       const { liveBalanceByMethod } = require('./cashBook');
-      const bal = liveBalanceByMethod(tenantId);
+      const bal = liveBalanceByMethod(req);
       for (const [k, label] of [['cash','Cash'],['bank','Bank'],['momo','Mobile Money']]) {
         if ((split[k] || 0) > 0 && (bal[k] || 0) - split[k] < -0.009) {
           return res.status(400).json({
