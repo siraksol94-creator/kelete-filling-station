@@ -63,12 +63,16 @@ const Categories = () => {
     if (job?.perform) await job.perform();
   };
 
-  // Main Categories are locked after initial setup: edit/delete requires this
-  // override code (Director's PIN). Shape: { action, target }
-  const MAIN_CAT_OVERRIDE_CODE = '108120';
-  const [mainCatGate, setMainCatGate] = useState(null);
+  // Main categories AND fuel-side categories (Petrol, Diesel, Lubricant — any
+  // category whose sold_at is 'fuel' or that is tagged is_fuel=1) are locked
+  // after initial setup: edit/delete goes through this override code modal.
+  // Shape: { action, kind: 'main'|'fuel', target }
+  const OVERRIDE_CODE = '108120';
+  const [pinGate, setPinGate] = useState(null);
   const [gatePwd, setGatePwd] = useState('');
   const [gateErr, setGateErr] = useState('');
+  const isFuelLocked = (cat) =>
+    Number(cat?.is_fuel) === 1 || soldAtOf(cat?.sold_at) === 'fuel';
 
   const { hasPermission } = useAuth();
 
@@ -156,24 +160,46 @@ const Categories = () => {
   const handleDeleteMain = (m) => {
     // 2026-12-26 — main categories are locked; override PIN required.
     setGatePwd(''); setGateErr('');
-    setMainCatGate({ action: 'delete', target: m });
+    setPinGate({ action: 'delete', kind: 'main', target: m });
   };
   const requestEditMain = (m) => {
     setGatePwd(''); setGateErr('');
-    setMainCatGate({ action: 'edit', target: m });
+    setPinGate({ action: 'edit', kind: 'main', target: m });
   };
-  const submitMainCatGate = () => {
-    if (gatePwd !== MAIN_CAT_OVERRIDE_CODE) { setGateErr('Wrong override code.'); return; }
-    const job = mainCatGate;
-    setMainCatGate(null); setGatePwd(''); setGateErr('');
+  // 2026-12-26 — fuel-side categories (sold_at=fuel or is_fuel=1) go through
+  // the same lock, so changing Petrol/Diesel/Lubricant mid-operation needs the
+  // override code (tanks and pumps rely on them).
+  const requestEditFuelCat = (c) => {
+    setGatePwd(''); setGateErr('');
+    setPinGate({ action: 'edit', kind: 'fuel', target: c });
+  };
+  const requestDeleteFuelCat = (c) => {
+    setGatePwd(''); setGateErr('');
+    setPinGate({ action: 'delete', kind: 'fuel', target: c });
+  };
+  const submitPinGate = () => {
+    if (gatePwd !== OVERRIDE_CODE) { setGateErr('Wrong override code.'); return; }
+    const job = pinGate;
+    setPinGate(null); setGatePwd(''); setGateErr('');
     if (!job) return;
-    if (job.action === 'edit') {
-      openEditMain(job.target);
-    } else {
-      (async () => {
-        try { await deleteMainCategory(job.target.id); await fetchData(); showToast('Main category deleted.', 'error'); }
-        catch (err) { alert(err.response?.data?.error || 'Failed to delete main category.'); }
-      })();
+    if (job.kind === 'main') {
+      if (job.action === 'edit') {
+        openEditMain(job.target);
+      } else {
+        (async () => {
+          try { await deleteMainCategory(job.target.id); await fetchData(); showToast('Main category deleted.', 'error'); }
+          catch (err) { alert(err.response?.data?.error || 'Failed to delete main category.'); }
+        })();
+      }
+    } else if (job.kind === 'fuel') {
+      if (job.action === 'edit') {
+        openEdit(job.target);
+      } else {
+        (async () => {
+          try { await deleteCategory(job.target.id); await fetchData(); showToast('Category deleted.', 'error'); }
+          catch (err) { alert(err.response?.data?.error || 'Failed to delete category.'); }
+        })();
+      }
     }
   };
 
@@ -543,12 +569,16 @@ const Categories = () => {
                         <td>
                           <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
                             {hasPermission('Categories:Edit') && !(isBranch && cat.is_hq_owned) && (
-                              <button className="cat-edit-btn" onClick={() => openEdit(cat)} title="Edit category">
+                              <button className="cat-edit-btn"
+                                onClick={() => isFuelLocked(cat) ? requestEditFuelCat(cat) : openEdit(cat)}
+                                title={isFuelLocked(cat) ? 'Edit category (locked — override code required)' : 'Edit category'}>
                                 <FiEdit2 size={15} />
                               </button>
                             )}
                             {hasPermission('Categories:Delete') && !(isBranch && cat.is_hq_owned) && (
-                              <button className="cat-del-btn" onClick={() => handleDelete(cat)} title="Delete category">
+                              <button className="cat-del-btn"
+                                onClick={() => isFuelLocked(cat) ? requestDeleteFuelCat(cat) : handleDelete(cat)}
+                                title={isFuelLocked(cat) ? 'Delete category (locked — override code required)' : 'Delete category'}>
                                 <FiTrash2 size={15} />
                               </button>
                             )}
@@ -1085,22 +1115,25 @@ const Categories = () => {
         </Portal>
       )}
 
-      {/* Main-category override PIN gate (edit or delete). */}
-      {mainCatGate && (
+      {/* Main / fuel category override PIN gate (edit or delete). */}
+      {pinGate && (
         <Portal>
           <div
-            onClick={(e) => { if (e.target === e.currentTarget) setMainCatGate(null); }}
+            onClick={(e) => { if (e.target === e.currentTarget) setPinGate(null); }}
             style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
           >
             <form
-              onSubmit={(e) => { e.preventDefault(); submitMainCatGate(); }}
+              onSubmit={(e) => { e.preventDefault(); submitPinGate(); }}
               style={{ background: '#fff', borderRadius: 12, padding: 24, width: 420, maxWidth: 'calc(100vw - 32px)', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}
             >
               <h2 style={{ fontSize: 17, fontWeight: 700, margin: '0 0 10px', color: '#0f172a', display: 'flex', alignItems: 'center', gap: 10 }}>
-                <FiAlertTriangle color="#b45309" /> Main Category Locked
+                <FiAlertTriangle color="#b45309" /> {pinGate.kind === 'main' ? 'Main Category Locked' : 'Fuel Category Locked'}
               </h2>
               <div style={{ background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: 8, padding: '10px 14px', marginBottom: 16, fontSize: 13, color: '#78350f' }}>
-                You're about to <b>{mainCatGate.action === 'edit' ? 'edit' : 'delete'}</b> main category <b>{mainCatGate.target?.name}</b>. Main categories are locked after setup — enter the override code to continue.
+                You're about to <b>{pinGate.action === 'edit' ? 'edit' : 'delete'}</b> {pinGate.kind === 'main' ? 'main category' : 'fuel-side category'} <b>{pinGate.target?.name}</b>.
+                {pinGate.kind === 'main'
+                  ? ' Main categories are locked after setup — enter the override code to continue.'
+                  : ' Fuel-side categories drive tanks and pumps — enter the override code to continue.'}
               </div>
               <label style={{ fontSize: 13, fontWeight: 600, color: '#334155', display: 'block', marginBottom: 6 }}>Override Code</label>
               <input
@@ -1117,13 +1150,13 @@ const Categories = () => {
                 </div>
               )}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 20 }}>
-                <button type="button" onClick={() => setMainCatGate(null)}
+                <button type="button" onClick={() => setPinGate(null)}
                   style={{ padding: '9px 18px', background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>
                   Cancel
                 </button>
                 <button type="submit" disabled={!gatePwd}
                   style={{ padding: '9px 18px', background: !gatePwd ? '#fcd34d' : '#b45309', color: '#fff', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: !gatePwd ? 'not-allowed' : 'pointer' }}>
-                  Unlock & {mainCatGate.action === 'edit' ? 'Edit' : 'Delete'}
+                  Unlock & {pinGate.action === 'edit' ? 'Edit' : 'Delete'}
                 </button>
               </div>
             </form>
