@@ -105,9 +105,41 @@ const Layout = () => {
   }, [hq]);
   const viewedBranch = hq && currentHqBranch ? (hqBranchList.find(b => b.slug === currentHqBranch) || { slug: currentHqBranch, name: currentHqBranch }) : null;
   const viewBranch = (slug) => {
-    setHqBranch(slug || '');
-    // A full reload so every screen, menu and figure is fetched for the new books.
-    window.location.assign(slug ? '/dashboard' : '/hq/overview');
+    // 2026-12-26 — switched from X-Branch impersonation (which left the HQ
+    // bundle loaded, so HQ figures kept leaking into branch tiles) to a real
+    // cross-subdomain navigation. The branch serves its own frontend+backend,
+    // so there's no way for HQ data to show through. HQ JWT rides in the URL
+    // hash (never seen server-side) and the branch exchanges it at /api/auth/handoff.
+    if (!slug) {
+      setHqBranch('');
+      try {
+        const host = window.location.hostname;
+        const parts = host.split('.');
+        const bareHost = parts.length > 2 ? parts.slice(1).join('.') : host;
+        if (bareHost && bareHost !== host) {
+          window.location.href = `https://${bareHost}/hq/overview`;
+          return;
+        }
+      } catch (_) { /* fall through */ }
+      window.location.assign('/hq/overview');
+      return;
+    }
+    const token = localStorage.getItem('token');
+    if (!token) {
+      try {
+        const base = window.location.hostname.replace(/^www\./, '');
+        window.location.href = `https://${slug}.${base}/login`;
+      } catch (_) { window.location.reload(); }
+      return;
+    }
+    try {
+      const base = window.location.hostname.replace(/^www\./, '');
+      window.location.href = `https://${slug}.${base}/#authtoken=${encodeURIComponent(token)}`;
+    } catch (_) {
+      // Fall back to impersonation (Electron windows without cross-subdomain nav).
+      setHqBranch(slug);
+      window.location.href = '/dashboard';
+    }
   };
   // Sidebar badge counts for the current branch (Cashier / Dispatch
   // pending + Incoming Stock from HQ + Incoming Inter-Branch Transfers).

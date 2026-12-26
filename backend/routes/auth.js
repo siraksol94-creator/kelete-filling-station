@@ -121,6 +121,102 @@ router.post('/verify-admin', auth, async (req, res) => {
   }
 });
 
+// 2026-12-26 — HQ → Branch handoff. Port of the Red Sea pattern so HQ's
+// "View a branch" leaves the HQ bundle entirely and loads the branch's own
+// frontend+backend. The HQ JWT travels in the URL hash (never seen by the
+// server); the branch's bootstrap POSTs it here, we verify, upsert the HQ
+// user into the depot's users table so writes carry a real local user id,
+// and return a depot-scoped JWT. Only an HQ Administrator may hand off.
+// The target depot is read from the hostname, never from the body.
+router.post('/handoff', async (req, res) => {
+  try {
+    const { token: hqToken } = req.body || {};
+    if (!hqToken) return res.status(400).json({ error: 'token required' });
+
+    let decoded;
+    try {
+      decoded = jwt.verify(hqToken, getJwtSecret());
+    } catch (_) {
+      return res.status(401).json({ error: 'Invalid or expired HQ token' });
+    }
+
+    const slug = (req.headers['x-tenant'] || req.hostname || '').toLowerCase().split('.')[0];
+    const SKIP = new Set(['', 'www', 'kelete', 'keletezm', 'localhost', 'api', 'sidanitsolutions']);
+    if (!slug || SKIP.has(slug)) {
+      return res.status(400).json({ error: 'Handoff must be called on a branch subdomain' });
+    }
+
+    const hqDb = db.defaultDb;
+    if (!hqDb) return res.status(500).json({ error: 'HQ DB handle unavailable' });
+
+    const hqUser = hqDb.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').get(decoded.id);
+    if (!hqUser) return res.status(401).json({ error: 'HQ user not found' });
+    if (hqUser.role !== 'Administrator') {
+      return res.status(403).json({ error: 'Only an Administrator can switch into a branch.' });
+    }
+
+    const tenantRow = db.prepare("SELECT value FROM sync_config WHERE key = ?").get(`tenant:${slug}`);
+    const tenantId = tenantRow?.value || syncConfig.getConfig().tenantId || 'local-only';
+
+    // Upsert the HQ user into this branch's users table — matched on sync_id
+    // or email so an older local row with the same login isn't duplicated.
+    const existing = db.prepare(
+      'SELECT * FROM users WHERE (sync_id = ? OR email = ?) AND tenant_id = ? AND deleted_at IS NULL'
+    ).get(hqUser.sync_id, hqUser.email, tenantId);
+    let depotUser;
+    if (existing) {
+      db.prepare(`
+        UPDATE users SET
+          first_name = ?, last_name = ?, phone = ?, email = ?,
+          role = ?, permissions = ?, password = ?, status = 'Active',
+          sync_id = ?, updated_at = datetime('now'), synced = 0
+        WHERE id = ?
+      `).run(
+        hqUser.first_name, hqUser.last_name, hqUser.phone || '', hqUser.email,
+        hqUser.role, hqUser.permissions || '["All"]', hqUser.password,
+        hqUser.sync_id, existing.id
+      );
+      depotUser = db.prepare('SELECT * FROM users WHERE id = ?').get(existing.id);
+    } else {
+      const info = db.prepare(`
+        INSERT INTO users
+          (first_name, last_name, email, password, phone, role, permissions, status,
+           sync_id, tenant_id, device_id, synced, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?, 'Active', ?,?,?, 0, datetime('now'), datetime('now'))
+      `).run(
+        hqUser.first_name, hqUser.last_name, hqUser.email, hqUser.password,
+        hqUser.phone || '', hqUser.role, hqUser.permissions || '["All"]',
+        hqUser.sync_id, tenantId, hqUser.device_id || 'hq-handoff'
+      );
+      depotUser = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
+    }
+
+    const depotToken = jwt.sign(
+      { id: depotUser.id, email: depotUser.email, role: depotUser.role,
+        name: `${depotUser.first_name} ${depotUser.last_name}`,
+        tenantId, viaHqHandoff: true },
+      getJwtSecret(),
+      { expiresIn: '24h' }
+    );
+
+    res.json({
+      token: depotToken,
+      user: {
+        id: depotUser.id,
+        firstName: depotUser.first_name,
+        lastName: depotUser.last_name,
+        email: depotUser.email,
+        role: depotUser.role,
+        phone: depotUser.phone,
+        permissions: JSON.parse(depotUser.permissions || '["All"]'),
+        viaHqHandoff: true,
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Account status — no auth required (used by App.js to check if any users exist)
 router.get('/account-status', (req, res) => {
   try {
