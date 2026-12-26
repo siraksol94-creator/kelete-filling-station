@@ -765,6 +765,88 @@ router.post('/ap/:grnSyncId/confirm-delivery', hqAuth, (req, res) => {
   }
 });
 
+// POST /api/hq/grns/ap/:grnSyncId/review-approve
+// Kelete-style 2-stage AP: one reviewer does Confirm + Check + Approve in one
+// click, leaving only the cashier's Pay as the second stage. Requires the
+// invoice attachment and clears any pending credits first, same as
+// confirm-delivery.
+router.post('/ap/:grnSyncId/review-approve', hqAuth, (req, res) => {
+  try {
+    if (!masterDb) return res.status(500).json({ error: 'master.db unavailable' });
+    if (String(req.user?.role || '') !== 'Administrator') {
+      let perms = [];
+      try {
+        const u = (dbProxy.defaultDb || dbProxy)
+          .prepare('SELECT permissions FROM users WHERE id = ? AND deleted_at IS NULL')
+          .get(req.user?.id);
+        perms = JSON.parse(u?.permissions || '[]');
+        if (!Array.isArray(perms)) perms = [];
+      } catch (_) { perms = []; }
+      const allowed = perms.includes('All') || perms.includes('Full Access')
+        || perms.some(p => /^AP(Confirm|Check|Approve)/.test(String(p)));
+      if (!allowed) return res.status(403).json({ error: 'You do not have permission to review AP.' });
+    }
+    const grnSyncId = String(req.params.grnSyncId || '').trim();
+    const attachment = String(req.body?.invoice_attachment || '').trim();
+
+    const row = masterDb.prepare(
+      'SELECT grn_number, ap_status FROM hq_confirmed_grn_totals WHERE grn_sync_id = ?'
+    ).get(grnSyncId);
+    if (!row) return res.status(404).json({ error: 'GRN not found.' });
+    const current = String(row.ap_status || 'PENDING');
+    if (!['UNCONFIRMED', 'PENDING', 'CHECKED'].includes(current)) {
+      return res.status(400).json({ error: `${row.grn_number} is already past review (${current}).` });
+    }
+
+    const existing = masterDb.prepare('SELECT invoice_attachment FROM hq_grns WHERE sync_id = ?').get(grnSyncId)?.invoice_attachment || null;
+    const finalAttachment = attachment || existing;
+    if (!finalAttachment) {
+      return res.status(400).json({ error: 'Attach the supplier invoice before approving.' });
+    }
+
+    let pending = [];
+    try {
+      pending = (dbProxy.defaultDb || dbProxy).prepare(
+        `SELECT credit_note_number, amount FROM supplier_credit_notes
+          WHERE proposed_grn_sync_id = ? AND branch_confirmed_at IS NULL
+            AND (deleted_at IS NULL OR deleted_at = '')`
+      ).all(grnSyncId);
+    } catch (_) { pending = []; }
+    if (pending.length > 0) {
+      return res.status(409).json({
+        error: 'Confirm or reject the credit note'
+             + (pending.length > 1 ? 's ' : ' ')
+             + pending.map(c => c.credit_note_number).join(', ')
+             + ' first — they change what is payable on this GRN.',
+        pending_credits: pending,
+      });
+    }
+
+    const who = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ')
+             || req.user?.email || 'HQ';
+    masterDb.prepare(
+      `UPDATE hq_confirmed_grn_totals
+          SET ap_status = 'APPROVED',
+              delivery_confirmed_at       = COALESCE(delivery_confirmed_at, datetime('now')),
+              delivery_confirmed_by_id    = COALESCE(delivery_confirmed_by_id, ?),
+              delivery_confirmed_by_name  = COALESCE(delivery_confirmed_by_name, ?),
+              checked_at                  = COALESCE(checked_at, datetime('now')),
+              checked_by_id               = COALESCE(checked_by_id, ?),
+              checked_by_name             = COALESCE(checked_by_name, ?),
+              approved_at                 = datetime('now'),
+              approved_by_id              = ?,
+              approved_by_name            = ?
+        WHERE grn_sync_id = ?`
+    ).run(req.user?.id || null, who, req.user?.id || null, who, req.user?.id || null, who, grnSyncId);
+    if (attachment) {
+      try { masterDb.prepare('UPDATE hq_grns SET invoice_attachment = ? WHERE sync_id = ?').run(attachment, grnSyncId); } catch (_) {}
+    }
+    res.json({ ok: true, grn_number: row.grn_number, status: 'APPROVED' });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 router.get('/ap/queue', hqAuth, (req, res) => {
   try {
     if (!masterDb) return res.json({ rows: [] });
@@ -778,14 +860,19 @@ router.get('/ap/queue', hqAuth, (req, res) => {
     // status=ALL returns every stage including PAID. Note the no-status
     // default is NOT the same thing: it deliberately omits PAID, because the
     // page's own default view is the outstanding work queue.
+    // 2026-12-26 — Kelete's 2-stage AP uses status=REVIEW to fetch everything
+    // that still needs the single Review action (legacy PENDING/CHECKED rows
+    // are swept in too, so nothing gets stranded mid-flow).
     const clause = statusFilter === 'ALL'
       ? ''
       : statusFilter === 'APPROVED'
         ? " AND ap_status IN ('APPROVED','PARTIAL')"
-        : allowed.includes(statusFilter)
-          ? ' AND ap_status = ?'
-          : " AND ap_status IN ('UNCONFIRMED','PENDING','CHECKED','APPROVED','PARTIAL')";
-    const params = (statusFilter !== 'APPROVED' && statusFilter !== 'ALL' && allowed.includes(statusFilter))
+        : statusFilter === 'REVIEW'
+          ? " AND ap_status IN ('UNCONFIRMED','PENDING','CHECKED')"
+          : allowed.includes(statusFilter)
+            ? ' AND ap_status = ?'
+            : " AND ap_status IN ('UNCONFIRMED','PENDING','CHECKED','APPROVED','PARTIAL')";
+    const params = (statusFilter !== 'APPROVED' && statusFilter !== 'ALL' && statusFilter !== 'REVIEW' && allowed.includes(statusFilter))
       ? [statusFilter] : [];
     const rows = masterDb.prepare(`
       SELECT grn_sync_id, grn_number, branch_slug, branch_name,

@@ -364,6 +364,10 @@ export const getApApprovalQueue = (status)    => api.get('/hq/grns/ap/queue', { 
 // queue. The invoice scan is required here, not at the depot.
 export const apPendingCredits = (grnSyncId) =>
   api.get(`/hq/grns/ap/${grnSyncId}/pending-credits`);
+// 2026-12-26 — Kelete-style 2-stage AP: a single Review action that bundles
+// Confirm Delivery + Check + Approve. Only the cashier's Pay remains after.
+export const apReviewApprove  = (grnSyncId, invoice_attachment) =>
+  api.post(`/hq/grns/ap/${grnSyncId}/review-approve`, { invoice_attachment });
 export const apConfirmDelivery = (grnSyncId, invoice_attachment) =>
   api.post(`/hq/grns/ap/${grnSyncId}/confirm-delivery`, { invoice_attachment });
 export const apCheck            = (grnSyncId) => api.post(`/hq/grns/ap/${grnSyncId}/check`);

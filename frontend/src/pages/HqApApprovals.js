@@ -11,13 +11,20 @@
 // checkers/approvers/cashiers can inspect items + invoice attachment
 // before clicking through.
 import React, { useEffect, useState } from 'react';
-import { getApApprovalQueue, apConfirmDelivery, apPendingCredits, confirmCreditNote, apCheck, apApprove, apApproveBatch, apConfirmReview, apUnconfirmReview,
+import { getApApprovalQueue, apConfirmDelivery, apReviewApprove, apPendingCredits, confirmCreditNote, apCheck, apApprove, apApproveBatch, apConfirmReview, apUnconfirmReview,
          apCheckCredit, apConfirmCredit, apUnconfirmCredit, apApproveCreditBatch, apSendBackCredit, createApPayment, createApPaymentBatch, getHqGrnDetail, apSendBack, getApRejectReasons } from '../services/api';
 import InvoiceAttachment from '../components/InvoiceAttachment';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { FiCheck, FiCheckCircle, FiDollarSign, FiRefreshCw, FiClock, FiUser, FiFileText, FiEye, FiX, FiPaperclip, FiXCircle, FiChevronDown, FiChevronRight } from 'react-icons/fi';
 import { businessToday } from '../utils/businessDate';
+
+// 2026-12-26 — Kelete collapses the 5-stage AP queue down to 2: one reviewer
+// does Confirm + Check + Approve in one click (tab = Review), then a separate
+// cashier does Pay. The UNCONFIRMED / PENDING / CHECKED stages still exist on
+// the backend so legacy rows don't go missing — they're all swept into the
+// Review tab.
+const KELETE_2_STAGE = true;
 
 const STATUS_META = {
   // 2026-09-06 — the delivery confirmation, in front of everything else.
@@ -26,8 +33,9 @@ const STATUS_META = {
   // Store Manager confirms once, against the supplier's invoice - which
   // arrives by WhatsApp when offloading is done, and is why nothing needs a
   // "returns complete" button.
-  UNCONFIRMED: { label: 'Awaiting Confirmation', color: '#7c3aed', bg: '#f5f3ff', border: '#ddd6fe' },
-  PENDING:  { label: 'Awaiting Check',    color: '#64748b', bg: '#f1f5f9', border: '#e2e8f0' },
+  UNCONFIRMED: { label: KELETE_2_STAGE ? 'Awaiting Review' : 'Awaiting Confirmation', color: '#7c3aed', bg: '#f5f3ff', border: '#ddd6fe' },
+  REVIEW:   { label: 'Awaiting Review',   color: '#7c3aed', bg: '#f5f3ff', border: '#ddd6fe' },
+  PENDING:  { label: KELETE_2_STAGE ? 'Awaiting Review' : 'Awaiting Check',    color: KELETE_2_STAGE ? '#7c3aed' : '#64748b', bg: KELETE_2_STAGE ? '#f5f3ff' : '#f1f5f9', border: KELETE_2_STAGE ? '#ddd6fe' : '#e2e8f0' },
   // 2026-08-31 — the CHECKED stage now has two halves: Finance has to open
   // and confirm each GRN, then approve the confirmed ones as a batch. The tab
   // is named for the action that actually gates it, and the row badge below
@@ -36,7 +44,7 @@ const STATUS_META = {
   // 2026-09-06 — renamed from "Awaiting Confirmation". That name now belongs
   // to the Store Manager's stage above, and this one is Finance's approval -
   // which is what the code has always called it in its own messages.
-  CHECKED:  { label: 'Awaiting Approval', color: '#b45309', bg: '#fef3c7', border: '#fde68a' },
+  CHECKED:  { label: KELETE_2_STAGE ? 'Awaiting Review' : 'Awaiting Approval', color: KELETE_2_STAGE ? '#7c3aed' : '#b45309', bg: KELETE_2_STAGE ? '#f5f3ff' : '#fef3c7', border: KELETE_2_STAGE ? '#ddd6fe' : '#fde68a' },
   APPROVED: { label: 'Ready for Payment', color: '#0e7490', bg: '#cffafe', border: '#67e8f9' },
   // 2026-08-30 — a part-paid GRN still owes money, so it keeps the Ready for
   // Payment tab and is badged Partially Paid. It used to be stamped PAID on
@@ -49,7 +57,11 @@ const STATUS_META = {
 // everything still owed sits together.
 // ALL sits last so the workflow order reads left to right and the default
 // landing tab is unchanged.
-const TABS = ['UNCONFIRMED', 'PENDING', 'CHECKED', 'APPROVED', 'PAID', 'ALL'];
+// 2026-12-26 — Kelete only shows Review / Ready for Payment / Paid / All.
+// The old PENDING + CHECKED tabs are gone; their rows surface in REVIEW.
+const TABS = KELETE_2_STAGE
+  ? ['REVIEW', 'APPROVED', 'PAID', 'ALL']
+  : ['UNCONFIRMED', 'PENDING', 'CHECKED', 'APPROVED', 'PAID', 'ALL'];
 
 const fmtDate = (s) => s ? new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z').toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 
@@ -84,7 +96,8 @@ const HqApApprovals = () => {
   // 2026-09-12 — opens on Awaiting Confirmation, the first stage a GRN lands
   // in. It used to open on PENDING (Awaiting Check), so the depot's unconfirmed
   // deliveries sat a tab away and were only found by clicking.
-  const [tab, setTab] = useState('UNCONFIRMED');
+  // 2026-12-26 — in Kelete's 2-stage flow the first tab is 'REVIEW'.
+  const [tab, setTab] = useState(KELETE_2_STAGE ? 'REVIEW' : 'UNCONFIRMED');
   const [rows, setRows] = useState([]);
   // 2026-08-30 — narrow the queue by supplier, or by GRN / PO / invoice number.
   // Client-side over the rows already fetched, so it is instant and the tab
@@ -301,9 +314,15 @@ const HqApApprovals = () => {
     if (!confirmModal) return;
     setConfirmModal(m => ({ ...m, busy: true, error: '' }));
     try {
-      await apConfirmDelivery(confirmModal.row.grn_sync_id, confirmModal.attachment || '');
-      setConfirmModal(null);
-      setMessage({ type: 'ok', text: 'Delivery confirmed — sent to Awaiting Check.' });
+      if (KELETE_2_STAGE) {
+        await apReviewApprove(confirmModal.row.grn_sync_id, confirmModal.attachment || '');
+        setConfirmModal(null);
+        setMessage({ type: 'ok', text: 'Reviewed & approved — sent to Ready for Payment.' });
+      } else {
+        await apConfirmDelivery(confirmModal.row.grn_sync_id, confirmModal.attachment || '');
+        setConfirmModal(null);
+        setMessage({ type: 'ok', text: 'Delivery confirmed — sent to Awaiting Check.' });
+      }
       load();
     } catch (err) {
       setConfirmModal(m => ({ ...m, busy: false, error: err?.response?.data?.error || 'Could not confirm.' }));
@@ -746,10 +765,13 @@ const HqApApprovals = () => {
                       a file, and the decision it represents - "this delivery
                       and its credits are what the supplier says" - is made
                       against the paper, not against the line items. */}
-                  {r.ap_status === 'UNCONFIRMED' && !r.is_credit && canConfirm && (
+                  {(KELETE_2_STAGE
+                      ? ['UNCONFIRMED', 'PENDING', 'CHECKED'].includes(r.ap_status)
+                      : r.ap_status === 'UNCONFIRMED')
+                    && !r.is_credit && canConfirm && (
                     <button onClick={() => openConfirm(r)}
                             style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: '#7c3aed', color: '#fff', cursor: 'pointer', fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <FiCheckCircle size={12} /> Confirm Delivery
+                      <FiCheckCircle size={12} /> {KELETE_2_STAGE ? 'Review & Approve' : 'Confirm Delivery'}
                     </button>
                   )}
                   {/* 2026-08-30 — Check / Approve / Record Payment have moved
@@ -776,7 +798,7 @@ const HqApApprovals = () => {
              onClick={() => { if (!confirmModal.busy) setConfirmModal(null); }}>
           <div onClick={e => e.stopPropagation()}
                style={{ background: '#fff', borderRadius: 12, width: '100%', maxWidth: 520, padding: 22, boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
-            <h3 style={{ margin: '0 0 4px', fontSize: 17, color: '#0f172a' }}>Confirm {confirmModal.row.grn_number}</h3>
+            <h3 style={{ margin: '0 0 4px', fontSize: 17, color: '#0f172a' }}>{KELETE_2_STAGE ? 'Review & Approve' : 'Confirm'} {confirmModal.row.grn_number}</h3>
             <p style={{ margin: '0 0 14px', fontSize: 13, color: '#64748b' }}>
               {confirmModal.row.supplier_name} · {confirmModal.row.branch_name || confirmModal.row.branch_slug}
               {confirmModal.row.invoice_number ? ` · Invoice ${confirmModal.row.invoice_number}` : ''}
@@ -866,7 +888,7 @@ const HqApApprovals = () => {
                     title={blocked ? 'Settle the credit notes above first'
                          : needsAck ? 'Tick the box above to confirm there is no credit note' : ''}
                     style={{ padding: '9px 16px', background: off ? '#94a3b8' : '#7c3aed', color: '#fff', border: 'none', borderRadius: 8, cursor: off ? 'not-allowed' : 'pointer', fontWeight: 700 }}>
-                    {confirmModal.busy ? 'Confirming…' : blocked ? 'Credits outstanding' : 'Confirm delivery'}
+                    {confirmModal.busy ? (KELETE_2_STAGE ? 'Approving…' : 'Confirming…') : blocked ? 'Credits outstanding' : (KELETE_2_STAGE ? 'Review & Approve' : 'Confirm delivery')}
                   </button>
                 );
               })()}
@@ -883,14 +905,14 @@ const HqApApprovals = () => {
           fmtMoney={fmtMoney}
           fmtDate={fmtDate}
           onClose={() => setDetailModal(null)}
-          onCheck={canCheck
+          onCheck={(!KELETE_2_STAGE && canCheck)
             ? (detailModal.row.is_credit
                 ? (grnSyncId) => checkCredit(detailModal.row, grnSyncId)
                 : () => runAction(apCheck, detailModal.row, true))
             : null}
           attachOptions={detailModal.row.is_credit ? attachableGrnsFor(detailModal.row) : null}
           onApprove={null}
-          onConfirmReview={canApprove ? (confirm) => toggleReview(detailModal.row, confirm) : null}
+          onConfirmReview={(!KELETE_2_STAGE && canApprove) ? (confirm) => toggleReview(detailModal.row, confirm) : null}
           isConfirmed={isConfirmed(detailModal.row)}
           onPay={canPay     ? () => { setDetailModal(null); openPay(detailModal.row); } : null}
           onReject={(canCheck || canApprove) ? doReject : null}
