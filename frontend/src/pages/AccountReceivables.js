@@ -358,9 +358,13 @@ const AccountReceivables = () => {
       // the pool endpoint is missing (older server).
       let res;
       try {
+        // 2026-12-28 — always pass sync_id (globally unique). Branch pool rows
+        // can be native to another branch, so their `.id` does not exist in
+        // this branch's DB and the lookup used to 404. The backend now resolves
+        // the :id param as sync_id when it looks like a UUID.
         res = onHq
           ? await getHqCustomerPoolStatement(c.sync_id)
-          : await getCustomerPoolStatement(c.id);
+          : await getCustomerPoolStatement(c.sync_id || c.id);
       } catch (_) {
         res = onHq
           ? await getHqCustomerStatement(c.sync_id, c.branch_slug)

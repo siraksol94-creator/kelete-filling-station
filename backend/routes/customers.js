@@ -132,6 +132,45 @@ function computeArStats({ tenantId, from, to }) {
         AND orders_agg.total_sold - orders_agg.cash_at_sale - COALESCE(payments_agg.total_paid, 0) > 0.01
     `).get(...dateArgsOrders, ...dateArgsPay, tenantId);
 
+    // 2026-12-28 — HQ Cash Position "Customers owe" tile now uses this instead
+    // of `outstanding` above. `outstanding` is a net across all customers (so
+    // one customer's prepayment cancels another's debt). `owed` is the branch
+    // AR page's definition: sum of positive-only per-customer balances — the
+    // money that is actually chaseable. Count comes with it.
+    const owedAgg = db.prepare(`
+      SELECT
+        COALESCE(SUM(
+          CASE WHEN per_cust > 0.004 THEN per_cust ELSE 0 END
+        ), 0) AS owed,
+        COUNT(CASE WHEN per_cust > 0.004 THEN 1 END) AS owing_cnt
+      FROM (
+        SELECT
+          COALESCE(c.opening_balance, 0)
+            + COALESCE(orders_agg.total_sold, 0)
+            - COALESCE(orders_agg.cash_at_sale, 0)
+            - COALESCE(payments_agg.total_paid, 0) AS per_cust
+        FROM customers c
+        LEFT JOIN (
+          SELECT customer_sync_id,
+            SUM(total_amount)                 AS total_sold,
+            SUM(CASE WHEN COALESCE(amount_received, 0) > total_amount
+                     THEN total_amount
+                     ELSE COALESCE(amount_received, 0) END) AS cash_at_sale
+          FROM orders
+          WHERE deleted_at IS NULL AND (status IS NULL OR status != 'Reversed')
+            AND customer_sync_id IS NOT NULL${orderDateClause}
+          GROUP BY customer_sync_id
+        ) orders_agg ON orders_agg.customer_sync_id = c.sync_id
+        LEFT JOIN (
+          SELECT customer_sync_id, SUM(amount) AS total_paid
+          FROM customer_payments
+          WHERE deleted_at IS NULL AND customer_sync_id IS NOT NULL${payDateClause}
+          GROUP BY customer_sync_id
+        ) payments_agg ON payments_agg.customer_sync_id = c.sync_id
+        WHERE c.deleted_at IS NULL AND c.tenant_id = ?
+      )
+    `).get(...dateArgsOrders, ...dateArgsPay, tenantId);
+
     return {
       totalSales:    parseFloat(totals.total_sales),
       // Money actually in: cash collected at POS + later AR payments.
@@ -139,6 +178,8 @@ function computeArStats({ tenantId, from, to }) {
       cashAtSale:    parseFloat(totals.cash_at_sale),
       arPaid:        parseFloat(totals.total_received),
       outstanding:   parseFloat(totals.outstanding),
+      owed:          parseFloat(owedAgg.owed),
+      owingCustomers: owedAgg.owing_cnt,
       customers:     customerCount.cnt,
       owingCount:    owingCount.cnt,
     };
@@ -438,11 +479,24 @@ router.get('/:id/statement', auth, readOnlyGuard, (req, res) => {
 // GET /api/customers/:id/pool-statement — every pool branch's orders +
 // payments for this customer in one list, each tagged with branch_slug and
 // branch_name. The old /:id/statement is kept (local-only view, legacy).
+// 2026-12-28 — `:id` can be either the branch-local integer id OR the
+// customer's sync_id (UUID). Pool rows shown on a branch's AR page may be
+// native to another branch, so their `.id` does not exist in this branch's
+// DB — the frontend now passes `sync_id` for those rows and we resolve it
+// directly. Local id still works, for backwards compatibility.
 router.get('/:id/pool-statement', auth, readOnlyGuard, (req, res) => {
   try {
-    const customer = db.prepare('SELECT sync_id FROM customers WHERE id = ? AND deleted_at IS NULL AND tenant_id = ?').get(req.params.id, req.user.tenantId);
-    if (!customer) return res.status(404).json({ error: 'Customer not found' });
-    const data = buildPoolStatement(customer.sync_id);
+    const idParam = String(req.params.id || '');
+    const looksLikeSyncId = idParam.length > 20 || idParam.includes('-');
+    let syncId = null;
+    if (looksLikeSyncId) {
+      syncId = idParam;
+    } else {
+      const customer = db.prepare('SELECT sync_id FROM customers WHERE id = ? AND deleted_at IS NULL AND tenant_id = ?').get(idParam, req.user.tenantId);
+      if (customer) syncId = customer.sync_id;
+    }
+    if (!syncId) return res.status(404).json({ error: 'Customer not found' });
+    const data = buildPoolStatement(syncId);
     if (!data) return res.status(404).json({ error: 'Customer not found in pool' });
     res.json(data);
   } catch (error) {

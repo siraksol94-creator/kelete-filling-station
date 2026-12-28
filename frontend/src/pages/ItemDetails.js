@@ -1456,12 +1456,8 @@ const ItemDetails = () => {
                       </div>
                     )}
                   </div>
-                </div>
-              </div>
-              <div className="form-row">
-                <div className="form-group">
-                  <label htmlFor="item-base-barcode">Barcode ({form.unit || 'pcs'})</label>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label htmlFor="item-base-barcode">Barcode (for {form.unit || 'pcs'})</label>
                     <input
                       id="item-base-barcode"
                       value={form.barcode || ''}
@@ -1471,41 +1467,44 @@ const ItemDetails = () => {
                       autoComplete="off"
                       style={{ fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }}
                     />
-                    {(form.extra_barcodes || []).map((bc, i) => (
-                      <div key={`extra-${i}`} style={{ display: 'flex', gap: 6 }}>
-                        <input
-                          value={bc}
-                          disabled={hqLocked}
-                          onChange={e => {
-                            const v = e.target.value;
-                            setForm(f => ({ ...f, extra_barcodes: (f.extra_barcodes || []).map((x, j) => j === i ? v : x) }));
-                            setFormError('');
-                          }}
-                          placeholder="Extra barcode"
-                          autoComplete="off"
-                          style={{ flex: 1, fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }}
-                        />
-                        <button type="button"
-                          disabled={hqLocked}
-                          onClick={() => setForm(f => ({ ...f, extra_barcodes: (f.extra_barcodes || []).filter((_, j) => j !== i) }))}
-                          title="Remove this extra barcode"
-                          style={{ width: 36, background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: 6, cursor: hqLocked ? 'not-allowed' : 'pointer', fontSize: 14, fontWeight: 700 }}>×</button>
-                      </div>
-                    ))}
-                    {!hqLocked && (
-                      <button type="button"
-                        onClick={() => setForm(f => ({ ...f, extra_barcodes: [...(f.extra_barcodes || []), ''] }))}
-                        style={{ alignSelf: 'flex-start', padding: '4px 10px', background: '#eff6ff', color: '#1d4ed8', border: '1px dashed #93c5fd', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
-                        + add barcode
-                      </button>
-                    )}
                   </div>
-                  <small style={{ display: 'block', marginTop: 4, color: '#475569' }}>
-                    Any of these scans sell 1 {form.unit || 'pcs'}. Packagings below can have their own.
-                  </small>
                 </div>
+                {/* Extras + "add barcode" run FULL WIDTH beneath the first row
+                    (Base Unit + primary barcode) so the left column doesn't
+                    leave a blank gap. Matches Grocery's packaging card. */}
+                {(form.extra_barcodes || []).map((bc, i) => (
+                  <div key={`extra-${i}`} style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                    <input
+                      value={bc}
+                      disabled={hqLocked}
+                      onChange={e => {
+                        const v = e.target.value;
+                        setForm(f => ({ ...f, extra_barcodes: (f.extra_barcodes || []).map((x, j) => j === i ? v : x) }));
+                        setFormError('');
+                      }}
+                      placeholder="Extra barcode"
+                      autoComplete="off"
+                      style={{ flex: 1, fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5, padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: 6 }}
+                    />
+                    <button type="button"
+                      disabled={hqLocked}
+                      onClick={() => setForm(f => ({ ...f, extra_barcodes: (f.extra_barcodes || []).filter((_, j) => j !== i) }))}
+                      title="Remove this extra barcode"
+                      style={{ width: 36, background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: 6, cursor: hqLocked ? 'not-allowed' : 'pointer', fontSize: 14, fontWeight: 700 }}>×</button>
+                  </div>
+                ))}
+                {!hqLocked && (
+                  <button type="button"
+                    onClick={() => setForm(f => ({ ...f, extra_barcodes: [...(f.extra_barcodes || []), ''] }))}
+                    style={{ marginTop: 6, padding: '4px 10px', background: '#eff6ff', color: '#1d4ed8', border: '1px dashed #93c5fd', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
+                    + Add another barcode for {form.unit || 'pcs'}
+                  </button>
+                )}
+                <small style={{ display: 'block', marginTop: 8, color: '#475569' }}>
+                  Any of these scans sell 1 {form.unit || 'pcs'}. Packagings below can have their own.
+                </small>
               </div>
-              </>)}{/* end tab===units block A — base unit barcodes (packagings follow in block B below) */}
+              </>)}{/* end tab===units block A — base unit + barcodes (packagings follow in block B below) */}
               {tab === 'details' && (<>
 
               {/* Hidden while ZRA is kept off (ux/zraVisibility.js). The values stay
@@ -1711,7 +1710,7 @@ const ItemDetails = () => {
                       // and any "+ Add Packaging" rows added during this session are fully editable.
                       const lockConv = !!p._locked || hqLocked;
                       return (
-                        <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 1.1fr 1.4fr auto', gap: 8, alignItems: 'end', background: '#fff', padding: 10, borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                        <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr auto auto', gap: 8, alignItems: 'end', background: '#fff', padding: 10, borderRadius: 8, border: '1px solid #e2e8f0' }}>
                           <div className="form-group" style={{ margin: 0 }}>
                             <label style={{ fontSize: 11 }}>Unit Name</label>
                             {(() => {
@@ -1748,38 +1747,9 @@ const ItemDetails = () => {
                               onChange={e => setForm(f => ({ ...f, packagings: f.packagings.map((q, i) => i === idx ? { ...q, conv: e.target.value } : q) }))}
                               placeholder="e.g. 6" />
                           </div>
-                          <div className="form-group" style={{ margin: 0 }}>
-                            <label style={{ fontSize: 11 }}>Order Price ({curSym} / {p.name || 'unit'}) — derived</label>
-                            <div style={{ padding: '8px 10px', background: '#f1f5f9', borderRadius: 6, fontSize: 13, color: '#64748b', minHeight: 18 }}>
-                              {curSym}{(parseFloat(((parseFloat(form.cost_price) || 0) * (parseFloat(p.conv) || 0)))||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}
-                            </div>
-                          </div>
-                          <div className="form-group" style={{ margin: 0 }}>
-                            <label style={{ fontSize: 11 }}>Selling Price ({curSym} / {p.name || 'unit'})</label>
-                            <input type="number" min="0" step="0.01" value={p.price}
-                              onChange={e => {
-                                const v = e.target.value;
-                                // If this row IS the default unit, editing its
-                                // price propagates: base = v / this.conv, other
-                                // packagings = base × their conv. Otherwise just
-                                // set this row's price (keeps unequal pricing possible).
-                                const isDefault = (form.default_unit || '').trim() === (p.name || '').trim();
-                                if (isDefault) {
-                                  const conv = parseFloat(p.conv) || 1;
-                                  const base = (parseFloat(v) || 0) / conv;
-                                  setForm(f => ({
-                                    ...f,
-                                    selling_price: base ? base.toFixed(4) : '',
-                                    packagings: f.packagings.map((q, i) => i === idx
-                                      ? { ...q, price: v }
-                                      : { ...q, price: (base * (parseFloat(q.conv) || 0)).toFixed(2) }),
-                                  }));
-                                } else {
-                                  setForm(f => ({ ...f, packagings: f.packagings.map((q, i) => i === idx ? { ...q, price: v } : q) }));
-                                }
-                              }}
-                              placeholder="0.00" />
-                          </div>
+                          {/* Prices moved to the Pricing & Stock tab (Grocery
+                              layout, 2026-12-28). This tab is for unit name,
+                              conversion factor, and barcodes only. */}
                           {/* v1.6.7: when a saved packaging is locked,
                               admin can unlock the conversion via password
                               prompt. After unlock, name/conv/remove are

@@ -1133,8 +1133,11 @@ router.get('/cash-position', hqAuth, (req, res) => {
           pending_deposits: r2(pd.inT),
           pending_count: pd.inN,
           pending_before: r2(pd.before),
-          ar_owed: r2(ar.outstanding),
-          owing_customers: num(ar.owingCount),
+          // 2026-12-28 — use `owed` (positive-owers-only sum, same formula as
+          // the branch AR page's "Outstanding" tile) rather than `outstanding`,
+          // which is a net that one customer's prepayment can cancel out.
+          ar_owed: r2(ar.owed),
+          owing_customers: num(ar.owingCustomers),
         });
       } catch (e) {
         depots.push({ slug, name, error: e.message });
