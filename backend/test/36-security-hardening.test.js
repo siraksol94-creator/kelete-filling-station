@@ -63,7 +63,7 @@ describe('SEC-3 — /uploads needs a login', () => {
   });
   test('a logged-in API call hands out the files cookie, and the file opens with it', async () => {
     const cookie = await filesCookie(staff.tokens.cashier);
-    assert.match(cookie, /^kelete_files=/);
+    assert.match(cookie, /^kelete_files_[a-z0-9-]+=/);
     const res = await fetch(`${app.base}/uploads/${rel}`, { headers: { Cookie: cookie } });
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('x-content-type-options'), 'nosniff');

@@ -33,6 +33,8 @@ app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
 // ─── Tenant middleware — MUST come before all routes ─────────────────────────
 app.use(require('./middleware/tenant'));
+// A login made at one branch opens nothing at another, nor at HQ.
+app.use(require('./middleware/site').sameSiteOnly);
 // D2 — request-level audit; after tenant middleware so req.tenantDb is known.
 app.use(require('./services/audit').auditRequests(require('./config/database')));
 

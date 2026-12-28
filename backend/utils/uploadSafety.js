@@ -78,6 +78,8 @@ const COOKIE = 'kelete_files';
 const LIFETIME_S = 24 * 60 * 60;
 const REFRESH_AFTER_S = 60 * 60; // re-issue once an hour of use
 
+const { siteOf } = require('../middleware/site');
+
 function readCookie(req, name) {
   const raw = req.headers.cookie || '';
   for (const part of raw.split(';')) {
@@ -104,6 +106,11 @@ function verifyFilesToken(tok) {
   } catch (_) { return null; }
 }
 
+function siteFilesToken(req, site) {
+  const d = verifyFilesToken(readCookie(req, `${COOKIE}_${site}`));
+  return d && d.site === site ? d : null;
+}
+
 function isHttps(req) {
   return req.secure || String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
 }
@@ -115,11 +122,14 @@ function refreshFilesCookie(req, res, next) {
     if (!header.startsWith('Bearer ')) return next();
     const user = jwt.verify(header.slice(7), getJwtSecret());
     if (!user || user.id == null) return next();
-    const current = verifyFilesToken(readCookie(req, COOKIE));
+    // One cookie per site: the browser sends them to every subdomain, and a
+    // login at one branch must not open another branch's files.
+    const site = siteOf(req);
+    const current = siteFilesToken(req, site);
     const now = Math.floor(Date.now() / 1000);
     if (current && current.id === user.id && current.iat && now - current.iat < REFRESH_AFTER_S) return next();
-    const tok = jwt.sign({ id: user.id, email: user.email, purpose: 'files' }, getJwtSecret(), { expiresIn: LIFETIME_S });
-    const parts = [`${COOKIE}=${encodeURIComponent(tok)}`, 'Path=/uploads', `Max-Age=${LIFETIME_S}`, 'HttpOnly', 'SameSite=Lax'];
+    const tok = jwt.sign({ id: user.id, email: user.email, purpose: 'files', site }, getJwtSecret(), { expiresIn: LIFETIME_S });
+    const parts = [`${COOKIE}_${site}=${encodeURIComponent(tok)}`, 'Path=/uploads', `Max-Age=${LIFETIME_S}`, 'HttpOnly', 'SameSite=Lax'];
     const domain = cookieDomain(req.hostname);
     if (domain) parts.push(`Domain=${domain}`);
     if (isHttps(req)) parts.push('Secure');
@@ -129,8 +139,11 @@ function refreshFilesCookie(req, res, next) {
 }
 
 // Mounted on /uploads (VPS and any non-till server).
+// Head Office may open any branch's files; a branch only its own.
 function requireFilesCookie(req, res, next) {
-  if (verifyFilesToken(readCookie(req, COOKIE))) return next();
+  const site = siteOf(req);
+  const wanted = req.params?.slug ? String(req.params.slug).toLowerCase() : site;
+  if (siteFilesToken(req, 'hq') || (wanted === site && siteFilesToken(req, site))) return next();
   res.status(401).type('text/plain').send('Log in to open this file.');
 }
 
