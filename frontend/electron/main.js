@@ -12,13 +12,37 @@ function log(msg) {
 
 log('main.js loaded');
 
-// Kill any process using the backend port (prevents EADDRINUSE on restart)
+// PIDs listening on exactly this port, from `netstat -ano` output.
+// Compares the whole port number: a text search for ":5301" also matches
+// 53010-53019, which Windows hands out to browsers and other programs.
+// A listening socket is recognised by its remote port 0, because the word
+// "LISTENING" is translated on non-English Windows.
+function listeningPids(netstatOutput, port) {
+  const pids = new Set();
+  for (const line of netstatOutput.split(/\r?\n/)) {
+    const cols = line.trim().split(/\s+/);
+    if (cols[0] !== 'TCP' || cols.length < 5) continue;
+    const pid = Number(cols[cols.length - 1]);
+    if (cols[1].endsWith(':' + port) && cols[2].endsWith(':0') && pid > 0) pids.add(pid);
+  }
+  return [...pids];
+}
+
+// Kill any process listening on the backend port (prevents EADDRINUSE on restart)
 function killPort(port) {
   return new Promise((resolve) => {
-    const cmd = process.platform === 'win32'
-      ? `for /f "tokens=5" %a in ('netstat -ano ^| findstr :${port}') do taskkill /PID %a /F`
-      : `lsof -ti:${port} | xargs kill -9`;
-    exec(cmd, () => setTimeout(resolve, 500));
+    const done = () => setTimeout(resolve, 500);
+    if (process.platform !== 'win32') {
+      exec(`lsof -ti tcp:${port} -sTCP:LISTEN | xargs kill -9`, done);
+      return;
+    }
+    exec('netstat -ano', { maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
+      if (err) log('killPort: netstat failed: ' + err.message);
+      const pids = listeningPids(stdout || '', port).filter(pid => pid !== process.pid);
+      if (pids.length === 0) return done();
+      log('killPort: closing PID ' + pids.join(', ') + ' on port ' + port);
+      exec('taskkill /F ' + pids.map(pid => '/PID ' + pid).join(' '), done);
+    });
   });
 }
 
