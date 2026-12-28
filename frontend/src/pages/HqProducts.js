@@ -202,23 +202,46 @@ function statusBadge(s) {
 function ProductForm({ existing, onClose, onSaved, onError }) {
   // Parse existing units_json into [{ name, conv }] for the packagings
   // editor. Index 0 is the base unit row and stays in sync with `unit`.
+  // Barcodes per unit: a pack can carry more than one (old + new sticker, etc.).
+  // `barcodes` is the source of truth; `barcode` stays = barcodes[0] for
+  // legacy readers (ux/scanMatch.js, HQ push, VSDC).
+  const barcodeListOf = (u) => {
+    if (!u) return [];
+    if (Array.isArray(u.barcodes)) {
+      return (u.barcode && !u.barcodes.includes(u.barcode)) ? [u.barcode, ...u.barcodes] : u.barcodes;
+    }
+    return u.barcode ? [u.barcode] : [];
+  };
   const initialPacks = (() => {
     try {
       const arr = existing?.units_json ? JSON.parse(existing.units_json) : [];
       if (!Array.isArray(arr) || arr.length === 0) return [];
-      return arr.slice(1).map(u => ({ name: u.name || '', conv: u.conv ?? u.factor ?? '', barcode: u.barcode || '' }));
+      return arr.slice(1).map(u => {
+        const list = barcodeListOf(u);
+        return { name: u.name || '', conv: u.conv ?? u.factor ?? '', barcode: list[0] || '', extra_barcodes: list.slice(1) };
+      });
     } catch { return []; }
   })();
-  // The base unit's own barcode (units_json[0]). Barcodes per unit: scanning
-  // one at the till sells 1 of that unit (ux/scanMatch.js).
-  const initialBaseBarcode = (() => {
+  const initialBaseBarcodes = (() => {
     try {
       const arr = existing?.units_json ? JSON.parse(existing.units_json) : [];
-      return (Array.isArray(arr) && arr[0] && arr[0].barcode) || '';
-    } catch { return ''; }
+      return (Array.isArray(arr) && arr[0]) ? barcodeListOf(arr[0]) : [];
+    } catch { return []; }
   })();
-  const [baseBarcode, setBaseBarcode] = useState(initialBaseBarcode);
+  const [baseBarcode, setBaseBarcode] = useState(initialBaseBarcodes[0] || '');
+  const [baseExtraBarcodes, setBaseExtraBarcodes] = useState(initialBaseBarcodes.slice(1));
   const cleanBc = (v) => String(v || '').replace(/\s+/g, '');
+  const dedupeBc = (prim, extras) => {
+    const seen = new Set();
+    const out = [];
+    for (const v of [prim, ...(Array.isArray(extras) ? extras : [])]) {
+      const b = cleanBc(v);
+      if (!b) continue;
+      const k = b.toLowerCase();
+      if (!seen.has(k)) { seen.add(k); out.push(b); }
+    }
+    return out;
+  };
 
   const [form, setForm] = useState({
     code:                       existing?.code                       || '',
@@ -241,7 +264,7 @@ function ProductForm({ existing, onClose, onSaved, onError }) {
   const [submitting, setSubmitting] = useState(false);
   const update = (field, v) => setForm(f => ({ ...f, [field]: v }));
 
-  const addPack = () => setPackagings(p => [...p, { name: '', conv: '', barcode: '' }]);
+  const addPack = () => setPackagings(p => [...p, { name: '', conv: '', barcode: '', extra_barcodes: [] }]);
   const setPack = (i, patch) => setPackagings(p => p.map((row, idx) => idx === i ? { ...row, ...patch } : row));
   const removePack = (i) => setPackagings(p => p.filter((_, idx) => idx !== i));
 
@@ -254,18 +277,29 @@ function ProductForm({ existing, onClose, onSaved, onError }) {
       if (p.name.trim().toLowerCase() === form.unit.trim().toLowerCase()) return onError(`Packaging name "${p.name}" duplicates the base unit`);
     }
     const seenBc = new Map();
-    for (const [unitName, bc] of [[form.unit.trim(), baseBarcode], ...packagings.map(p => [p.name.trim(), p.barcode])]) {
-      const b = cleanBc(bc);
-      if (!b) continue;
-      if (seenBc.has(b.toLowerCase())) return onError(`Barcode ${b} is on both "${seenBc.get(b.toLowerCase())}" and "${unitName}". Each unit needs its own barcode.`);
-      seenBc.set(b.toLowerCase(), unitName);
+    const perUnit = [
+      { name: form.unit.trim(), list: dedupeBc(baseBarcode, baseExtraBarcodes) },
+      ...packagings.map(p => ({ name: p.name.trim(), list: dedupeBc(p.barcode, p.extra_barcodes) })),
+    ];
+    for (const { name: unitName, list } of perUnit) {
+      for (const b of list) {
+        const k = b.toLowerCase();
+        if (seenBc.has(k)) {
+          const other = seenBc.get(k);
+          return onError(other === unitName
+            ? `Barcode ${b} is listed twice on "${unitName}". Remove the duplicate.`
+            : `Barcode ${b} is on both "${other}" and "${unitName}". Each barcode can belong to only one unit.`);
+        }
+        seenBc.set(k, unitName);
+      }
     }
-    // Build units_json: [base, ...extras] with conv stored as factor for compatibility.
-    // A barcode is stored only when one was given.
-    const withBc = (u, bc) => (cleanBc(bc) ? { ...u, barcode: cleanBc(bc) } : u);
+    // Build units_json: [base, ...extras] with conv stored as factor for
+    // compatibility. `barcodes` is the source of truth; `barcode` stays =
+    // barcodes[0] so older readers keep working.
+    const withBc = (u, list) => (list.length ? { ...u, barcode: list[0], barcodes: list } : u);
     const unitsJson = JSON.stringify([
-      withBc({ name: form.unit.trim(), conv: 1, factor: 1, is_base: true }, baseBarcode),
-      ...packagings.map(p => withBc({ name: p.name.trim(), conv: parseFloat(p.conv), factor: parseFloat(p.conv) }, p.barcode)),
+      withBc({ name: form.unit.trim(), conv: 1, factor: 1, is_base: true }, perUnit[0].list),
+      ...packagings.map((p, i) => withBc({ name: p.name.trim(), conv: parseFloat(p.conv), factor: parseFloat(p.conv) }, perUnit[i + 1].list)),
     ]);
     setSubmitting(true);
     try {
@@ -317,7 +351,24 @@ function ProductForm({ existing, onClose, onSaved, onError }) {
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
             <Field label="Base Unit *"><input type="text" value={form.unit} onChange={e => update('unit', e.target.value)} placeholder="pcs / Bottle" style={inp} /></Field>
-            <Field label={`Barcode (${form.unit || 'pcs'})`}><input type="text" value={baseBarcode} onChange={e => setBaseBarcode(e.target.value)} placeholder="Scan or type — optional" autoComplete="off" style={inp} /></Field>
+            <Field label={`Barcode (${form.unit || 'pcs'})`}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <input type="text" value={baseBarcode} onChange={e => setBaseBarcode(e.target.value)} placeholder="Scan or type — optional" autoComplete="off" style={inp} />
+                {baseExtraBarcodes.map((bc, i) => (
+                  <div key={`base-extra-${i}`} style={{ display: 'flex', gap: 4 }}>
+                    <input type="text" value={bc}
+                      onChange={e => { const v = e.target.value; setBaseExtraBarcodes(a => a.map((x, j) => j === i ? v : x)); }}
+                      placeholder="Extra barcode" autoComplete="off" style={{ ...inp, flex: 1 }} />
+                    <button type="button" onClick={() => setBaseExtraBarcodes(a => a.filter((_, j) => j !== i))}
+                      style={{ width: 28, background: '#fee2e2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: 6, cursor: 'pointer', fontSize: 11 }}>×</button>
+                  </div>
+                ))}
+                <button type="button" onClick={() => setBaseExtraBarcodes(a => [...a, ''])}
+                  style={{ alignSelf: 'flex-start', padding: '2px 8px', background: '#eff6ff', color: '#1d4ed8', border: '1px dashed #93c5fd', borderRadius: 6, cursor: 'pointer', fontSize: 11, fontWeight: 600 }}>
+                  + add barcode
+                </button>
+              </div>
+            </Field>
             <Field label="Default Unit (auto-selected on GRN/SIV/POS)">
               <select value={form.default_unit} onChange={e => update('default_unit', e.target.value)} style={inp}>
                 <option value="">— Use base unit ({form.unit || 'pcs'}) —</option>
@@ -338,11 +389,26 @@ function ProductForm({ existing, onClose, onSaved, onError }) {
             ) : (
               <div style={{ display: 'grid', gap: 6 }}>
                 {packagings.map((p, i) => (
-                  <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.2fr auto', gap: 6, alignItems: 'center' }}>
+                  <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.2fr auto', gap: 6, alignItems: 'start' }}>
                     <input type="text" value={p.name} onChange={e => setPack(i, { name: e.target.value })} placeholder="e.g. Box" aria-label="Packaging name" style={inp} />
                     <input type="number" step="any" min="0" value={p.conv} onChange={e => setPack(i, { conv: e.target.value })} placeholder={`How many ${form.unit || 'pcs'} per ${p.name || 'pack'}`} aria-label="Conversion factor" style={inp} />
-                    <input type="text" value={p.barcode || ''} onChange={e => setPack(i, { barcode: e.target.value })} placeholder={`Barcode (${p.name || 'pack'}) — optional`} aria-label={`Barcode for ${p.name || 'packaging'}`} autoComplete="off" style={inp} />
-                    <button type="button" onClick={() => removePack(i)} style={{ padding: '6px 10px', background: '#fee2e2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: 6, cursor: 'pointer', fontSize: 11 }}>✕</button>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <input type="text" value={p.barcode || ''} onChange={e => setPack(i, { barcode: e.target.value })} placeholder={`Barcode (${p.name || 'pack'}) — optional`} aria-label={`Barcode for ${p.name || 'packaging'}`} autoComplete="off" style={inp} />
+                      {(p.extra_barcodes || []).map((bc, ei) => (
+                        <div key={`pack-${i}-extra-${ei}`} style={{ display: 'flex', gap: 4 }}>
+                          <input type="text" value={bc}
+                            onChange={e => { const v = e.target.value; setPack(i, { extra_barcodes: (p.extra_barcodes || []).map((x, j) => j === ei ? v : x) }); }}
+                            placeholder="Extra barcode" autoComplete="off" style={{ ...inp, flex: 1 }} />
+                          <button type="button" onClick={() => setPack(i, { extra_barcodes: (p.extra_barcodes || []).filter((_, j) => j !== ei) })}
+                            style={{ width: 24, background: '#fee2e2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: 6, cursor: 'pointer', fontSize: 11 }}>×</button>
+                        </div>
+                      ))}
+                      <button type="button" onClick={() => setPack(i, { extra_barcodes: [...(p.extra_barcodes || []), ''] })}
+                        style={{ alignSelf: 'flex-start', padding: '2px 8px', background: '#eff6ff', color: '#1d4ed8', border: '1px dashed #93c5fd', borderRadius: 6, cursor: 'pointer', fontSize: 11, fontWeight: 600 }}>
+                        + add barcode
+                      </button>
+                    </div>
+                    <button type="button" onClick={() => removePack(i)} style={{ padding: '6px 10px', background: '#fee2e2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: 6, cursor: 'pointer', fontSize: 11, alignSelf: 'start' }}>✕</button>
                   </div>
                 ))}
               </div>

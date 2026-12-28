@@ -290,7 +290,7 @@ const ItemDetails = () => {
         // the barcode field — matches grocery's behaviour so the user can
         // just add a name / category / price and save.
         setEditItem(null);
-        setForm({ code, name: '', category_id: '', unit: 'pcs', barcode: code, cost_price: '', selling_price: '', current_stock: '', opening_base: '', min_stock: '', min_stock_unit: '', product_type: 'sellable', status: 'Active', packagings: [], container_product_sync_id: '', units_per_container: '', default_unit: '' });
+        setForm({ code, name: '', category_id: '', unit: 'pcs', barcode: code, extra_barcodes: [], cost_price: '', selling_price: '', current_stock: '', opening_base: '', min_stock: '', min_stock_unit: '', product_type: 'sellable', status: 'Active', packagings: [], container_product_sync_id: '', units_per_container: '', default_unit: '' });
         setImageFile(null); setImagePreview(null); setFormError('');
         setShowModal(true);
       }
@@ -400,27 +400,62 @@ const ItemDetails = () => {
       if (!(parseFloat(p.conv) > 0)) { setFormError(`Conversion for "${name}" must be greater than 0.`); return; }
       if (p.price !== '' && parseFloat(p.price) < 0) { setFormError(`Price for "${name}" cannot be negative.`); return; }
     }
-    // Barcodes per unit: one barcode cannot be on two units of this item.
-    // (The server also refuses a barcode another item already uses.)
+    // Barcodes per unit — a unit can carry more than one (old sticker + new,
+    // regional variants). Primary stays in `barcode`; any extras live in
+    // `extra_barcodes[]`. One barcode cannot repeat on another unit of this
+    // item, or within a single unit's own list. (The server also refuses a
+    // barcode another item already uses.)
     const cleanBc = (v) => String(v || '').replace(/\s+/g, '');
+    const barcodesOf = (prim, extras) => {
+      const out = [];
+      const seen = new Set();
+      for (const v of [prim, ...(Array.isArray(extras) ? extras : [])]) {
+        const b = cleanBc(v);
+        if (!b) continue;
+        const k = b.toLowerCase();
+        if (!seen.has(k)) { seen.add(k); out.push(b); }
+      }
+      return out;
+    };
     const seenBc = new Map();
-    for (const [unitName, bc] of [[(form.unit || 'pcs').trim(), form.barcode], ...(form.packagings || []).map(p => [(p.name || '').trim(), p.barcode])]) {
-      const b = cleanBc(bc);
-      if (!b) continue;
-      if (seenBc.has(b.toLowerCase())) { setFormError(`Barcode ${b} is on both "${seenBc.get(b.toLowerCase())}" and "${unitName}". Each unit needs its own barcode.`); return; }
-      seenBc.set(b.toLowerCase(), unitName);
+    const unitBarcodeLists = [
+      { name: (form.unit || 'pcs').trim(), list: barcodesOf(form.barcode, form.extra_barcodes) },
+      ...(form.packagings || []).map(p => ({ name: (p.name || '').trim(), list: barcodesOf(p.barcode, p.extra_barcodes) })),
+    ];
+    for (const { name: unitName, list } of unitBarcodeLists) {
+      for (const b of list) {
+        const key = b.toLowerCase();
+        if (seenBc.has(key)) {
+          const other = seenBc.get(key);
+          setFormError(other === unitName
+            ? `Barcode ${b} is listed twice on "${unitName}". Remove the duplicate.`
+            : `Barcode ${b} is on both "${other}" and "${unitName}". Each barcode can belong to only one unit.`);
+          return;
+        }
+        seenBc.set(key, unitName);
+      }
     }
     try {
-      // Build the units array — base first, then any larger packagings the user added.
+      // Build the units array — base first, then any larger packagings the
+      // user added. `barcodes` is the source of truth; `barcode` stays =
+      // barcodes[0] so legacy readers (HQ push, VSDC) keep working.
+      const baseList = unitBarcodeLists[0].list;
       const units = [
-        { name: (form.unit || 'pcs').trim() || 'pcs', conv: 1, price: parseFloat(form.selling_price || 0), is_base: true, barcode: cleanBc(form.barcode) },
-        ...(form.packagings || []).map(p => ({
-          name: (p.name || '').trim(),
-          conv: parseFloat(p.conv) || 0,
-          price: parseFloat(p.price || 0),
-          is_base: false,
-          barcode: cleanBc(p.barcode),
-        })),
+        {
+          name: (form.unit || 'pcs').trim() || 'pcs', conv: 1,
+          price: parseFloat(form.selling_price || 0), is_base: true,
+          barcode: baseList[0] || '', barcodes: baseList,
+        },
+        ...(form.packagings || []).map((p, i) => {
+          const list = unitBarcodeLists[i + 1].list;
+          return {
+            name: (p.name || '').trim(),
+            conv: parseFloat(p.conv) || 0,
+            price: parseFloat(p.price || 0),
+            is_base: false,
+            barcode: list[0] || '', barcodes: list,
+          };
+        }),
       ];
       // Min Stock was entered in form.min_stock_unit (e.g. "Box"). Convert back
       // to base units before saving so the DB always holds it in the base unit.
@@ -533,7 +568,7 @@ const ItemDetails = () => {
     // though the form is being cleared in this same tick: unlike the old
     // generator it reads nothing from form state.
     const code = nextRsCode(items.map(i => i.code));
-    setForm({ code, name: '', category_id: '', unit: 'pcs', barcode: '', cost_price: '', selling_price: '', current_stock: '', opening_base: '', min_stock: '', min_stock_unit: '', product_type: 'sellable', status: 'Active', packagings: [], container_product_sync_id: '', units_per_container: '', default_unit: '' });
+    setForm({ code, name: '', category_id: '', unit: 'pcs', barcode: '', extra_barcodes: [], cost_price: '', selling_price: '', current_stock: '', opening_base: '', min_stock: '', min_stock_unit: '', product_type: 'sellable', status: 'Active', packagings: [], container_product_sync_id: '', units_per_container: '', default_unit: '' });
     setImageFile(null); setImagePreview(null); setFormError('');
     setPushPriceToAll(false);
     setActiveTab('details');
@@ -549,15 +584,37 @@ const ItemDetails = () => {
     if (Array.isArray(arr) && arr.length) {
       // _locked: this row was loaded from the saved product, so its conversion factor is fixed
       // (historical stock movements rely on it). Price stays editable; users can add NEW packagings freely.
-      return arr.filter(u => !u.is_base && (u.name || '').trim()).map(u => ({
-        name: u.name, conv: String(u.conv ?? ''), price: String(u.price ?? ''), barcode: u.barcode || '', opening: '', _locked: true,
-      }));
+      return arr.filter(u => !u.is_base && (u.name || '').trim()).map(u => {
+        const list = Array.isArray(u.barcodes)
+          ? (u.barcode && !u.barcodes.includes(u.barcode) ? [u.barcode, ...u.barcodes] : u.barcodes)
+          : (u.barcode ? [u.barcode] : []);
+        return {
+          name: u.name, conv: String(u.conv ?? ''), price: String(u.price ?? ''),
+          barcode: list[0] || '', extra_barcodes: list.slice(1),
+          opening: '', _locked: true,
+        };
+      });
     }
     // Legacy fallback — single alt_unit row.
     if (item.alt_unit) {
-      return [{ name: item.alt_unit, conv: String(item.conversion_factor ?? ''), price: String(item.alt_price ?? ''), barcode: '', opening: '', _locked: true }];
+      return [{ name: item.alt_unit, conv: String(item.conversion_factor ?? ''), price: String(item.alt_price ?? ''), barcode: '', extra_barcodes: [], opening: '', _locked: true }];
     }
     return [];
+  };
+
+  // Helpers used by the per-unit "+ add barcode" inputs. Kept here so both
+  // the base unit row and each packaging row share one code path.
+  const extrasOfBase = (u) =>
+    Array.isArray(u?.barcodes)
+      ? (u.barcode && !u.barcodes.includes(u.barcode) ? [u.barcode, ...u.barcodes] : u.barcodes).slice(1)
+      : [];
+  const buildBaseExtras = (item) => {
+    try {
+      const arr = JSON.parse(item.units_json || '[]');
+      if (!Array.isArray(arr)) return [];
+      const base = arr.find(u => u.is_base);
+      return extrasOfBase(base);
+    } catch { return []; }
   };
 
   const openEdit = (item) => {
@@ -577,11 +634,20 @@ const ItemDetails = () => {
       product_type: item.product_type || 'finished',
       status: item.status || 'Active',
       packagings: buildPackagingsFromItem(item),
-      // The base unit's own barcode (units_json row with is_base).
+      // The base unit's barcodes. Primary -> form.barcode (legacy field
+      // kept so callers that reference it still work), extras in
+      // form.extra_barcodes[].
       barcode: (() => {
-        try { const arr = JSON.parse(item.units_json || '[]'); return (Array.isArray(arr) && arr.find(u => u.is_base)?.barcode) || ''; }
-        catch { return ''; }
+        try {
+          const arr = JSON.parse(item.units_json || '[]');
+          const base = Array.isArray(arr) ? arr.find(u => u.is_base) : null;
+          const list = Array.isArray(base?.barcodes)
+            ? (base.barcode && !base.barcodes.includes(base.barcode) ? [base.barcode, ...base.barcodes] : base.barcodes)
+            : (base?.barcode ? [base.barcode] : []);
+          return list[0] || '';
+        } catch { return ''; }
       })(),
+      extra_barcodes: buildBaseExtras(item),
       container_product_sync_id: item.container_product_sync_id || '',
       units_per_container: item.units_per_container ?? '',
       default_unit: item.default_unit || '',
@@ -1383,17 +1449,47 @@ const ItemDetails = () => {
               <div className="form-row">
                 <div className="form-group">
                   <label htmlFor="item-base-barcode">Barcode ({form.unit || 'pcs'})</label>
-                  <input
-                    id="item-base-barcode"
-                    value={form.barcode || ''}
-                    disabled={hqLocked}
-                    onChange={e => { setForm({ ...form, barcode: e.target.value }); setFormError(''); }}
-                    placeholder="Scan or type — optional"
-                    autoComplete="off"
-                    style={{ fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }}
-                  />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <input
+                      id="item-base-barcode"
+                      value={form.barcode || ''}
+                      disabled={hqLocked}
+                      onChange={e => { setForm({ ...form, barcode: e.target.value }); setFormError(''); }}
+                      placeholder="Scan or type — optional"
+                      autoComplete="off"
+                      style={{ fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }}
+                    />
+                    {(form.extra_barcodes || []).map((bc, i) => (
+                      <div key={`extra-${i}`} style={{ display: 'flex', gap: 6 }}>
+                        <input
+                          value={bc}
+                          disabled={hqLocked}
+                          onChange={e => {
+                            const v = e.target.value;
+                            setForm(f => ({ ...f, extra_barcodes: (f.extra_barcodes || []).map((x, j) => j === i ? v : x) }));
+                            setFormError('');
+                          }}
+                          placeholder="Extra barcode"
+                          autoComplete="off"
+                          style={{ flex: 1, fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }}
+                        />
+                        <button type="button"
+                          disabled={hqLocked}
+                          onClick={() => setForm(f => ({ ...f, extra_barcodes: (f.extra_barcodes || []).filter((_, j) => j !== i) }))}
+                          title="Remove this extra barcode"
+                          style={{ width: 36, background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: 6, cursor: hqLocked ? 'not-allowed' : 'pointer', fontSize: 14, fontWeight: 700 }}>×</button>
+                      </div>
+                    ))}
+                    {!hqLocked && (
+                      <button type="button"
+                        onClick={() => setForm(f => ({ ...f, extra_barcodes: [...(f.extra_barcodes || []), ''] }))}
+                        style={{ alignSelf: 'flex-start', padding: '4px 10px', background: '#eff6ff', color: '#1d4ed8', border: '1px dashed #93c5fd', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
+                        + add barcode
+                      </button>
+                    )}
+                  </div>
                   <small style={{ display: 'block', marginTop: 4, color: '#475569' }}>
-                    Scanning it at the till sells 1 {form.unit || 'pcs'}. Packagings below can have their own.
+                    Any of these scans sell 1 {form.unit || 'pcs'}. Packagings below can have their own.
                   </small>
                 </div>
               </div>
@@ -1693,17 +1789,60 @@ const ItemDetails = () => {
                             style={{ height: 36, width: 36, background: lockConv ? '#f1f5f9' : '#fee2e2', color: lockConv ? '#64748b' : '#dc2626', border: 'none', borderRadius: 6, cursor: lockConv ? 'not-allowed' : 'pointer', fontSize: 14, fontWeight: 700 }}>
                             ×
                           </button>
-                          {/* Barcode per unit: scanning it sells 1 of this packaging.
-                              Editable on saved rows too (it does not affect history);
+                          {/* Barcodes per unit: scanning any of them sells 1 of this
+                              packaging. Editable on saved rows (does not affect history);
                               HQ items keep HQ's barcodes. */}
                           <div className="form-group" style={{ margin: 0, gridColumn: '1 / -1' }}>
                             <label style={{ fontSize: 11 }} htmlFor={`pack-barcode-${idx}`}>Barcode ({p.name || 'packaging'})</label>
-                            <input id={`pack-barcode-${idx}`} value={p.barcode || ''}
-                              disabled={hqLocked}
-                              autoComplete="off"
-                              onChange={e => { const v = e.target.value; setForm(f => ({ ...f, packagings: f.packagings.map((q, i) => i === idx ? { ...q, barcode: v } : q) })); setFormError(''); }}
-                              placeholder={`Scan or type — sells 1 ${p.name || 'packaging'} (${parseFloat(p.conv) || '?'} ${form.unit || 'pcs'})`}
-                              style={{ fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }} />
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                              <input id={`pack-barcode-${idx}`} value={p.barcode || ''}
+                                disabled={hqLocked}
+                                autoComplete="off"
+                                onChange={e => { const v = e.target.value; setForm(f => ({ ...f, packagings: f.packagings.map((q, i) => i === idx ? { ...q, barcode: v } : q) })); setFormError(''); }}
+                                placeholder={`Scan or type — sells 1 ${p.name || 'packaging'} (${parseFloat(p.conv) || '?'} ${form.unit || 'pcs'})`}
+                                style={{ fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }} />
+                              {(p.extra_barcodes || []).map((bc, ei) => (
+                                <div key={`pack-${idx}-extra-${ei}`} style={{ display: 'flex', gap: 6 }}>
+                                  <input value={bc}
+                                    disabled={hqLocked}
+                                    autoComplete="off"
+                                    onChange={e => {
+                                      const v = e.target.value;
+                                      setForm(f => ({
+                                        ...f,
+                                        packagings: f.packagings.map((q, i) => i === idx
+                                          ? { ...q, extra_barcodes: (q.extra_barcodes || []).map((x, j) => j === ei ? v : x) }
+                                          : q)
+                                      }));
+                                      setFormError('');
+                                    }}
+                                    placeholder="Extra barcode"
+                                    style={{ flex: 1, fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }} />
+                                  <button type="button"
+                                    disabled={hqLocked}
+                                    onClick={() => setForm(f => ({
+                                      ...f,
+                                      packagings: f.packagings.map((q, i) => i === idx
+                                        ? { ...q, extra_barcodes: (q.extra_barcodes || []).filter((_, j) => j !== ei) }
+                                        : q)
+                                    }))}
+                                    title="Remove this extra barcode"
+                                    style={{ width: 32, background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: 6, cursor: hqLocked ? 'not-allowed' : 'pointer', fontSize: 12, fontWeight: 700 }}>×</button>
+                                </div>
+                              ))}
+                              {!hqLocked && (
+                                <button type="button"
+                                  onClick={() => setForm(f => ({
+                                    ...f,
+                                    packagings: f.packagings.map((q, i) => i === idx
+                                      ? { ...q, extra_barcodes: [...(q.extra_barcodes || []), ''] }
+                                      : q)
+                                  }))}
+                                  style={{ alignSelf: 'flex-start', padding: '3px 8px', background: '#eff6ff', color: '#1d4ed8', border: '1px dashed #93c5fd', borderRadius: 6, cursor: 'pointer', fontSize: 11, fontWeight: 600 }}>
+                                  + add barcode
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       );

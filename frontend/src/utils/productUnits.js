@@ -17,8 +17,23 @@ export const unitsForProduct = (product) => {
       const stored = parseFloat(u.price);
       const conv   = parseFloat(u.conv) || 1;
       const price  = (stored > 0) ? stored : (u.is_base ? basePrice : basePrice * conv);
-      // barcode: optional, per unit (case barcode sells 1 case) — see ux/scanMatch.js.
-      return { name: u.name, conv, price, is_base: !!u.is_base, barcode: u.barcode ? String(u.barcode) : '' };
+      // Barcodes: a unit can carry more than one (old sticker + new sticker,
+      // regional variants). `barcodes` is the source of truth, `barcode`
+      // stays = barcodes[0] for legacy callers. See ux/scanMatch.js.
+      const rawList = Array.isArray(u.barcodes)
+        ? (u.barcode && !u.barcodes.includes(u.barcode) ? [u.barcode, ...u.barcodes] : u.barcodes)
+        : (u.barcode ? [u.barcode] : []);
+      const seen = new Set();
+      const barcodes = [];
+      for (const b of rawList) {
+        const v = String(b || '').replace(/\s+/g, '');
+        if (!v) continue;
+        const k = v.toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        barcodes.push(v);
+      }
+      return { name: u.name, conv, price, is_base: !!u.is_base, barcode: barcodes[0] || '', barcodes };
     });
   }
   const baseName = product?.unit || 'pcs';

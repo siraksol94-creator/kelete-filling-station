@@ -12,7 +12,7 @@ const { randomUUID, randomBytes } = require('crypto');
 const { extFor, checkStoredFile } = require('../utils/uploadSafety');
 const { baseQtyExpr } = require('../config/unitsHelper');
 const vsdc = require('../services/vsdcClient');
-const { cleanBarcode, checkOwnBarcodes, findBarcodeClash, clashMessage } = require('../utils/unitBarcodes');
+const { cleanBarcode, normalizeUnitBarcodes, checkOwnBarcodes, findBarcodeClash, clashMessage } = require('../utils/unitBarcodes');
 
 // Barcodes per unit — checked on every create/edit. Returns
 // { status, body } for the response when something is wrong, else null.
@@ -358,9 +358,12 @@ function normaliseUnits(body) {
       price: Math.max(0, parseFloat(u.price) || 0),
       is_base: !!u.is_base,
     };
-    // Barcode per unit (utils/unitBarcodes.js): kept only when one was given.
-    const bc = cleanBarcode(u.barcode);
-    if (bc) row.barcode = bc;
+    // Barcodes per unit (utils/unitBarcodes.js). Accepts new shape
+    // `barcodes: [...]`, legacy `barcode: "..."`, or both — merged and
+    // deduped. `barcode` is kept as an alias for barcodes[0] so older
+    // readers (HQ push, VSDC, scanMatch fallback) stay working.
+    const list = normalizeUnitBarcodes(u);
+    if (list.length) { row.barcodes = list; row.barcode = list[0]; }
     cleaned.push(row);
   }
   if (cleaned.length === 0) cleaned.push({ name: 'pcs', conv: 1, price: 0, is_base: true });
