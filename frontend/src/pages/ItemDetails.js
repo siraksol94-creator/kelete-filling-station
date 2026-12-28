@@ -1412,24 +1412,6 @@ const ItemDetails = () => {
               </div>
               <div className="form-row">
                 <div className="form-group">
-                  <label>Unit</label>
-                  <select value={form.unit || ''} disabled={!!editItem || hqLocked} onChange={e => setForm({ ...form, unit: e.target.value })}>
-                    {/* Always include the current value so editing existing products doesn't lose it */}
-                    {form.unit && !dbUnits.some(u => u.name === form.unit) && (
-                      <option value={form.unit}>{form.unit}</option>
-                    )}
-                    {dbUnits.length === 0 && !form.unit && <option value="">— No units configured —</option>}
-                    {dbUnits.map(u => (
-                      <option key={u.id} value={u.name}>{u.name}{u.abbreviation ? ` (${u.abbreviation})` : ''}</option>
-                    ))}
-                  </select>
-                  {dbUnits.length === 0 && (
-                    <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
-                      Add units in <strong>Categories and Units → Units</strong> tab.
-                    </div>
-                  )}
-                </div>
-                <div className="form-group">
                   <label>Category <span aria-hidden="true" style={{ color: '#b91c1c' }}>*</span></label>
                   <select required aria-required="true" value={form.category_id} disabled={hqLocked} onChange={e => setForm({ ...form, category_id: e.target.value })}>
                     <option value="">Select Category</option>
@@ -1449,8 +1431,33 @@ const ItemDetails = () => {
               </div>
               </>)}{/* end tab===details block A — code/name/unit/category */}
               {tab === 'units' && (<>
-              {/* Base unit barcodes — moved from Item Details tab so one tab
-                  owns units + barcodes (Grocery layout). */}
+              {/* Base unit + its barcodes (Grocery layout — Units tab owns
+                  base unit, barcodes, packagings, default unit). */}
+              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 14, marginBottom: 12 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#334155', marginBottom: 2 }}>Base unit (the smallest unit you sell)</div>
+                <div style={{ fontSize: 11, color: '#64748b', marginBottom: 10 }}>
+                  Every other packaging is defined as a multiple of this. Add new units on the <em>Categories and Units</em> page.
+                </div>
+                <div className="form-row" style={{ marginBottom: 0 }}>
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label>Base Unit</label>
+                    <select value={form.unit || ''} disabled={!!editItem || hqLocked} onChange={e => setForm({ ...form, unit: e.target.value })}>
+                      {form.unit && !dbUnits.some(u => u.name === form.unit) && (
+                        <option value={form.unit}>{form.unit}</option>
+                      )}
+                      {dbUnits.length === 0 && !form.unit && <option value="">— No units configured —</option>}
+                      {dbUnits.map(u => (
+                        <option key={u.id} value={u.name}>{u.name}{u.abbreviation ? ` (${u.abbreviation})` : ''}</option>
+                      ))}
+                    </select>
+                    {dbUnits.length === 0 && (
+                      <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
+                        Add units in <strong>Categories and Units → Units</strong> tab.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
               <div className="form-row">
                 <div className="form-group">
                   <label htmlFor="item-base-barcode">Barcode ({form.unit || 'pcs'})</label>
@@ -1859,7 +1866,6 @@ const ItemDetails = () => {
                   (decision 2026-12-09: not used at Kelete's stations and shops).
                   Hidden, not removed: an item's saved values are kept and still
                   used; set SHOW_UNIT_AND_CRATE to true to show them again. */}
-              {SHOW_UNIT_AND_CRATE && (<>
               {/* Default unit — auto-selected on GRN/SIV/POS lines (instead of always defaulting to base). */}
               <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 10, padding: 14, marginTop: 12 }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: '#1e40af', marginBottom: 6 }}>Default unit (auto-selected on GRN, SIV, POS)</div>
@@ -1881,6 +1887,7 @@ const ItemDetails = () => {
                 </select>
               </div>
 
+              {SHOW_UNIT_AND_CRATE && (<>
               {/* Returnable container link — used by GRN to record empties returned / new crates received. */}
               <div style={{ background: '#fefce8', border: '1px solid #fde68a', borderRadius: 10, padding: 14, marginTop: 12 }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: '#78350f', marginBottom: 6 }}>Returnable Container (Crate / Empties)</div>
@@ -1921,7 +1928,10 @@ const ItemDetails = () => {
               {tab === 'pricing' && (<>
               {/* v1.7.2 (Grocery pattern): one Opening input per unit (base + each
                   packaging). User types "46 Box + 10 Bottle"; save collapses to
-                  base total. Editing here replaces the prior opening movement. */}
+                  base total. Editing here replaces the prior opening movement.
+                  2026-12-28 — hidden on HQ host: HQ holds no physical stock, and
+                  opening numbers typed here never reached branches anyway. */}
+              {!isHq && (
               <div className="form-row">
                 <div className="form-group">
                   <label>Opening Stock ({form.unit || 'unit'})</label>
@@ -1936,6 +1946,7 @@ const ItemDetails = () => {
                   )}
                 </div>
               </div>
+              )}
 
               {/* Per-packaging opening + price (only when item has packagings). */}
               {(form.packagings || []).length > 0 && (
@@ -2044,12 +2055,14 @@ const ItemDetails = () => {
                               }}
                               placeholder="0.00" />
                           </div>
+                          {!isHq && (
                           <div className="form-group" style={{ margin: 0 }}>
                             <label style={{ fontSize: 11 }}>Opening ({p.name || 'unit'})</label>
                             <input type="number" min="0" step="0.01" value={p.opening || ''}
                               onChange={e => setForm(f => ({ ...f, packagings: f.packagings.map((q, i) => i === idx ? { ...q, opening: e.target.value } : q) }))}
                               placeholder="0" />
                           </div>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -2076,6 +2089,7 @@ const ItemDetails = () => {
                 ].filter(Boolean).join(' + ');
                 return (
                   <div style={{ background: 'linear-gradient(135deg, #1F213F 0%, #494D6F 100%)', borderRadius: 12, padding: 16, marginTop: 12, color: '#fff' }}>
+                    {!isHq && (<>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
                       <span style={{ fontSize: 18 }}>📦</span>
                       <div style={{ fontSize: 12, fontWeight: 600, letterSpacing: 0.5, textTransform: 'uppercase', color: '#F6C96B' }}>Total Opening Balance</div>
@@ -2088,13 +2102,17 @@ const ItemDetails = () => {
                         = {breakdown} = {totalBase.toLocaleString(undefined, { maximumFractionDigits: 3 })} {baseName}
                       </div>
                     )}
-                    <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.15)' }}>
-                      <div style={{ fontSize: 11, fontWeight: 600, color: '#F6C96B', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5 }}>Minimum Stock</div>
+                    </>)}
+                    <div style={{ marginTop: isHq ? 0 : 14, paddingTop: isHq ? 0 : 12, borderTop: isHq ? 'none' : '1px solid rgba(255,255,255,0.15)' }}>
+                      <div style={{ fontSize: 11, fontWeight: 600, color: '#F6C96B', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                        Minimum Stock{hqLocked && <span style={{ marginLeft: 8, fontSize: 10, color: 'rgba(255,255,255,0.65)', fontWeight: 500, letterSpacing: 0 }}>(set at HQ)</span>}
+                      </div>
                       <div style={{ display: 'flex', gap: 6, maxWidth: 280 }}>
                         <input type="number" min="0" step="0.01" value={form.min_stock}
+                          disabled={hqLocked}
                           onChange={e => setForm({ ...form, min_stock: e.target.value })}
                           onBlur={e => { if (e.target.value !== '' && parseFloat(e.target.value) < 0) setForm(f => ({ ...f, min_stock: '0' })); }}
-                          style={{ flex: 2, minWidth: 0, width: '100%', padding: '7px 10px', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 6, background: 'rgba(255,255,255,0.1)', color: '#fff', fontSize: 13 }} />
+                          style={{ flex: 2, minWidth: 0, width: '100%', padding: '7px 10px', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 6, background: hqLocked ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.1)', color: hqLocked ? 'rgba(255,255,255,0.6)' : '#fff', fontSize: 13, cursor: hqLocked ? 'not-allowed' : 'auto' }} />
                         {(() => {
                           const opts = [
                             { name: baseName, conv: 1 },
@@ -2106,8 +2124,9 @@ const ItemDetails = () => {
                           return (
                             <select
                               value={currentUnit}
+                              disabled={hqLocked}
                               onChange={e => setForm({ ...form, min_stock_unit: e.target.value })}
-                              style={{ flex: 1, minWidth: 70, padding: '6px 8px', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 6, background: 'rgba(255,255,255,0.1)', color: '#fff', fontSize: 13 }}
+                              style={{ flex: 1, minWidth: 70, padding: '6px 8px', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 6, background: hqLocked ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.1)', color: hqLocked ? 'rgba(255,255,255,0.6)' : '#fff', fontSize: 13, cursor: hqLocked ? 'not-allowed' : 'auto' }}
                             >
                               {opts.map(o => (
                                 <option key={o.name} value={o.name} style={{ color: '#1F213F' }}>{o.name}</option>

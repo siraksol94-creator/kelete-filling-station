@@ -650,6 +650,12 @@ router.put('/:id', auth, async (req, res) => {
       const finalAltUnit      = useHqFields ? null : legacy.alt_unit;
       const finalConvFactor   = useHqFields ? null : legacy.conversion_factor;
       const finalAltPrice     = useHqFields ? null : legacy.alt_price;
+      // 2026-12-28 — min_stock moved to HQ-owned. Branches editing an
+      // HQ item keep whatever HQ last pushed; the request value is
+      // ignored so a stale branch client can't temporarily lower the
+      // reorder floor between HQ pushes.
+      const existingMinStock  = db.prepare('SELECT min_stock FROM products WHERE id = ?').get(req.params.id)?.min_stock;
+      const finalMinStock     = useHqFields ? existingMinStock : min_stock;
 
       // Container / default_unit only update when explicitly provided OR
       // when HQ-locked (forced).
@@ -668,7 +674,7 @@ router.put('/:id', auth, async (req, res) => {
          status=?,
          updated_at=datetime('now'), synced=0 WHERE id=?`
       ).run(finalCode, finalName, finalCategoryId, finalCategorySyncId, finalUnit,
-            cost_price, legacy.selling_price, current_stock, min_stock,
+            cost_price, legacy.selling_price, current_stock, finalMinStock,
             finalUbNumStart, finalUbNumLen, finalUbQtyStart, finalUbQtyLen, finalUbDecStart,
             finalAltUnit, finalConvFactor, finalAltPrice, finalUnitsJson,
             ...containerArgs,
