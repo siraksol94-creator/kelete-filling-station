@@ -960,6 +960,22 @@ export const hrReopen = (period) => api.post(`/hr/payroll/${period}/reopen`);
 // Approve pay (one person, some, or all) — paid through the Cash Book.
 export const hrApprove = (period, data) => api.post(`/hr/payroll/${period}/approve`, data);
 export const hrUndoApproval = (period, staffSyncId) => api.post(`/hr/payroll/${period}/undo/${encodeURIComponent(staffSyncId)}`);
+// 2026-12-28 — branch HR sends the month to HQ; HQ approves and pays (hqPayroll…).
+export const hrSubmitPayroll = (period, data) => api.post(`/hr/payroll/${period}/submit`, data || {});
+export const hrWithdrawPayroll = (period) => api.post(`/hr/payroll/${period}/withdraw`);
+export const hrAttendance = (period) => api.get(`/hr/attendance/${period}`);
+export const hrMarkAttendance = (data) => api.post('/hr/attendance', data);
+export const hqPayrollList = (period) => api.get(`/hq/payroll/${period}`);
+export const hqPayrollBranch = (slug, period) => api.get(`/hq/payroll/${encodeURIComponent(slug)}/${period}`);
+export const hqPayrollApprove = (slug, period, data) => api.post(`/hq/payroll/${encodeURIComponent(slug)}/${period}/approve`, data);
+export const hqPayrollReturn = (slug, period, reason) => api.post(`/hq/payroll/${encodeURIComponent(slug)}/${period}/return`, { reason });
+export const hqPayrollUndo = (slug, period, reason) => api.post(`/hq/payroll/${encodeURIComponent(slug)}/${period}/undo`, { reason });
+export const hqPayrollAbsence = (slug, period, data) => api.post(`/hq/payroll/${encodeURIComponent(slug)}/${period}/absence`, data);
+export const hqPayrollRemit = (slug, period, data) => api.post(`/hq/payroll/${encodeURIComponent(slug)}/${period}/remit`, data);
+export const hqPayrollUndoRemit = (slug, period, kind) => api.post(`/hq/payroll/${encodeURIComponent(slug)}/${period}/remit/undo`, { kind });
+export const hqAdvanceApprove = (slug, syncId, data) => api.post(`/hq/payroll/advances/${encodeURIComponent(slug)}/${encodeURIComponent(syncId)}/approve`, data);
+export const hqAdvanceDecline = (slug, syncId, reason) => api.post(`/hq/payroll/advances/${encodeURIComponent(slug)}/${encodeURIComponent(syncId)}/decline`, { reason });
+export const hqAdvanceUndo = (slug, syncId) => api.post(`/hq/payroll/advances/${encodeURIComponent(slug)}/${encodeURIComponent(syncId)}/undo`);
 export const hrAddAdjustment = (data) => api.post('/hr/adjustments', data);
 export const hrDeleteAdjustment = (syncId) => api.delete(`/hr/adjustments/${encodeURIComponent(syncId)}`);
 export const hrWaive = (data) => api.post('/hr/waivers', data);

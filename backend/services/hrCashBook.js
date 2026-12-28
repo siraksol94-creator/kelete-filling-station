@@ -77,9 +77,10 @@ function cancelVoucher(db, req, pvSyncId, reason) {
 
 // "Salary December 2026 — Test Cashier (Cashier): basic K3,500.00 − shortages
 // K190.00 = net K3,310.00" — only the parts that are not zero.
-function salaryDescription(line, monthLabel) {
+function salaryDescription(line, monthLabel, branch = '') {
   const parts = [`basic ${K(line.basic)}`];
   if (line.additions > 0) parts.push(`+ extra pay ${K(line.additions)}`);
+  if (line.absence > 0) parts.push(`− absence ${K(line.absence)}`);
   if (line.napsa > 0) parts.push(`− NAPSA ${K(line.napsa)}`);
   if (line.nhima > 0) parts.push(`− NHIMA ${K(line.nhima)}`);
   if (line.paye > 0) parts.push(`− PAYE ${K(line.paye)}`);
@@ -87,17 +88,17 @@ function salaryDescription(line, monthLabel) {
   if (line.shortage_plan > 0) parts.push(`− shortage plan instalment ${K(line.shortage_plan)}`);
   if (line.advance > 0) parts.push(`− advance repaid ${K(line.advance)}`);
   if (line.other_deductions > 0) parts.push(`− other deductions ${K(line.other_deductions)}`);
-  return `Salary ${monthLabel} — ${line.name}${line.job_title ? ` (${line.job_title})` : ''}: ${parts.join(' ')} = net ${K(line.net)} · HR & Payroll`;
+  return `Salary ${monthLabel}${branch ? ` · ${branch}` : ''} — ${line.name}${line.job_title ? ` (${line.job_title})` : ''}: ${parts.join(' ')} = net ${K(line.net)} · HR & Payroll`;
 }
 
 // "NAPSA remittance November 2026 — employee K400.00 + employer K400.00
 // = K800.00. Ref ABC123". Employer portion is skipped for PAYE.
-function remittanceDescription(kind, monthLabel, employee, employer, reference) {
+function remittanceDescription(kind, monthLabel, employee, employer, reference, branch = '') {
   const parts = [`employee ${K(employee)}`];
   if (employer > 0) parts.push(`+ employer ${K(employer)}`);
   const total = r2(Number(employee) + Number(employer));
   const ref = reference ? ` · Ref ${reference}` : '';
-  return `${kind} remittance ${monthLabel} — ${parts.join(' ')} = ${K(total)}${ref} · HR & Payroll`;
+  return `${kind} remittance ${monthLabel}${branch ? ` · ${branch}` : ''} — ${parts.join(' ')} = ${K(total)}${ref} · HR & Payroll`;
 }
 
 module.exports = { postVoucher, cancelVoucher, salaryDescription, remittanceDescription, METHODS, method, K };

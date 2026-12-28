@@ -631,5 +631,49 @@ module.exports = [
       try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_tank_dips_tank_shift ON tank_dips(tank_id, dip_date, shift_type) WHERE shift_type IS NOT NULL"); } catch (_) {}
     },
   },
+  {
+    version: 30,
+    name: 'hr_branch_payroll_hq_approval',
+    // 2026-12-28 — branch HR prepares the payroll, HQ approves and pays it.
+    //   hr_attendance           one hand mark per person per day (worked days are
+    //                           otherwise found from pump shifts / cash reports)
+    //   hr_payroll_submissions  a month sent to HQ: its frozen figures
+    //                           (snapshot_json) and what HQ decided
+    //   hr_advances.status      Requested / Approved / Declined. Empty on older
+    //                           rows, which were paid when given: treated as
+    //                           approved.
+    //   hr_payroll_lines.absence, paid_book   absence deduction; 'hq' when the
+    //                           payment voucher is in HQ's book, not the branch's
+    //   hr_advances.paid_book   the same for an advance
+    up(db) {
+      const sync = `sync_id TEXT, tenant_id TEXT, branch_id TEXT, device_id TEXT, synced INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')), deleted_at TEXT`;
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS hr_attendance (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          staff_sync_id TEXT NOT NULL, date TEXT NOT NULL, status TEXT NOT NULL, note TEXT, marked_by TEXT,
+          ${sync});
+        CREATE INDEX IF NOT EXISTS idx_hr_attendance_day ON hr_attendance (date, staff_sync_id);
+        CREATE INDEX IF NOT EXISTS idx_hr_attendance_sync_id ON hr_attendance (sync_id);
+        CREATE TABLE IF NOT EXISTS hr_payroll_submissions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          period TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Submitted',
+          submitted_by TEXT, submitted_at TEXT, note TEXT, snapshot_json TEXT NOT NULL,
+          people INTEGER NOT NULL DEFAULT 0, total_gross REAL NOT NULL DEFAULT 0, total_net REAL NOT NULL DEFAULT 0,
+          decided_by TEXT, decided_at TEXT, decision_note TEXT, paid_from TEXT, pay_date TEXT,
+          ${sync});
+        CREATE INDEX IF NOT EXISTS idx_hr_submissions_period ON hr_payroll_submissions (period);
+        CREATE INDEX IF NOT EXISTS idx_hr_submissions_sync_id ON hr_payroll_submissions (sync_id);
+      `);
+      const add = (table, cols) => {
+        const have = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+        if (!have.length) return;
+        for (const [name, type] of cols) if (!have.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+      };
+      add('hr_advances', [['status', 'TEXT'], ['decided_by', 'TEXT'], ['decided_at', 'TEXT'], ['decision_note', 'TEXT'], ['paid_book', 'TEXT']]);
+      add('hr_payroll_lines', [['absence', 'REAL NOT NULL DEFAULT 0'], ['paid_book', 'TEXT']]);
+      add('hr_remittances', [['paid_book', 'TEXT']]);
+    },
+  },
 ];
 

@@ -32,6 +32,7 @@ const PAGE_GROUPS = [
     group: 'HR',
     pages: [
       { key: 'HR', label: 'HR & Payroll (staff, salaries, payslips)', context: 'both' },
+      { key: 'HRApprove', label: 'HR & Payroll: approve and pay the branches', context: 'hq' },
     ],
   },
   {

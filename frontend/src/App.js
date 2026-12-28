@@ -68,7 +68,7 @@ const Shareholders = lazyPage(() => import('./pages/Shareholders'));
 const PendingApprovals = lazyPage(() => import('./pages/PendingApprovals'));
 const LoanAccount = lazyPage(() => import('./pages/LoanAccount'));
 const ProfitReport = lazyPage(() => import('./pages/ProfitReport'));
-const HR = lazyPage(() => import('./pages/HR'));
+const HrHome = lazyPage(() => import('./pages/HrHome'));
 const Suppliers = lazyPage(() => import('./pages/Suppliers'));
 const Customers = lazyPage(() => import('./pages/Customers'));
 const Profile = lazyPage(() => import('./pages/Profile'));
@@ -192,6 +192,8 @@ const CUSTOM_PRIORITY = [
   { page: 'ProfitReport',     path: '/accounting/profit-report' },
   { page: 'Suppliers',        path: '/suppliers-customers/suppliers' },
   { page: 'Customers',        path: '/suppliers-customers/customers' },
+  // Someone who only does HR (a branch's HR person) starts there.
+  { page: 'HR',               path: '/hr' },
 ];
 
 // 2026-08-30 — the HQ equivalent of CUSTOM_PRIORITY.
@@ -215,6 +217,7 @@ const HQ_PRIORITY = [
   { page: 'HQVariances',       path: '/hq/variances' },
   { page: 'HQConfirmDamages',  path: '/hq/confirm-damages' },
   { page: 'HQSuppliers',       path: '/hq/suppliers' },
+  { page: 'HRApprove',         path: '/hr' },
 ];
 
 const DefaultRedirect = () => {
@@ -361,12 +364,14 @@ function AppRoutes() {
         <Route path="dashboard" element={<PermRoute allAccessOnly><Dashboard /></PermRoute>} />
         {/* 2026-09-14 — Messages: every signed-in user, HQ and depots. */}
         <Route path="messages" element={<Messages />} />
-        {/* HR & Payroll: only with the HR permission (Administrators have it). */}
-        <Route path="hr" element={<PermRoute perms={['HR', 'HR:View', 'HR:Add', 'HR:Edit', 'HR:Delete']}><HR /></PermRoute>} />
+        {/* HR & Payroll: only with the HR permission (Administrators have it). At
+            HQ also for whoever approves the branches' payrolls (HRApprove). */}
+        <Route path="hr" element={<PermRoute perms={['HR','HR:View','HR:Add','HR:Edit','HR:Delete','HRApprove','HRApprove:View','HRApprove:Add','HRApprove:Edit','HRApprove:Delete']}><HrHome /></PermRoute>} />
         <Route path="pos" element={<PermRoute perms={['POS','Sales','POS:View','POS:Add','POS:Edit','POS:Delete']}><POS /></PermRoute>} />
         <Route path="pos/cashier"  element={<PermRoute perms={['Cashier','Cashier:View','Cashier:Add','Cashier:Edit','Cashier:Delete']}><Cashier /></PermRoute>} />
         <Route path="pos/dispatch" element={<PermRoute perms={['Dispatch','Dispatch:View','Dispatch:Add','Dispatch:Edit','Dispatch:Delete']}><Dispatch /></PermRoute>} />
         <Route path="hq/overview"         element={<HqRoute><PermRoute perms={['HQOverview','HQOverview:View','HQOverview:Add','HQOverview:Edit','HQOverview:Delete']}><HqOverview /></PermRoute></HqRoute>} />
+        <Route path="hq/payroll" element={<Navigate to="/hr" replace />} />
         <Route path="hq/sales-report"     element={<HqRoute><HqSalesReport /></HqRoute>} />
         <Route path="hq/route-sales"      element={<HqRoute><HqRouteSales /></HqRoute>} />
         <Route path="hq/vat-report"       element={<HqRoute><PermRoute perms={['HQVatReport','HQVatReport:View']}><HqVatReport /></PermRoute></HqRoute>} />

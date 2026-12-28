@@ -874,6 +874,7 @@ app.use('/api/fx-rates', require('./routes/fxRates'));
 app.use('/api/hq/station-payables', require('./routes/hqStationPayables')); // 2026-12-09 HQ pays station suppliers
 app.use('/api/hq/customers', require('./routes/hqCustomers')); // 2026-12-09 every branch's customers at HQ
 app.use('/api/hq',                 require('./routes/hq'));
+app.use('/api/hq/payroll', require('./routes/hqPayroll')); // 2026-12-28 HQ approves and pays branch payrolls
 app.use('/api/hq/purchases',       require('./routes/hqPurchases'));
 app.use('/api/branch/po-receipts', require('./routes/branchReceipts'));
 app.use('/api/transfers',     require('./routes/transfers'));

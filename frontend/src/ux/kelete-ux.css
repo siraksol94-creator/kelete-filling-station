@@ -1827,3 +1827,72 @@
 @media print {
   .no-print { display: none !important; }
 }
+
+/* ── 2026-12-28: branch payroll, attendance, HQ approval ─────────────────── */
+.k-hr-card { background: var(--k-surface); border: 1px solid var(--k-line); border-radius: 12px; padding: 16px 18px; margin: 0 0 16px; }
+.k-hr-card h3 { margin: 0; font-size: 17px; }
+.k-hr-job { font-size: 12px; color: var(--k-ink-muted); }
+.k-hr-badge.is-returned { background: var(--k-danger-bg); color: var(--k-danger); border: 1px solid var(--k-danger-line); }
+.k-sup-kpis.k-hr-five { grid-template-columns: repeat(auto-fit, minmax(178px, 1fr)); }
+.k-hr-five .k-sup-kpi strong { font-size: 21px; }
+.k-hr-sheet { overflow-x: auto; background: var(--k-surface); border: 1px solid var(--k-line); border-radius: 12px; margin-bottom: 14px; }
+.k-hr-sheet .k-num, .k-hr-sheet .r { white-space: nowrap; }
+.k-hr-sheet .data-table.k-hr-table thead th, .k-hr-sheet .data-table.k-hr-table tbody td, .k-hr-sheet .data-table.k-hr-table tfoot td { padding-left: 6px; padding-right: 6px; font-size: 12.5px; }
+.k-hr-sheet .data-table.k-hr-table thead th { font-size: 11.5px; letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.data-table.k-hr-table tbody td.k-hr-neg { color: var(--k-danger); }
+.data-table.k-hr-table tfoot td { font-weight: 800; border-top: 2px solid var(--k-ink); padding: 10px 8px; background: var(--k-surface-2); white-space: nowrap; }
+/* The buttons stay in reach when the table is wider than the screen. */
+.k-hr-sheet .k-hr-table th.k-hr-act, .k-hr-sheet .k-hr-table td.k-hr-act { position: sticky; right: 0; background: var(--k-surface); box-shadow: -1px 0 0 var(--k-line); }
+.k-hr-sheet .k-hr-act .k-sup-actions { flex-wrap: wrap; justify-content: flex-end; align-items: center; max-width: 170px; margin-left: auto; }
+.k-hr-ok { display: inline-flex; align-items: center; gap: 4px; color: var(--k-ok); }
+.k-hr-month select { min-height: 36px; padding: 4px 8px; border: 1px solid var(--k-line-strong); border-radius: var(--k-radius-sm); font: inherit; background: #fff; }
+.k-hr-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.k-hr-reg { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 0; border-top: 1px solid var(--k-line); }
+.k-hr-reg > b { flex: 1 1 140px; font-size: 14px; }
+.k-hr-reg > span { flex: 3 1 260px; font-size: 13px; color: var(--k-ink-muted); }
+.k-hr-bar .k-tick-all { display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 22px; font-size: 16px; font-weight: 700; }
+.k-tick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px; margin-top: 12px; }
+@media (max-width: 480px) { .k-tick-list { grid-template-columns: 1fr; } }
+.k-tick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; padding: 4px 12px 4px 4px; border: 1px solid var(--k-line-strong); border-radius: 8px; background: #fff; }
+.k-tick.is-here { background: #f0fdf4; border-color: #86c99b; }
+.k-tick.is-away { background: #fef2f2; border-color: #e5a3a3; }
+.k-tick label { display: flex; align-items: center; gap: 12px; flex: 1 1 150px; min-width: 0; min-height: 52px; padding-left: 10px; margin: 0; cursor: pointer; }
+.k-tick input[type="checkbox"] { width: 26px; height: 26px; flex: none; margin: 0; accent-color: #15803d; cursor: pointer; }
+.k-tick b, .k-tick small { display: block; }
+.k-tick b { font-size: 15px; color: var(--k-ink); }
+.k-tick small { font-size: 13px; color: #475569; }
+.k-tick select { min-height: 40px; padding: 0 8px; border: 1px solid var(--k-line-strong); border-radius: 8px; background: #fff; font: inherit; font-weight: 600; }
+.k-tick .k-hr-note-form { flex: 1 1 100%; margin: 0 0 8px 8px; }
+.k-hr-note-form { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.k-hr-note-form input { flex: 1 1 180px; min-height: 40px; padding: 0 10px; border: 1px solid var(--k-line-strong); border-radius: 8px; font: inherit; }
+.k-hr-reg > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.k-hr-reg > div button { min-height: 40px; padding: 0 12px; border: 1px solid var(--k-line-strong); border-radius: 8px; background: #fff; color: #334155; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.k-hr-reg > div button:disabled { cursor: default; }
+.k-hr-reg > div button:disabled[aria-pressed="false"] { opacity: .55; }
+.k-hr-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 13px; color: #334155; }
+.k-hr-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.k-hr-legend i { width: 22px; height: 22px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; font-style: normal; font-weight: 700; font-size: 12px; }
+.k-hr-legend .btn { display: inline-flex; align-items: center; gap: 6px; }
+.k-hr-legend .is-open, .k-hr-grid-month .is-open { background: #fff; color: var(--k-warn); border: 1px dashed var(--k-warn); }
+.k-hr-grid-month { border-collapse: separate; border-spacing: 2px; width: 100%; min-width: 940px; font-size: 12px; }
+.k-hr-grid-month th { font-weight: 700; color: var(--k-ink-muted); text-align: center; }
+.k-hr-grid-month th.on { color: #fff; background: #13306b; border-radius: 5px; }
+.k-hr-grid-month th:first-child { text-align: left; min-width: 110px; color: var(--k-ink); font-size: 13px; }
+.k-hr-grid-month td { padding: 0; text-align: center; font-size: 13px; }
+.k-hr-grid-month td > button, .k-hr-grid-month td > span { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; min-width: 20px; height: 32px; border: 0; border-radius: 5px; background: transparent; font: inherit; font-size: 12px; font-weight: 700; }
+.k-hr-grid-month td > button { cursor: pointer; }
+.k-hr-grid-month td > .is-open { border: 1px dashed var(--k-warn); background: #fff; }
+.k-hr-preview { position: fixed; inset: 0; z-index: 10000; background: #475569; display: flex; flex-direction: column; }
+.k-hr-preview header { display: flex; align-items: center; gap: 10px; padding: 12px 20px; color: #fff; }
+.k-hr-preview header h3 { margin: 0 auto 0 0; font-size: 16px; color: #fff; }
+.k-hr-preview header .btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; }
+.k-hr-preview iframe { flex: 1; width: min(1180px, calc(100% - 32px)); margin: 0 auto 16px; border: 0; background: #fff; }
+.k-hr-table tr.is-open-row td { background: #fff7ed; }
+.k-hr-back { margin: 0 0 14px; }
+.k-hr-back .btn { display: inline-flex; align-items: center; gap: 6px; }
+.k-hr-title { margin: 0; font-size: 22px; }
+.k-hr-table tr.k-hr-open { cursor: pointer; }
+.k-hr-table tr.k-hr-open:hover td { background: #fff7ed; }
+.k-hr-branch { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; font-size: 14px; color: var(--k-accent); cursor: pointer; text-align: left; }
+.k-hr-branch:hover { text-decoration: underline; }
+.page-content.k-hr .table-container { max-width: 100%; overflow-x: auto; }   /* wide tables scroll inside their box, not the page */

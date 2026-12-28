@@ -704,6 +704,15 @@
     26,
     27
    ]
+  },
+  {
+   "n": 95,
+   "subject": "HR & Payroll: branch HR prepares with attendance, HQ approves and pays (for review)",
+   "covers": "HR & Payroll",
+   "what": "Migration 30 hr_branch_payroll_hq_approval (attendance register, payroll submissions, advance requests); HR & Payroll at HQ lists every branch; payroll sheet and payslips previewed before and after approval",
+   "migrations": [
+    30
+   ]
   }
  ],
  "migrations": [
@@ -814,6 +823,10 @@
   {
    "version": 27,
    "name": "hr_shortage_plans"
+  },
+  {
+   "version": 30,
+   "name": "hr_branch_payroll_hq_approval"
   }
  ],
  "tag_patterns_that_trigger_old_workflows": [

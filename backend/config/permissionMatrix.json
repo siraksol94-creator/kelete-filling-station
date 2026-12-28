@@ -39,7 +39,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 489,
+ "endpoint_count": 509,
  "endpoints": [
   {
    "method": "GET",
@@ -198,6 +198,10 @@
     "CapitalAccount:Delete",
     "CapitalAccount:Edit",
     "CapitalAccount:View",
+    "CashBook:Add",
+    "CashBook:Delete",
+    "CashBook:Edit",
+    "CashBook:View",
     "CashReport:Add",
     "CashReport:Delete",
     "CashReport:Edit",
@@ -226,6 +230,7 @@
     "accounting/account-payables",
     "accounting/ap-approvals",
     "accounting/capital-account",
+    "accounting/cash-book",
     "accounting/dividend-account",
     "accounting/payment-vouchers",
     "pos/cash-report",
@@ -479,13 +484,20 @@
     "Fuel:Add",
     "Fuel:Delete",
     "Fuel:Edit",
-    "Fuel:View"
+    "Fuel:View",
+    "POS",
+    "POS:Add",
+    "POS:Delete",
+    "POS:Edit",
+    "POS:View",
+    "Sales"
    ],
    "screens": [
     "fuel/cash-report",
     "fuel/credit-sales",
     "fuel/onecard-sales",
-    "fuel/shifts"
+    "fuel/shifts",
+    "pos"
    ]
   },
   {
@@ -505,6 +517,14 @@
    "screens": [
     "(menu bar / layout)",
     "/"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/auth/handoff",
+   "any": true,
+   "screens": [
+    "(app shell)"
    ]
   },
   {
@@ -535,6 +555,7 @@
     "accounting/shareholders",
     "approvals/discounts",
     "dashboard",
+    "fuel/bin-card",
     "fuel/cash-report",
     "fuel/fleet",
     "fuel/pumps",
@@ -832,6 +853,20 @@
    "screens": [
     "accounting/cash-book",
     "accounting/hq-deposits"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/cash-book/transfers",
+   "perms": [
+    "Accounting",
+    "CashBook:Add",
+    "CashBook:Delete",
+    "CashBook:Edit",
+    "CashBook:View"
+   ],
+   "screens": [
+    "accounting/cash-book"
    ]
   },
   {
@@ -2382,8 +2417,22 @@
    ]
   },
   {
-   "method": "DELETE",
-   "path": "/fuel-deliveries/:p",
+   "method": "GET",
+   "path": "/fuel-deliveries/pending",
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
+   "screens": [
+    "fuel/deliveries"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/fuel-deliveries/receive",
    "perms": [
     "Fuel",
     "Fuel:Add",
@@ -2447,14 +2496,21 @@
     "Fuel:Add",
     "Fuel:Delete",
     "Fuel:Edit",
-    "Fuel:View"
+    "Fuel:View",
+    "GRN",
+    "IncomingStock:View",
+    "Inventory:View",
+    "SIV",
+    "Stock"
    ],
    "screens": [
+    "fuel/bin-card",
     "fuel/deliveries",
     "fuel/grades",
     "fuel/tank-dips",
     "fuel/tank-ledger",
-    "fuel/tanks"
+    "fuel/tanks",
+    "stock/incoming"
    ]
   },
   {
@@ -2794,6 +2850,7 @@
     "hq/zra-imports",
     "hq/zra-purchases",
     "settings/system",
+    "settings/users",
     "settings/zra",
     "stock/branch-prices",
     "stock/items",
@@ -3059,6 +3116,27 @@
   {
    "method": "GET",
    "path": "/hq/grns/ap/:p/pending-credits",
+   "perms": [
+    "APApprove:Add",
+    "APApprove:Edit",
+    "APApprove:View",
+    "APCheck:Add",
+    "APCheck:Edit",
+    "APCheck:View",
+    "APConfirm:Add",
+    "APConfirm:Edit",
+    "APConfirm:View",
+    "APPay:Add",
+    "APPay:Edit",
+    "APPay:View"
+   ],
+   "screens": [
+    "accounting/ap-approvals"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hq/grns/ap/:p/review-approve",
    "perms": [
     "APApprove:Add",
     "APApprove:Edit",
@@ -3399,6 +3477,215 @@
   },
   {
    "method": "POST",
+   "path": "/hq/payroll/:p/:p/absence",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hq/payroll/:p/:p/approve",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hq/payroll/:p/:p/remit/undo",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hq/payroll/:p/:p/remit",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hq/payroll/:p/:p/return",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hq/payroll/:p/:p/undo",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hq/payroll/:p/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hq/payroll/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hq/payroll/advances/:p/:p/approve",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hq/payroll/advances/:p/:p/decline",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hq/payroll/advances/:p/:p/undo",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
    "path": "/hq/products/:p/push",
    "any": true,
    "screens": [
@@ -3699,7 +3986,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3713,7 +4005,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3727,7 +4024,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3741,7 +4043,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3755,7 +4062,50 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hr/attendance/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/attendance",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3769,7 +4119,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3783,7 +4138,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3797,7 +4157,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3811,7 +4176,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3825,7 +4195,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3839,7 +4214,31 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/payroll/:p/submit",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3853,7 +4252,31 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/payroll/:p/withdraw",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3867,7 +4290,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3881,7 +4309,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3895,7 +4328,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3909,7 +4347,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3923,7 +4366,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3937,7 +4385,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3951,7 +4404,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3965,7 +4423,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3979,7 +4442,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -3993,7 +4461,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -4007,7 +4480,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -4021,7 +4499,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -4035,7 +4518,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -4049,7 +4537,12 @@
     "HR:Add",
     "HR:Delete",
     "HR:Edit",
-    "HR:View"
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View"
    ],
    "screens": [
     "hr"
@@ -4479,6 +4972,7 @@
     "accounting/shareholders",
     "approvals/discounts",
     "dashboard",
+    "fuel/bin-card",
     "fuel/cash-report",
     "fuel/fleet",
     "fuel/pumps",
@@ -4544,6 +5038,7 @@
     "accounting/shareholders",
     "approvals/discounts",
     "dashboard",
+    "fuel/bin-card",
     "fuel/cash-report",
     "fuel/fleet",
     "fuel/pumps",
@@ -5811,10 +6306,14 @@
     "accounting/shareholders",
     "approvals/discounts",
     "dashboard",
+    "fuel/bin-card",
+    "fuel/cash-report",
     "fuel/credit-sales",
     "fuel/onecard-sales",
+    "fuel/tank-dips",
+    "fuel/tank-ledger",
+    "fuel/tanks",
     "hq/vat-report",
-    "hr",
     "pos",
     "pos/cash-report",
     "pos/cashier",
@@ -6504,6 +7003,7 @@
     "Fuel:View"
    ],
    "screens": [
+    "fuel/bin-card",
     "fuel/tank-dips",
     "fuel/tank-ledger",
     "fuel/tanks"
@@ -6520,6 +7020,7 @@
     "Fuel:View"
    ],
    "screens": [
+    "fuel/bin-card",
     "fuel/tank-dips",
     "fuel/tank-ledger",
     "fuel/tanks"
@@ -6536,6 +7037,7 @@
     "Fuel:View"
    ],
    "screens": [
+    "fuel/bin-card",
     "fuel/tank-dips",
     "fuel/tank-ledger",
     "fuel/tanks"
@@ -6552,6 +7054,7 @@
     "Fuel:View"
    ],
    "screens": [
+    "fuel/bin-card",
     "fuel/tank-dips",
     "fuel/tank-ledger",
     "fuel/tanks"
@@ -6568,6 +7071,24 @@
     "Fuel:View"
    ],
    "screens": [
+    "fuel/bin-card",
+    "fuel/tank-dips",
+    "fuel/tank-ledger",
+    "fuel/tanks"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/tanks/bin-card",
+   "perms": [
+    "Fuel",
+    "Fuel:Add",
+    "Fuel:Delete",
+    "Fuel:Edit",
+    "Fuel:View"
+   ],
+   "screens": [
+    "fuel/bin-card",
     "fuel/tank-dips",
     "fuel/tank-ledger",
     "fuel/tanks"
@@ -6584,6 +7105,7 @@
     "Fuel:View"
    ],
    "screens": [
+    "fuel/bin-card",
     "fuel/tank-dips",
     "fuel/tank-ledger",
     "fuel/tanks"
@@ -6600,6 +7122,7 @@
     "Fuel:View"
    ],
    "screens": [
+    "fuel/bin-card",
     "fuel/tank-dips",
     "fuel/tank-ledger",
     "fuel/tanks"
@@ -6616,6 +7139,7 @@
     "Fuel:View"
    ],
    "screens": [
+    "fuel/bin-card",
     "fuel/deliveries",
     "fuel/pumps",
     "fuel/shifts",
@@ -6635,6 +7159,7 @@
     "Fuel:View"
    ],
    "screens": [
+    "fuel/bin-card",
     "fuel/tank-dips",
     "fuel/tank-ledger",
     "fuel/tanks"
@@ -6828,6 +7353,8 @@
     "Sales"
    ],
    "screens": [
+    "fuel/credit-sales",
+    "fuel/onecard-sales",
     "fuel/shifts",
     "pos/cash-report",
     "settings/users"
