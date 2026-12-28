@@ -4,6 +4,7 @@ const { auth, readOnlyGuard } = require('../middleware/auth');
 const syncConfig = require('../config/syncConfig');
 const { randomUUID } = require('crypto');
 const { recalculateDailyProfit } = require('../config/profitHelper');
+const { isHqHost } = require('../middleware/hqHost');
 
 // 2026-09-11 — the Cash Book's per-method columns for a PV, from its three
 // slots. On a Kwacha-only book the slots ARE the methods (usd_amount = Cash,
@@ -39,12 +40,12 @@ function derivePVSplits(paid_from, amount) {
 // day over it is refused; the depot sends it to HQ for approval instead
 // (pv_expense_requests below), and once HQ approves, that voucher saves once.
 // HQ's own book has no limit.
-const HQ_HOST_SLUGS = new Set(['hq', 'kelete', 'keletedistributionzm', 'www']);
+// 2026-12-28 — was a local HQ_HOST_SLUGS set missing 'keletezm', so HQ at
+// keletezm.com was being treated as a depot and saw "Over today's expense
+// limit". Switched to the canonical isHqHost middleware (keletezm,
+// keletedistributionzm, plus the www. variants) so this stays in sync.
 function isHqBook(req) {
-  try {
-    const host = String(req.headers['x-tenant'] || req.hostname || '').toLowerCase();
-    return HQ_HOST_SLUGS.has(host.split('.')[0]);
-  } catch (_) { return false; }
+  try { return isHqHost(req); } catch (_) { return false; }
 }
 function dailyLimit() {
   try {
