@@ -27,10 +27,13 @@ import { PageHero, useDialog } from '../ux/ForecourtKit';
 import Portal from '../utils/Portal';
 import printHtml from '../utils/printHtml';
 import { businessToday } from '../utils/businessDate';
-import { periodLabel, shiftPeriod, kwacha, payslipsHtml, batchTotals, bankListHtml, fullPayrollHtml, payrollState, suggestAbsence } from '../ux/hrModel';
+import { periodLabel, shiftPeriod, kwacha, payslipsHtml, batchTotals, bankListHtml, fullPayrollHtml, payrollState, suggestAbsence, missingDetails, additionBody, daysAway } from '../ux/hrModel';
 import PrintPreview from '../components/hr/PrintPreview';
 import PayrollTable, { PayrollTotals } from '../components/hr/PayrollTable';
 import Attendance from '../components/hr/Attendance';
+import { Additions, newAddition } from '../components/hr/PayWorking';
+import PayProgress from '../components/hr/PayProgress';
+import StaffDetails from '../components/hr/StaffDetails';
 
 const errText = (e, fallback) => e?.response?.data?.error || fallback;
 
@@ -320,6 +323,7 @@ export default function HR({ onBack, title = 'HR & Payroll' }) {
   const [saving, setSaving] = useState(false);
   const [availableUsers, setAvailableUsers] = useState([]);
   const [banks, setBanks] = useState([]);
+  const [filling, setFilling] = useState(false);          // the payslip-details table is open
   const [remittances, setRemittances] = useState(null);
   const [photoFile, setPhotoFile] = useState(null);     // picked file waiting for the cropper
   const [photoSaving, setPhotoSaving] = useState(false);
@@ -427,29 +431,25 @@ export default function HR({ onBack, title = 'HR & Payroll' }) {
   // ── Branch: prepare and send to HQ ────────────────────────────────────────
   const branch = pay?.book === 'branch';
   const state = pay && !pay.error ? payrollState(pay) : null;
-  const locked = final || ['waiting', 'approved'].includes(state?.key);
+  const locked = final || ['waiting', 'accounts', 'approved'].includes(state?.key);
+  // While it is with HQ or Accounts, their next step shows here by itself.
+  const away = branch && !modal && !preview && ['waiting', 'accounts'].includes(state?.key);
+  useEffect(() => {
+    if (!away) return undefined;
+    const look = () => { if (!document.hidden) load(); };
+    const timer = setInterval(look, 20000);
+    window.addEventListener('focus', look);
+    return () => { clearInterval(timer); window.removeEventListener('focus', look); };
+  }, [away, load]);
   const mark = async (date, marks) => {
     setSaving(true);
     try { const r = await hrMarkAttendance({ date, marks }); setRegister(r.data); const [p, s] = await Promise.all([hrPayroll(period), hrStaff(year)]); setPay(p.data); setStaff(s.data || []); }
     catch (e) { await ui.alert({ title: 'Not marked', text: errText(e, 'Attendance could not be saved.') }); }
     finally { setSaving(false); }
   };
-  const send = async () => {
-    const a = pay.totals.attendance;
-    const today = businessToday();
-    const parts = [`${pay.totals.people} ${pay.totals.people === 1 ? 'person' : 'people'}, net pay ${kwacha(pay.totals.net)}.`, 'The figures are locked until HQ approves or returns them.'];
-    if (a.unmarked > 0) parts.push(`${a.unmarked} attendance ${a.unmarked === 1 ? 'day is' : 'days are'} not marked.`);
-    if (period === today.slice(0, 7) && register && today < register.days[register.days.length - 1]) parts.push('The month is not over: shortages and attendance after today will not be in it.');
-    if (!(await ui.confirm({ title: `Send ${periodLabel(period)} to HQ?`, text: parts.join(' '), okLabel: 'Send to HQ' }))) return;
-    try { await hrSubmitPayroll(period); }
-    catch (e) {
-      const msg = errText(e, 'It could not be sent.');
-      if (e?.response?.status !== 409 || !/send anyway/.test(msg)) { await ui.alert({ title: 'Not sent', text: msg }); await load(); return; }
-      if (!(await ui.confirm({ title: 'Salary not set', text: msg, okLabel: 'Send anyway' }))) return;
-      try { await hrSubmitPayroll(period, { allow_zero: true }); } catch (e2) { await ui.alert({ title: 'Not sent', text: errText(e2, 'It could not be sent.') }); }
-    }
-    await load();
-  };
+  // Days away without pay are settled here, in the same step as sending.
+  const send = () => openModal('send', { rows: pay.lines.filter((l) => !l.paid && !(l.absence > 0) && daysAway(l) > 0)
+    .map((l) => ({ staff_sync_id: l.staff_sync_id, name: l.name, days: daysAway(l), basic: l.basic, take: true, amount: String(suggestAbsence(l.basic, daysAway(l))) })) });
   const takeBack = async () => {
     if (!(await ui.confirm({ title: 'Take it back from HQ?', text: 'It becomes a draft again so you can change it. Send it again when it is ready.', okLabel: 'Take it back' }))) return;
     try { await hrWithdrawPayroll(period); } catch (e) { await ui.alert({ title: 'Not taken back', text: errText(e, 'It could not be taken back.') }); }
@@ -457,6 +457,7 @@ export default function HR({ onBack, title = 'HR & Payroll' }) {
   };
 
   const activeStaff = staff.filter((s) => s.status === 'Active');
+  const incomplete = activeStaff.filter((s) => missingDetails(s).length).length;
   const tabs = [['attendance', 'Attendance'], ['payroll', 'Payroll'], ['staff', `Staff (${activeStaff.length})`], ['advances', 'Advances & loans'], ['leave', 'Leave']];
 
   return (
@@ -512,6 +513,8 @@ export default function HR({ onBack, title = 'HR & Payroll' }) {
           </div>
 
           {state.key === 'returned' && <p className="k-hr-note"><b>HQ returned this payroll:</b> {pay.submission.decision_note} Fix it, then send it again.</p>}
+          {incomplete > 0 && <p className="k-hr-note">{incomplete === 1 ? 'One person has' : `${incomplete} people have`} details missing from the payslip (NRC, NAPSA, TPIN or bank). <button type="button" className="k-hr-link" onClick={() => { setTab('staff'); setFilling(true); }}>Fill them in</button></p>}
+          {branch && <PayProgress pay={pay} />}
           <PayrollTotals pay={pay} />
 
           {pay.unassigned?.length > 0 && (
@@ -534,7 +537,7 @@ export default function HR({ onBack, title = 'HR & Payroll' }) {
                   const absent = d.attendance?.absent || 0;
                   return (
                     <>
-                      {!fixed && <button type="button" onClick={() => openModal('adjust', { staff_sync_id: l.staff_sync_id, name: l.name, kind: 'Allowance', amount: '', note: '', existing: [...(d.additions || []), ...(d.other_deductions || []), ...(d.absences || [])] })} title="Allowance, overtime, bonus or deduction"><FiPlus /> Add</button>}
+                      {!fixed && <button type="button" onClick={() => openModal('adjust', { staff_sync_id: l.staff_sync_id, name: l.name, line: l, rows: [newAddition()], existing: [...(d.additions || []), ...(d.other_deductions || []), ...(d.absences || [])] })} title="Allowance, overtime, bonus or deduction"><FiPlus /> Add</button>}
                       {!fixed && absent > 0 && !(l.absence > 0) && <button type="button" onClick={() => openModal('absence', { staff_sync_id: l.staff_sync_id, name: l.name, basic: l.basic, days: absent, amount: String(suggestAbsence(l.basic, absent)), note: `${absent} ${absent === 1 ? 'day' : 'days'} absent` })} title={`${absent} days absent. Nothing comes off pay unless you approve it`}><FiUserX /> Absence</button>}
                       {!fixed && waivable.length > 0 && <button type="button" onClick={() => openModal('waive', { staff_sync_id: l.staff_sync_id, name: l.name, options: waivable, source_key: waivable[0].source_key, amount: String(waivable[0].deducted), reason: '' })} title="Waive a shortage"><FiShield /> Waive</button>}
                       {!branch && !final && !l.paid && <button type="button" className="k-hr-approve" onClick={() => openApprove(l)} title="Approve and pay through the Cash Book"><FiCheckCircle /> Approve</button>}
@@ -547,7 +550,7 @@ export default function HR({ onBack, title = 'HR & Payroll' }) {
                     </>
                   );
                 }} />
-              <p className="k-hr-note k-hr-formula"><b>Gross pay</b> = Basic salary <b>+</b> Allowances, overtime and bonuses <b>−</b> Absence, if approved. <b>Net pay</b> = Gross pay <b>−</b> NAPSA, NHIMA and PAYE <b>−</b> Shortages <b>−</b> Advances and other deductions.{branch && ' HQ approves and pays it; after that you can view and print it but not change it.'}</p>
+              <p className="k-hr-note k-hr-formula"><b>Gross pay</b> = Basic salary <b>+</b> Allowances, overtime and bonuses <b>−</b> Absence, if approved. <b>Net pay</b> = Gross pay <b>−</b> NAPSA, NHIMA and PAYE <b>−</b> Shortages <b>−</b> Advances and other deductions. Click anyone's net pay to see each step.{branch && ' HQ approves it and Accounts pays it; after that you can view and print it but not change it.'}</p>
             </>
           )}
 
@@ -602,11 +605,15 @@ export default function HR({ onBack, title = 'HR & Payroll' }) {
       )}
 
       {/* ── Staff ───────────────────────────────────────────────────────── */}
-      {tab === 'staff' && (
+      {tab === 'staff' && filling && <StaffDetails staff={activeStaff} onSaved={load} onClose={() => setFilling(false)} />}
+      {tab === 'staff' && !filling && (
         <>
           <div className="k-hr-bar">
             <p className="k-sup-sub" style={{ margin: 0 }}>Everyone with a login is listed automatically. Add guards, cleaners and others by hand.</p>
-            <button type="button" className="btn btn-primary" onClick={() => openModal('staff', { status: 'Active', annual_leave_days: '24', basic_salary: '' })}><FiPlus /> Add person</button>
+            <div className="k-hr-actions">
+              <button type="button" className={incomplete ? 'btn btn-primary' : 'btn'} disabled={!activeStaff.length} onClick={() => setFilling(true)}><FiEdit2 /> Payslip details{incomplete ? ` (${incomplete} incomplete)` : ''}</button>
+              <button type="button" className={incomplete ? 'btn' : 'btn btn-primary'} onClick={() => openModal('staff', { status: 'Active', annual_leave_days: '24', basic_salary: '' })}><FiPlus /> Add person</button>
+            </div>
           </div>
           <div className="table-container">
             <table className="data-table k-hr-table">
@@ -639,7 +646,7 @@ export default function HR({ onBack, title = 'HR & Payroll' }) {
       {tab === 'advances' && (
         <>
           <div className="k-hr-bar">
-            <p className="k-sup-sub" style={{ margin: 0 }}>{branch ? 'HQ approves and pays every advance. Once paid, it comes back from pay in equal monthly instalments.' : 'The money leaves the Cash Book when it is given, and comes back from pay in equal monthly instalments.'}</p>
+            <p className="k-sup-sub" style={{ margin: 0 }}>{branch ? 'HQ approves every advance, then Accounts pays it. Once paid, it comes back from pay in equal monthly instalments.' : 'The money leaves the Cash Book when it is given, and comes back from pay in equal monthly instalments.'}</p>
             <button type="button" className="btn btn-primary" onClick={() => openModal('advance', { kind: 'Advance', instalments: '1', start_period: period, date: businessToday(), paid_from: 'Cash' })}><FiPlus /> {branch ? 'Ask HQ for an advance or loan' : 'Give an advance or loan'}</button>
           </div>
           {advances.length === 0 ? <div className="k-sup-empty">No advances or loans.</div> : (
@@ -649,11 +656,11 @@ export default function HR({ onBack, title = 'HR & Payroll' }) {
                 <tbody>{advances.map((a) => (
                   <tr key={a.sync_id}>
                     <td><b>{a.name}</b></td><td>{a.kind}{a.reason ? ` — ${a.reason}` : ''}{a.pv_number && <span className="k-hr-inline"> · paid {a.paid_from ? `from ${a.paid_from} ` : ''}({a.pv_number})</span>}</td><td>{a.date}</td>
-                    <td><span className={`k-hr-badge ${a.status === 'Requested' ? 'is-draft' : a.status === 'Declined' ? 'is-returned' : 'is-final'}`}>{a.status === 'Requested' ? 'Waiting for HQ' : a.status === 'Declined' ? 'Declined' : 'Paid'}</span>{a.status === 'Declined' && a.decision_note && <div className="k-hr-inline">{a.decision_note}</div>}</td>
+                    <td><span className={`k-hr-badge ${['Requested', 'ToPay'].includes(a.status) ? 'is-draft' : a.status === 'Declined' ? 'is-returned' : 'is-final'}`}>{a.status === 'Requested' ? 'Waiting for HQ' : a.status === 'ToPay' ? 'Approved, with Accounts' : a.status === 'Declined' ? 'Declined' : 'Paid'}</span>{a.status === 'Declined' && a.decision_note && <div className="k-hr-inline">{a.decision_note}</div>}</td>
                     <td className="r k-num">{kwacha(a.amount)}</td><td className="r k-num">{kwacha(a.repaid)}</td>
-                    <td className={`r k-num${a.remaining > 0 ? ' k-hr-neg' : ''}`}>{['Requested', 'Declined'].includes(a.status) ? '—' : a.remaining > 0 ? kwacha(a.remaining) : 'repaid'}</td>
+                    <td className={`r k-num${a.remaining > 0 ? ' k-hr-neg' : ''}`}>{['Requested', 'ToPay', 'Declined'].includes(a.status) ? '—' : a.remaining > 0 ? kwacha(a.remaining) : 'repaid'}</td>
                     <td className="k-sup-sub">{a.instalments} × {kwacha(a.amount / a.instalments)} from {periodLabel(a.start_period)}</td>
-                    <td className="r">{a.repaid === 0 && !(branch && a.status === 'Approved') && <div className="k-sup-actions"><button type="button" onClick={() => remove('this advance', () => hrDeleteAdvance(a.sync_id))} aria-label="Remove"><FiTrash2 /></button></div>}</td>
+                    <td className="r">{a.repaid === 0 && !(branch && ['ToPay', 'Approved'].includes(a.status)) && <div className="k-sup-actions"><button type="button" onClick={() => remove('this advance', () => hrDeleteAdvance(a.sync_id))} aria-label="Remove"><FiTrash2 /></button></div>}</td>
                   </tr>
                 ))}</tbody>
               </table>
@@ -689,12 +696,51 @@ export default function HR({ onBack, title = 'HR & Payroll' }) {
       )}
 
       {/* ── Forms ──────────────────────────────────────────────────────── */}
+      {modal?.kind === 'send' && (() => {
+        const a = pay.totals.attendance, today = businessToday();
+        const row = (id, v) => setForm((f) => ({ ...f, rows: f.rows.map((r) => (r.staff_sync_id === id ? { ...r, ...v } : r)) }));
+        const early = period === today.slice(0, 7) && register && today < register.days[register.days.length - 1];
+        return (
+          <Modal title={`Send ${periodLabel(period)} to HQ`} onClose={() => setModal(null)} saving={saving} saveLabel={form.allow_zero ? 'Send anyway' : 'Send to HQ'}
+            onSave={async () => {
+              setSaving(true); setError('');
+              try {
+                await hrSubmitPayroll(period, { allow_zero: form.allow_zero, absences: form.rows.map((r) => ({ staff_sync_id: r.staff_sync_id, amount: r.take ? Number(r.amount) : 0 })) });
+                setModal(null); await load();
+              } catch (e) {
+                const msg = errText(e, 'It could not be sent.');
+                if (/send anyway/.test(msg)) setForm((f) => ({ ...f, allow_zero: true }));
+                setError(msg);
+              } finally { setSaving(false); }
+            }}>
+            {form.rows.length > 0 && (
+              <div className="k-send">
+                <h4>Take off pay for days away</h4>
+                <p className="k-sup-sub">Basic salary ÷ 26 working days × days away. Untick anyone who should still be paid in full.</p>
+                {form.rows.map((r) => (
+                  <div key={r.staff_sync_id}>
+                    <label className="k-send-who"><input type="checkbox" checked={r.take} onChange={() => row(r.staff_sync_id, { take: !r.take })} /><span><b>{r.name}</b><small>{r.days} {r.days === 1 ? 'day' : 'days'} away, basic {kwacha(r.basic)}</small></span></label>
+                    {r.take ? <input type="number" min="0" max={r.basic} step="0.01" value={r.amount} aria-label={`Amount to take off ${r.name}, in Kwacha`} onChange={(e) => row(r.staff_sync_id, { amount: e.target.value })} /> : <em>Nothing off</em>}
+                  </div>))}
+              </div>)}
+            <p style={{ margin: 0 }}>{pay.totals.people} {pay.totals.people === 1 ? 'person' : 'people'}. NAPSA, NHIMA, PAYE, shortages and advances are already taken off. After you send it, HQ approves and Accounts pays, and you can follow each step here.</p>
+            {(a.unmarked > 0 || early) && <p className="k-hr-note" style={{ margin: 0 }}>{a.unmarked > 0 ? `${a.unmarked} attendance ${a.unmarked === 1 ? 'day is' : 'days are'} not marked. ` : ''}{early ? 'The month is not over: shortages and attendance after today will not be in it.' : ''}</p>}
+            {error && <p className="k-hr-error" role="alert">{error}</p>}
+          </Modal>
+        );
+      })()}
       {modal?.kind === 'adjust' && (
-        <Modal title={`${form.name} · ${periodLabel(period)}`} onClose={() => setModal(null)} saving={saving}
-          onSave={() => save(() => hrAddAdjustment({ staff_sync_id: form.staff_sync_id, period, kind: form.kind, amount: form.amount, note: form.note }))}>
-          <label>What<select value={form.kind} onChange={set('kind')}>{['Allowance', 'Overtime', 'Bonus', 'Deduction'].map((k) => <option key={k} value={k}>{k === 'Deduction' ? 'Deduction (comes off pay)' : `${k} (adds to pay)`}</option>)}</select></label>
-          <label>Amount (K)<input type="number" min="0" step="0.01" value={form.amount} onChange={set('amount')} /></label>
-          <label>Note<input type="text" value={form.note} onChange={set('note')} placeholder="e.g. 6 hours overtime, uniform" /></label>
+        <Modal title={`${form.name}, ${periodLabel(period)}`} onClose={() => { setModal(null); load(); }} saving={saving}
+          onSave={() => save(async () => {
+            const wrong = form.rows.find((r) => !(additionBody(r, form.line.basic).amount > 0));
+            if (wrong) throw Object.assign(new Error(), { response: { data: { error: `Give an amount for ${wrong.what.toLowerCase()}, or remove it.` } } });
+            // One at a time; whatever is saved leaves the list, so trying again never adds it twice.
+            for (const r of form.rows) {
+              await hrAddAdjustment({ staff_sync_id: form.staff_sync_id, period, ...additionBody(r, form.line.basic) });
+              setForm((f) => ({ ...f, rows: f.rows.filter((x) => x.id !== r.id) }));
+            }
+          })}>
+          <Additions line={(pay?.lines || []).find((x) => x.staff_sync_id === form.staff_sync_id) || form.line} rates={pay?.rates} rows={form.rows} setRows={(rows) => setForm((f) => ({ ...f, rows }))} />
           {(form.existing || []).length > 0 && (
             <div className="k-hr-existing">
               <span>Already this month</span>

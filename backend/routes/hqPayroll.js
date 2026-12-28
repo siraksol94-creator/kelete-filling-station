@@ -1,23 +1,24 @@
-// HQ approves and pays the branches' payrolls (decision 2026-12-28).
+// HQ approves the branches' payrolls, then Accounts pays them (decision 2026-12-28).
 //
 // Each branch's HR prepares its month and sends it (routes/hr.js, submit).
 // Here HQ sees every branch, opens the figures and attendance that were sent,
-// and approves or returns them. Approving pays everyone from HQ's Cash Book —
-// it is HQ's expense, not the branch's — and freezes the month at the branch.
+// and approves or returns them. An approved month is with Accounts, who pay
+// everybody or some at a time from HQ's Cash Book — it is HQ's expense, not
+// the branch's. The branch sees each step.
 // Staff advances and NAPSA / NHIMA / PAYE for a branch are paid here too.
 //
 //   GET  /api/hq/payroll/:period                       every branch
 //   GET  /api/hq/payroll/:slug/:period                 one branch, in full
-//   POST /api/hq/payroll/:slug/:period/approve|return|undo
+//   POST /api/hq/payroll/:slug/:period/approve|pay|return|undo
 //   POST /api/hq/payroll/:slug/:period/absence         approve / remove one
 //   POST /api/hq/payroll/:slug/:period/remit[/undo]
-//   POST /api/hq/payroll/advances/:slug/:sync/approve|decline|undo
+//   POST /api/hq/payroll/advances/:slug/:sync/approve|pay|decline|undo
 //
-// Needs the HRApprove right at HQ (Administrators have it). "View" alone may
-// look; deciding needs Add or Edit; undoing a payment is for Administrators.
+// HRApprove decides, HRPay (Accounts) pays; Administrators do both. "View" alone
+// may look, the rest needs Add or Edit; undoing a payment is for Administrators.
 const router = require('express').Router();
 const db = require('../config/database');
-const { auth, requirePagePerm, isActiveAdmin } = require('../middleware/auth');
+const { auth, isActiveAdmin } = require('../middleware/auth');
 const { businessDate } = require('../config/businessTime');
 const { listTenants } = require('../config/masterDb');
 const { getTenantDb } = require('../config/tenantDb');
@@ -35,16 +36,20 @@ const ymd = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const monthLabel = (p) => `${MONTHS[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}`;
 
-router.use(auth, (req, res, next) => (flow.isBranchBook(req)
-  ? fail(res, 403, 'Payroll is approved at HQ.', 'HQ_ONLY') : next()), requirePagePerm('HRApprove'));
-
-const mayDecide = (req, res, next) => {
-  if (isActiveAdmin(req)) return next();
+// Has this person one of these rights? Read from the database, so taking a right away works at once.
+function holds(req, pages, actions = ['', ':Add', ':Edit']) {
+  if (isActiveAdmin(req)) return true;
   const u = db.prepare('SELECT permissions, status FROM users WHERE id = ? AND deleted_at IS NULL').get(req.user.id);
-  const p = safeJson(u && u.permissions) || [];
-  if (u && (!u.status || u.status === 'Active') && ['All', 'Full Access', 'HRApprove', 'HRApprove:Add', 'HRApprove:Edit'].some((k) => p.includes(k))) return next();
-  return fail(res, 403, 'You can look at branch payrolls but not approve them.');
-};
+  if (!u || (u.status && u.status !== 'Active')) return false;
+  const p = safeJson(u.permissions) || [];
+  return p.includes('All') || p.includes('Full Access') || pages.some((k) => actions.some((x) => p.includes(k + x)));
+}
+router.use(auth, (req, res, next) => (flow.isBranchBook(req)
+  ? fail(res, 403, 'Payroll is approved at HQ.', 'HQ_ONLY') : next()), 
+  (req, res, next) => (holds(req, ['HRApprove', 'HRPay'], ['', ':View', ':Add', ':Edit', ':Delete']) ? next() : fail(res, 403, 'You need the right to approve or pay payrolls.', 'PERMISSION_DENIED')));
+
+const mayDecide = (req, res, next) => (holds(req, ['HRApprove']) ? next() : fail(res, 403, 'You can look at branch payrolls but not approve them.'));
+const mayPay = (req, res, next) => (holds(req, ['HRPay']) ? next() : fail(res, 403, 'Only Accounts pays. Ask an Administrator for the right.'));
 const adminOnly = (req, res, next) => (isActiveAdmin(req) ? next() : fail(res, 403, 'Only an Administrator can undo an HQ payment.'));
 
 const active = () => listTenants().filter((t) => Number(t.is_active ?? 1) !== 0);
@@ -60,9 +65,10 @@ function open(slug) {
 }
 const tenantOf = (row) => (row && row.tenant_id) || null;
 
+// Asked for ('Requested'), or approved and with Accounts ('ToPay').
 function pendingAdvances(b) {
   return b.bdb.prepare(`SELECT a.*, s.name, s.job_title, s.basic_salary FROM hr_advances a LEFT JOIN hr_staff s ON s.sync_id = a.staff_sync_id
-    WHERE a.deleted_at IS NULL AND a.status = 'Requested' ORDER BY a.date, a.id`).all().map((a) => ({ ...a, branch_slug: b.slug, branch_name: b.name }));
+    WHERE a.deleted_at IS NULL AND a.status IN ('Requested', 'ToPay') ORDER BY a.date, a.id`).all().map((a) => ({ ...a, branch_slug: b.slug, branch_name: b.name }));
 }
 
 // Advances HQ paid in this month, so a mistake can be undone before any is repaid.
@@ -75,6 +81,7 @@ function paidAdvances(b, period) {
 // What HQ calls the state of a month at a branch.
 function stateOf(p) {
   if (p.submission && p.submission.status === 'Submitted') return 'waiting';
+  if (p.submission && p.submission.status === 'ToPay') return 'accounts';
   if (p.submission && p.submission.status === 'Approved') return 'approved';
   if (p.status === 'paid' || p.status === 'final') return 'approved';
   if (p.submission && p.submission.status === 'Returned') return 'returned';
@@ -86,30 +93,40 @@ function stateOf(p) {
 function advance(b, sync, wanted) {
   const a = b.bdb.prepare('SELECT * FROM hr_advances WHERE sync_id = ? AND deleted_at IS NULL').get(sync);
   if (!a) throw refuse(404, 'That advance was not found. The branch may have removed it.');
-  if (a.status !== wanted) throw refuse(409, wanted === 'Requested' ? 'This advance has already been decided.' : 'This advance is not approved.');
+  if (a.status !== wanted) throw refuse(409, wanted === 'Requested' ? 'This advance has already been decided.' : wanted === 'ToPay' ? 'This advance is not waiting to be paid.' : 'This advance has not been paid.');
   return { a, person: b.bdb.prepare('SELECT * FROM hr_staff WHERE sync_id = ?').get(a.staff_sync_id) };
+}
+// Its repayments must still be able to start when it says.
+function startOpen(b, a) {
+  const sub = latestSubmission(b.bdb, a.start_period);
+  if (sub && ['Submitted', 'ToPay', 'Approved'].includes(sub.status)) throw refuse(409, `Repayments start in ${monthLabel(a.start_period)}, but that payroll is already ${sub.status === 'Submitted' ? 'waiting for approval' : 'approved'}. Decline it and ask the branch to start from a later month.`);
 }
 router.post('/advances/:slug/:sync/approve', mayDecide, wrap((req, res) => {
   const b = open(req.params.slug);
-  const { a, person } = advance(b, req.params.sync, 'Requested');
+  const { a } = advance(b, req.params.sync, 'Requested');
+  startOpen(b, a);
+  flow.patch(b.bdb, 'hr_advances', a.sync_id, { status: 'ToPay', decided_by: who(req), decided_at: new Date().toISOString(), decision_note: null });
+  res.json({ ok: true });
+}));
+router.post('/advances/:slug/:sync/pay', mayPay, wrap((req, res) => {
+  const b = open(req.params.slug);
+  const { a, person } = advance(b, req.params.sync, 'ToPay');
   const { paid_from, date, force_overdraw } = req.body || {};
   const d = date || businessDate();
   if (!ymd(d)) return fail(res, 400, 'Dates look like 2026-12-31.');
-  const sub = latestSubmission(b.bdb, a.start_period);
-  if (sub && ['Submitted', 'Approved'].includes(sub.status)) return fail(res, 409, `Repayments start in ${monthLabel(a.start_period)}, but that payroll is already ${sub.status === 'Approved' ? 'approved' : 'waiting for approval'}. Decline it and ask the branch to start from a later month.`);
+  startOpen(b, a);
   if (!force_overdraw) { const short = overdraw(req, paid_from, a.amount); if (short) return fail(res, 409, short); }
   const pv = db.transaction(() => {
     const v = postVoucher(db, req, { paidTo: person.name, category: 'Staff advances', amount: a.amount, date: d, paidFrom: paid_from,
       description: `Staff ${String(a.kind || 'Advance').toLowerCase()} · ${b.name} — ${person.name}${a.reason ? ` (${a.reason})` : ''}: paid back from pay over ${a.instalments} month${a.instalments === 1 ? '' : 's'} from ${monthLabel(a.start_period)} · HR & Payroll` });
-    flow.patch(b.bdb, 'hr_advances', a.sync_id, { status: 'Approved', date: d, decided_by: who(req), decided_at: new Date().toISOString(), decision_note: null,
-      pv_sync_id: v.pv_sync_id, pv_number: v.pv_number, paid_from: v.paid_from, paid_book: 'hq' });
+    flow.patch(b.bdb, 'hr_advances', a.sync_id, { status: 'Approved', date: d, paid_by: who(req), pv_sync_id: v.pv_sync_id, pv_number: v.pv_number, paid_from: v.paid_from, paid_book: 'hq' });
     return v;
   })();
   res.json({ ok: true, pv_number: pv.pv_number });
 }));
 router.post('/advances/:slug/:sync/decline', mayDecide, wrap((req, res) => {
   const b = open(req.params.slug);
-  const { a } = advance(b, req.params.sync, 'Requested');
+  const { a } = advance(b, req.params.sync, req.body?.approved ? 'ToPay' : 'Requested');   // approved: HQ changes its mind before it is paid
   const reason = String(req.body?.reason || '').trim();
   if (!reason) return fail(res, 400, 'Say why, so the branch knows.');
   flow.patch(b.bdb, 'hr_advances', a.sync_id, { status: 'Declined', decided_by: who(req), decided_at: new Date().toISOString(), decision_note: reason });
@@ -120,10 +137,10 @@ router.post('/advances/:slug/:sync/undo', adminOnly, wrap((req, res) => {
   const { a, person } = advance(b, req.params.sync, 'Approved');
   if (b.bdb.prepare('SELECT 1 FROM hr_advance_repayments WHERE advance_sync_id = ? AND deleted_at IS NULL').get(a.sync_id)) return fail(res, 409, 'Repayments have already been taken from pay; it cannot be undone.');
   const sub = latestSubmission(b.bdb, a.start_period);
-  if (sub && sub.status === 'Submitted') return fail(res, 409, 'A payroll that takes a repayment for it is waiting for approval. Return that payroll first.');
+  if (sub && ['Submitted', 'ToPay'].includes(sub.status)) return fail(res, 409, 'A payroll that takes a repayment for it is waiting for approval or payment. Return that payroll first.');
   db.transaction(() => {
     cancelVoucher(db, req, a.pv_sync_id, `HR: advance to ${person?.name || 'staff'} at ${b.name} undone`);
-    flow.patch(b.bdb, 'hr_advances', a.sync_id, { status: 'Requested', decided_by: null, decided_at: null, pv_sync_id: null, pv_number: null, paid_from: null, paid_book: null });
+    flow.patch(b.bdb, 'hr_advances', a.sync_id, { status: 'Requested', decided_by: null, decided_at: null, paid_by: null, pv_sync_id: null, pv_number: null, paid_from: null, paid_book: null });
   })();
   res.json({ ok: true });
 }));
@@ -144,7 +161,7 @@ router.get('/:period', wrap((req, res) => {
       branches.push({ slug: t.slug, name: t.business_name || t.slug, state: 'error', error: e.message });
     }
   }
-  const rank = { waiting: 0, returned: 1, not_sent: 2, approved: 3, error: 4 };
+  const rank = { waiting: 0, accounts: 1, returned: 2, not_sent: 3, approved: 4, error: 5 };
   branches.sort((a, b) => rank[a.state] - rank[b.state] || a.name.localeCompare(b.name));
   res.json({ period, branches, advances, paid_advances: paid });
 }));
@@ -165,7 +182,7 @@ router.get('/:slug/:period', wrap((req, res) => {
 const waiting = (b, period) => {
   monthBounds(period);
   const s = latestSubmission(b.bdb, period);
-  if (!s || s.status !== 'Submitted') throw refuse(409, s && s.status === 'Approved' ? 'This payroll is already approved.' : 'This payroll is not waiting for approval. The branch may have taken it back.');
+  if (!s || s.status !== 'Submitted') throw refuse(409, s && ['ToPay', 'Approved'].includes(s.status) ? 'This payroll is already approved.' : 'This payroll is not waiting for approval. The branch may have taken it back.');
   return s;
 };
 
@@ -173,27 +190,41 @@ router.post('/:slug/:period/approve', mayDecide, wrap((req, res) => {
   const { period } = req.params;
   const b = open(req.params.slug);
   const s = waiting(b, period);
-  const { paid_from, date, force_overdraw, submission } = req.body || {};
   // The screen says which figures it is approving: the branch may have taken
   // them back and sent others since they were opened.
+  const { submission } = req.body || {};
   if (submission && submission !== s.sync_id) return fail(res, 409, 'The branch has sent new figures since you opened this. Look at them first.');
   if (r2(req.body?.net) !== r2(s.total_net)) return fail(res, 409, 'The figures have changed since you opened this. Look at them first.');
+  flow.patch(b.bdb, 'hr_payroll_submissions', s.sync_id, { status: 'ToPay', decided_by: who(req), decided_at: new Date().toISOString(), decision_note: null });
+  res.json(detail(b, period));
+}));
+
+// Accounts pays: everybody still unpaid, or only staff_sync_ids. Body also:
+// { net, paid_from, date }, net being the total the screen showed.
+router.post('/:slug/:period/pay', mayPay, wrap((req, res) => {
+  const { period } = req.params;
+  monthBounds(period);
+  const b = open(req.params.slug);
+  const s = latestSubmission(b.bdb, period);
+  if (!s || s.status !== 'ToPay') return fail(res, 409, s && s.status === 'Approved' ? 'Everyone on this payroll has already been paid.' : 'HQ has not approved this payroll.');
+  const { paid_from, date, force_overdraw, staff_sync_ids } = req.body || {};
   const d = date || businessDate();
   if (!ymd(d)) return fail(res, 400, 'Dates look like 2026-12-31.');
-  const lines = (safeJson(s.snapshot_json)?.lines || []).filter((l) => !l.paid);
-  if (!force_overdraw) {
-    const short = overdraw(req, paid_from, lines.reduce((t, l) => t + Math.max(0, l.net), 0));
-    if (short) return fail(res, 409, short);
-  }
-  const by = who(req), at = new Date().toISOString();
+  const due = payroll(b.bdb, period).lines.filter((l) => !l.paid);
+  const ids = Array.isArray(staff_sync_ids) ? new Set(staff_sync_ids) : null;
+  const lines = ids ? due.filter((l) => ids.has(l.staff_sync_id)) : due;
+  if (!lines.length || (ids && lines.length !== ids.size)) return fail(res, 409, 'Some of these people have already been paid. Look at the list again.');
+  const total = r2(lines.reduce((t, l) => t + Math.max(0, l.net), 0));
+  if (r2(req.body?.net) !== total) return fail(res, 409, 'The amount has changed since you opened this. Look at it first.');
+  if (!force_overdraw) { const short = overdraw(req, paid_from, total); if (short) return fail(res, 409, short); }
   const stamp = () => flow.branchStamp(b.bdb, tenantOf(s));
   db.transaction(() => {
     const vouchers = lines.map((l) => (l.net > 0.004
       ? postVoucher(db, req, { paidTo: l.name, description: salaryDescription(l, monthLabel(period), b.name), category: 'Salaries', amount: l.net, date: d, paidFrom: paid_from })
       : null));
     b.bdb.transaction(() => {
-      lines.forEach((l, i) => flow.freezeLine(b.bdb, stamp, period, l, vouchers[i], { paidFrom: method(paid_from), book: 'hq', date: d, by, at }));
-      flow.patch(b.bdb, 'hr_payroll_submissions', s.sync_id, { status: 'Approved', decided_by: by, decided_at: at, paid_from: method(paid_from), pay_date: d });
+      lines.forEach((l, i) => flow.freezeLine(b.bdb, stamp, period, l, vouchers[i], { paidFrom: method(paid_from), book: 'hq', date: d, by: s.decided_by, at: s.decided_at }));
+      if (lines.length === due.length) flow.patch(b.bdb, 'hr_payroll_submissions', s.sync_id, { status: 'Approved', paid_by: who(req), paid_at: new Date().toISOString(), paid_from: method(paid_from), pay_date: d });
     })();
   })();
   res.json(detail(b, period));
@@ -209,19 +240,20 @@ router.post('/:slug/:period/return', mayDecide, wrap((req, res) => {
   res.json(detail(b, period));
 }));
 
-// Undo an approval: HQ's payments are cancelled and the month goes back to
+// Undo an approval: any payments are cancelled (Administrators only) and the month goes back to
 // the branch, as if it had been returned.
-router.post('/:slug/:period/undo', adminOnly, wrap((req, res) => {
+router.post('/:slug/:period/undo', mayDecide, wrap((req, res) => {
   const { period } = req.params;
   const b = open(req.params.slug);
   const s = latestSubmission(b.bdb, period);
-  if (!s || s.status !== 'Approved') return fail(res, 404, 'This payroll is not approved.');
+  if (!s || !['ToPay', 'Approved'].includes(s.status)) return fail(res, 404, 'This payroll is not approved.');
   const reason = String(req.body?.reason || '').trim();
   if (!reason) return fail(res, 400, 'Say why it is undone, so the branch knows.');
-  const remitted = flow.remittanceSummary(b.bdb, period).kinds.filter((k) => k.paid).map((k) => k.kind);
-  if (remitted.length) return fail(res, 409, `${remitted.join(', ')} for this month has been paid. Undo that first.`);
   // Only what this approval paid: pay approved the old way, from the branch's own book, stays.
   const lines = b.bdb.prepare(`SELECT * FROM hr_payroll_lines WHERE period = ? AND deleted_at IS NULL AND approved_at = ? AND paid_book = 'hq'`).all(period, s.decided_at);
+  if (lines.length && !isActiveAdmin(req)) return fail(res, 403, 'People have been paid. Only an Administrator can undo it.');
+  const remitted = flow.remittanceSummary(b.bdb, period).kinds.filter((k) => k.paid).map((k) => k.kind);
+  if (remitted.length) return fail(res, 409, `${remitted.join(', ')} for this month has been paid. Undo that first.`);
   db.transaction(() => {
     for (const l of lines) cancelVoucher(db, req, l.pv_sync_id, `HR: ${b.name} payroll for ${period} undone — ${reason}`);
     b.bdb.transaction(() => {
@@ -230,7 +262,7 @@ router.post('/:slug/:period/undo', adminOnly, wrap((req, res) => {
         flow.patch(b.bdb, 'hr_payroll_lines', l.sync_id, { deleted_at: now });
         b.bdb.prepare(`UPDATE hr_advance_repayments SET deleted_at = datetime('now'), updated_at = datetime('now'), synced = 0 WHERE staff_sync_id = ? AND period = ? AND deleted_at IS NULL`).run(l.staff_sync_id, period);
       }
-      flow.patch(b.bdb, 'hr_payroll_submissions', s.sync_id, { status: 'Returned', decided_by: who(req), decided_at: new Date().toISOString(), decision_note: `Approval undone: ${reason}` });
+      flow.patch(b.bdb, 'hr_payroll_submissions', s.sync_id, { status: 'Returned', decided_by: who(req), decided_at: new Date().toISOString(), decision_note: `Approval undone: ${reason}`, paid_by: null, paid_at: null, paid_from: null, pay_date: null });
     })();
   })();
   res.json(detail(b, period));
@@ -260,7 +292,7 @@ router.post('/:slug/:period/absence', mayDecide, wrap((req, res) => {
 }));
 
 // ── NAPSA / NHIMA / PAYE for a branch, from HQ's book ───────────────────────
-router.post('/:slug/:period/remit', mayDecide, wrap((req, res) => {
+router.post('/:slug/:period/remit', mayPay, wrap((req, res) => {
   const { period } = req.params;
   monthBounds(period);
   const b = open(req.params.slug);
@@ -269,6 +301,7 @@ router.post('/:slug/:period/remit', mayDecide, wrap((req, res) => {
   if (!row) return fail(res, 400, 'Pick NAPSA, NHIMA or PAYE.');
   const d = date || businessDate();
   if (!ymd(d)) return fail(res, 400, 'Dates look like 2026-12-31.');
+  if (latestSubmission(b.bdb, period)?.status === 'ToPay') return fail(res, 409, 'Pay everybody on this payroll first.');
   if (row.paid) return fail(res, 409, `${kind} for ${monthLabel(period)} is already paid.`);
   if (!(row.total > 0.004)) return fail(res, 400, `Nothing to pay for ${kind}. Approve the payroll first.`);
   if (!force_overdraw) { const short = overdraw(req, paid_from, row.total); if (short) return fail(res, 409, short); }

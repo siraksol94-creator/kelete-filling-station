@@ -247,7 +247,7 @@ function pushWouldRegress(table, existing, row) {
   }
   return null;
 }
-const HQ_DECISIONS = new Set(['Approved', 'Returned']);
+const HQ_DECISIONS = new Set(['ToPay', 'Approved', 'Returned']);
 // A new row that arrives already decided is refused for the same reason.
 function pushInsertRefused(table, row) {
   if (table === 'hr_payroll_submissions' && HQ_DECISIONS.has(row.status)) return 'only HQ approves or returns a payroll';

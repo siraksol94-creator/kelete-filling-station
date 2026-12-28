@@ -70,7 +70,7 @@ function monthAttendance(db, period, staff) {
   }
 
   const rows = staff.map((s) => {
-    const totals = { worked: 0, shifts: 0, absent: 0, leave: 0, sick: 0, off: 0, unmarked: 0 };
+    const totals = { worked: 0, shifts: 0, absent: 0, leave: 0, unpaid: 0, sick: 0, off: 0, unmarked: 0 };
     const cells = days.map((date) => {
       if ((s.start_date && date < s.start_date) || (s.end_date && date > s.end_date)) return { date, code: '', source: 'not-employed' };
       const auto = s.user_sync_id ? found.get(key(s.user_sync_id, date)) : null;
@@ -79,13 +79,13 @@ function monthAttendance(db, period, staff) {
       let c;
       if (mark) c = { date, code: mark.status, source: 'hand', text: `Marked by ${mark.marked_by || 'HR'}${mark.note ? `: ${mark.note}` : ''}`, note: mark.note || '', found: auto ? auto.text.join('; ') : null };
       else if (auto) c = { date, code: 'P', source: 'auto', text: auto.text.join('; ') };
-      else if (off) c = { date, code: off.kind === 'Sick' ? 'S' : 'L', source: 'leave', text: `${off.kind} leave` };
+      else if (off) c = { date, code: off.kind === 'Sick' ? 'S' : 'L', source: 'leave', text: `${off.kind} leave`, unpaid: off.kind === 'Unpaid' };
       else c = { date, code: '', source: date > today ? 'future' : 'none' };
 
       if (c.code === 'P') { totals.worked += 1; totals.shifts += auto ? auto.shifts : 1; }
       else if (c.code === 'H') { totals.worked += 0.5; totals.absent += 0.5; totals.shifts += auto ? auto.shifts : 1; }
       else if (c.code === 'A') totals.absent += 1;
-      else if (c.code === 'L') totals.leave += 1;
+      else if (c.code === 'L') { totals.leave += 1; if (c.unpaid) totals.unpaid += 1; }
       else if (c.code === 'S') { totals.leave += 1; totals.sick += 1; }
       else if (c.code === 'O') totals.off += 1;
       else if (c.source === 'none') totals.unmarked += 1;

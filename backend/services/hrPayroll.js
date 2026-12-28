@@ -51,6 +51,9 @@ const PAYE_BANDS = [
   { upto: Infinity, rate: 0.37 },
 ];
 
+// Sent with every payroll, so the screens can show how each amount came about.
+const RATES = { napsa_rate: NAPSA_RATE, napsa_cap: NAPSA_CAP, nhima_rate: NHIMA_RATE, paye_bands: PAYE_BANDS.map((b) => ({ ...b, upto: Number.isFinite(b.upto) ? b.upto : null })) };
+
 function paye(taxable) {
   let tax = 0, prev = 0, left = Math.max(0, Number(taxable) || 0);
   for (const b of PAYE_BANDS) {
@@ -130,7 +133,8 @@ function advanceInstalments(db, staffSync, period) {
 }
 
 // The month for everyone: a frozen final run if there is one, else a draft.
-function payroll(db, period) {
+const payroll = (db, period) => ({ ...monthPayroll(db, period), rates: RATES });
+function monthPayroll(db, period) {
   monthBounds(period);
   const run = db.prepare(`SELECT * FROM hr_payroll_runs WHERE period = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1`).get(period);
   if (run) {
@@ -145,6 +149,12 @@ function payroll(db, period) {
   if (submission && submission.status === 'Submitted') {
     const snap = safeJson(submission.snapshot_json) || { lines: [], unassigned: [] };
     return { period, status: 'submitted', run: null, submission: publicSubmission(submission), lines: snap.lines, unassigned: snap.unassigned || [], totals: totalsOf(snap.lines) };
+  }
+  // Approved by HQ and with Accounts: the approved figures, with whoever has been paid.
+  if (submission && submission.status === 'ToPay') {
+    const snap = safeJson(submission.snapshot_json) || { lines: [], unassigned: [] }, done = approvedLines(db, period);
+    const lines = snap.lines.map((l) => done.get(l.staff_sync_id) || l), paid = lines.filter((l) => l.paid);
+    return { period, status: 'to_pay', run: null, submission: publicSubmission(submission), lines, unassigned: snap.unassigned || [], totals: { ...totalsOf(lines), paid_people: paid.length, paid_net: r2(paid.reduce((t, l) => t + (Number(l.net) || 0), 0)) } };
   }
   const { from, to } = monthBounds(period);
   const staff = submission && submission.status === 'Approved' ? [] : db.prepare(`SELECT * FROM hr_staff WHERE deleted_at IS NULL

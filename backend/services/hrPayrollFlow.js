@@ -2,9 +2,10 @@
 //
 //   branch HR   marks attendance, prepares the month, sends it to HQ
 //                 → hr_payroll_submissions 'Submitted' (figures frozen)
-//   HQ          approves and pays   → 'Approved', or returns it with a reason
+//   HQ          approves → 'ToPay' (now with Accounts), or returns it with a reason
 //                 → 'Returned' (the branch can change it and send it again)
-//   branch HR   may take it back before HQ decides → 'Withdrawn'
+//   Accounts    pays people, together or some at a time → 'Approved' when all are paid
+//   branch HR   sees each step; may take it back before HQ decides → 'Withdrawn'
 //
 // The money leaves HQ's Cash Book and is HQ's expense: payment vouchers go in
 // HQ's book, the frozen lines in the branch's. The same goes for staff

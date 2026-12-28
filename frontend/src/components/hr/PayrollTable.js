@@ -1,13 +1,17 @@
 // One month's payroll, person by person: attendance, basic, allowances, gross,
 // NAPSA, NHIMA, PAYE, deductions, net. Used by a branch's HR page and by
 // HQ's view of a branch; each passes its own buttons (actions) and tick boxes (pick).
-import React from 'react';
+import React, { useState } from 'react';
+import { FiX } from 'react-icons/fi';
 import { kwacha } from '../../ux/hrModel';
+import Portal from '../../utils/Portal';
+import { Working } from './PayWorking';
 
 const n = (v) => (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const lines = (list, fmt) => (list || []).map(fmt).join('\n') || undefined;
 
 export default function PayrollTable({ pay, actions, pick, onShortages }) {
+  const [how, setHow] = useState(null);                 // whose pay is being explained
   const cut = pay.totals.absence > 0;
   const t = pay.totals, a = t.attendance || {};
   const sum = (k) => pay.lines.reduce((x, l) => x + (Number(l[k]) || 0), 0);
@@ -49,7 +53,7 @@ export default function PayrollTable({ pay, actions, pick, onShortages }) {
                 </td>
                 <td className={`r k-num${other > 0 ? ' k-hr-neg' : ''}`}
                   title={[lines(d.advances, (x) => `${x.kind} ${x.date}: ${kwacha(x.instalment)} this month, ${kwacha(x.remaining_before - x.instalment)} left after`), lines(d.other_deductions, (x) => `Deduction${x.note ? ` — ${x.note}` : ''}: ${kwacha(x.amount)}`)].filter(Boolean).join('\n') || undefined}>{n(other)}</td>
-                <td className={`r k-num k-hr-net${l.net < 0 ? ' k-hr-neg' : ''}`}>{n(l.net)}</td>
+                <td className={`r k-num k-hr-net${l.net < 0 ? ' k-hr-neg' : ''}`}><button type="button" className="k-hr-link" onClick={() => setHow(l)} title="See how this was worked out">{n(l.net)}</button></td>
                 {actions && <td className="r k-hr-act"><div className="k-sup-actions">{actions(l)}</div></td>}
               </tr>
             );
@@ -64,6 +68,15 @@ export default function PayrollTable({ pay, actions, pick, onShortages }) {
           <td className="r k-num">{n(t.advance + t.other_deductions)}</td><td className="r k-num">{n(t.net)}</td>{actions && <td className="k-hr-act" />}
         </tr></tfoot>
       </table>
+      {how && (
+        <Portal>
+          <div className="k-sup-overlay" role="dialog" aria-modal="true" aria-label={`How ${how.name}'s pay is worked out`} onKeyDown={(e) => { if (e.key === 'Escape') setHow(null); }}>
+            <div className="k-sup-modal">
+              <header className="k-sup-modal-head"><h3>{how.name}: how the pay is worked out</h3><button type="button" onClick={() => setHow(null)} aria-label="Close" autoFocus><FiX /></button></header>
+              <div className="k-sup-modal-body"><Working line={how} rates={pay.rates} /></div>
+            </div>
+          </div>
+        </Portal>)}
     </div>
   );
 }

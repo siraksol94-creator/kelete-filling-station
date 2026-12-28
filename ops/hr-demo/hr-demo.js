@@ -35,7 +35,9 @@ function portFree() {
     process.exit(2);
   }
   if (process.argv.includes('--reset')) fs.rmSync(DIR, { recursive: true, force: true });
-  const fresh = !fs.existsSync(path.join(DIR, 'ready'));
+  // Demo data made by an older version is made again.
+  const DATA_VERSION = 'accounts-1', ready = path.join(DIR, 'ready');
+  const fresh = !fs.existsSync(ready) || fs.readFileSync(ready, 'utf8') !== DATA_VERSION;
   if (fresh) fs.rmSync(DIR, { recursive: true, force: true });   // half-made last time
   fs.mkdirSync(DIR, { recursive: true });
   const secret = path.join(DIR, 'jwt-secret');
@@ -53,7 +55,7 @@ function portFree() {
   const { registerTenant, isRegistered } = require(path.join(BACKEND, 'config/masterDb'));
   if (!isRegistered(SLUG)) registerTenant(SLUG, 'Kelete Lumumba Road', 'demo@test.local');
   const branch = require(path.join(BACKEND, 'config/tenantDb')).getTenantDb(SLUG);
-  if (fresh) { await seed(hq, branch); fs.writeFileSync(path.join(DIR, 'ready'), new Date().toISOString()); }
+  if (fresh) { await seed(hq, branch); fs.writeFileSync(ready, DATA_VERSION); }
 
   http.createServer((req, res) => {
     // The screens pass on the address the person typed; anything.localhost is that branch.
@@ -65,7 +67,8 @@ function portFree() {
     console.log(`\n  *** PAYROLL DEMO, invented data: ${DIR} ***\n`);
     console.log('  1. Branch HR    http://lumumba.localhost:3000   hr@test.local');
     console.log('  2. Head Office  http://localhost:3000           hq@test.local');
-    console.log(`     Password for both: ${PASSWORD}\n`);
+    console.log('  3. Accounts     http://localhost:3000           accounts@test.local');
+    console.log(`     Password for all three: ${PASSWORD}\n`);
     console.log('  Close this window to stop the demo.\n');
   });
 })().catch((e) => { console.error(e); process.exit(1); });
@@ -87,6 +90,7 @@ async function seed(hq, branch) {
   };
   const hqUser = setup(hq, 'Kelete Investment HQ', 'demo-hq');
   hqUser('hq@test.local', 'Head Office', 'Administrator', 'Administrator', ['All']);
+  hqUser('accounts@test.local', 'Alice', 'Tembo', 'Staff', ['HRPay:View', 'HRPay:Add', 'HRPay:Edit']);
   // HQ has money to pay from.
   hq.prepare(`INSERT INTO capital_account (entry_number, date, type, amount, bank_amount, description, sync_id, tenant_id, synced, created_at, updated_at)
     VALUES ('CAP-DEMO-1', ?, 'Injection', 200000, 200000, 'Demo opening money', ?, 'demo-hq', 0, datetime('now'), datetime('now'))`).run(businessDate(), randomUUID());

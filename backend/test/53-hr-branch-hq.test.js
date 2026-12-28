@@ -12,7 +12,7 @@ const { businessDate } = require('../config/businessTime');
 const TODAY = businessDate();
 const PERIOD = TODAY.slice(0, 7);
 const FIRST = `${PERIOD}-01`;
-let app, bdb, hqStaff, hrToken, plainToken, viewer, approver;
+let app, bdb, hqStaff, hrToken, plainToken, viewer, approver, accounts;
 const ok = (r, what) => { assert.ok(r.status < 300, `${what}: ${r.status} ${r.text}`); return r.body; };
 const at = (host, token) => (m, url, body) => app.request(m, `/api${url}`, { token, body, headers: { 'X-Tenant': host } });
 let branch, hq;
@@ -30,11 +30,13 @@ before(async () => {
   await createUser(bdb, { email: 'mary', role: 'Staff', first: 'Mary', last: 'Phiri', permissions: ['HR:View', 'HR:Add', 'HR:Edit', 'HR:Delete'] });
   await createUser(bdb, { email: 'joseph', role: 'Cashier', first: 'Joseph', last: 'Banda', permissions: ['Fuel:View'] });
   await createUser(app.db, { email: 'finance', role: 'Staff', permissions: ['HRApprove:View', 'HRApprove:Edit'] });
+  await createUser(app.db, { email: 'accounts', role: 'Staff', first: 'Alice', last: 'Accounts', permissions: ['HRPay:View', 'HRPay:Edit'] });
   await createUser(app.db, { email: 'looker', role: 'Staff', permissions: ['HRApprove:View'] });
   const login = async (host, email) => ok(await at(host)('POST', '/auth/login', { email, password: PASSWORD }), `login ${email}`).token;
   hrToken = await login('lumumba.keletezm.com', 'mary');
   plainToken = await login('lumumba.keletezm.com', 'joseph');
   approver = at('keletezm.com', await login('keletezm.com', 'finance'));
+  accounts = at('keletezm.com', await login('keletezm.com', 'accounts'));
   viewer = at('keletezm.com', await login('keletezm.com', 'looker'));
   branch = at('lumumba.keletezm.com', hrToken);
   hq = at('keletezm.com', hqStaff.tokens.owner);
@@ -90,7 +92,7 @@ test('absence shows on the payroll but does not touch pay until HR approves an a
   assert.ok(s);
 });
 
-test('an advance is only a request until HQ approves it; then HQ pays it', async () => {
+test('an advance is only a request until HQ approves it; then Accounts pays it', async () => {
   const s = await people();
   const body = { staff_sync_id: s['Joseph Banda'].sync_id, amount: 1000, instalments: 2, start_period: PERIOD, reason: 'School fees' };
   assert.equal((await branch('POST', '/hr/advances', { ...body, reason: '' })).status, 400);
@@ -102,8 +104,14 @@ test('an advance is only a request until HQ approves it; then HQ pays it', async
   assert.equal(list.advances.length, 1);
   assert.equal(list.advances[0].branch_slug, 'lumumba');
   assert.equal((await viewer('POST', `/hq/payroll/advances/lumumba/${a.sync_id}/approve`, { force_overdraw: true })).status, 403, 'View may not decide');
-  assert.equal((await approver('POST', `/hq/payroll/advances/lumumba/${a.sync_id}/approve`, { paid_from: 'Bank' })).status, 409, 'HQ has no money: warned first');
-  ok(await approver('POST', `/hq/payroll/advances/lumumba/${a.sync_id}/approve`, { paid_from: 'Bank', force_overdraw: true }), 'approve');
+  assert.equal((await accounts('POST', `/hq/payroll/advances/lumumba/${a.sync_id}/pay`, { force_overdraw: true })).status, 409, 'not before it is approved');
+  assert.equal((await accounts('POST', `/hq/payroll/advances/lumumba/${a.sync_id}/approve`, {})).status, 403, 'Accounts does not approve');
+  ok(await approver('POST', `/hq/payroll/advances/lumumba/${a.sync_id}/approve`, {}), 'approve');
+  assert.equal(cashBook().length, 0, 'approving moves no money');
+  assert.equal((await branch('DELETE', `/hr/advances/${a.sync_id}`)).status, 403);
+  assert.equal((await approver('POST', `/hq/payroll/advances/lumumba/${a.sync_id}/pay`, { force_overdraw: true })).status, 403, 'the approver does not pay');
+  assert.equal((await accounts('POST', `/hq/payroll/advances/lumumba/${a.sync_id}/pay`, { paid_from: 'Bank' })).status, 409, 'HQ has no money: warned first');
+  ok(await accounts('POST', `/hq/payroll/advances/lumumba/${a.sync_id}/pay`, { paid_from: 'Bank', force_overdraw: true }), 'pay');
   assert.equal((await approver('POST', `/hq/payroll/advances/lumumba/${a.sync_id}/approve`, { force_overdraw: true })).status, 409, 'not twice');
   assert.deepEqual(cashBook().map((v) => [v.category, v.amount]), [['Staff advances', 1000]]);
   assert.equal(branchVouchers(), 0);
@@ -159,7 +167,7 @@ test('sending freezes the month; the branch can take it back; HQ can return it w
   sentNet = p.totals.net;
 });
 
-test('HQ sees attendance and figures, can approve an absence deduction, then approves and pays from HQ', async () => {
+test('HQ sees attendance and figures, can approve an absence deduction, then approves; Accounts pays from HQ', async () => {
   const before = cashBook().length;
   const list = ok(await viewer('GET', `/hq/payroll/${PERIOD}`), 'list');
   assert.equal(list.branches.find((b) => b.slug === 'lumumba').state, 'waiting');
@@ -176,10 +184,29 @@ test('HQ sees attendance and figures, can approve an absence deduction, then app
   assert.equal(d.totals.net, sentNet);
 
   assert.equal((await approver('POST', `/hq/payroll/lumumba/${PERIOD}/approve`, { net: sentNet + 1, force_overdraw: true })).status, 409, 'must approve the figures on screen');
-  assert.equal((await approver('POST', `/hq/payroll/lumumba/${PERIOD}/approve`, { net: sentNet, paid_from: 'Bank' })).status, 409, 'overdraw warned');
-  d = ok(await approver('POST', `/hq/payroll/lumumba/${PERIOD}/approve`, { net: sentNet, paid_from: 'Bank', force_overdraw: true }), 'approve');
-  assert.equal(d.state, 'approved');
-  assert.equal((await approver('POST', `/hq/payroll/lumumba/${PERIOD}/approve`, { net: sentNet, force_overdraw: true })).status, 409, 'never paid twice');
+  const url = (x) => `/hq/payroll/lumumba/${PERIOD}/${x}`;
+  assert.equal((await accounts('POST', url('approve'), { net: sentNet })).status, 403, 'Accounts does not approve');
+  assert.equal((await accounts('POST', url('pay'), { net: sentNet, force_overdraw: true })).status, 409, 'nothing is paid before HQ approves');
+  d = ok(await approver('POST', url('approve'), { net: sentNet }), 'approve');
+  assert.equal(d.state, 'accounts'); assert.equal(d.totals.net, sentNet);
+  assert.equal(cashBook().length, before, 'approving moves no money');
+  let seen = ok(await branch('GET', `/hr/payroll/${PERIOD}`), 'branch');
+  assert.deepEqual([seen.submission.status, seen.totals.paid_people, seen.totals.net], ['ToPay', 0, sentNet], 'the branch sees it is with Accounts');
+  assert.equal((await branch('POST', `/hr/payroll/${PERIOD}/withdraw`)).status, 409);
+  assert.equal((await approver('POST', url('approve'), { net: sentNet })).status, 409, 'not approved twice');
+  assert.equal((await approver('POST', url('pay'), { net: sentNet, force_overdraw: true })).status, 403, 'the approver does not pay');
+  assert.equal((await accounts('POST', url('pay'), { net: sentNet, paid_from: 'Bank' })).status, 409, 'overdraw warned');
+  // One person first, then the rest.
+  const one = line(d, 'Daniel Sakala');
+  d = ok(await accounts('POST', url('pay'), { staff_sync_ids: [daniel], net: one.net, paid_from: 'Bank', force_overdraw: true }), 'pay one');
+  assert.equal(d.state, 'accounts'); assert.equal(d.totals.paid_people, 1); assert.equal(d.totals.net, sentNet);
+  assert.equal((await accounts('POST', url('pay'), { staff_sync_ids: [daniel], net: one.net, force_overdraw: true })).status, 409, 'never paid twice');
+  assert.equal((await accounts('POST', url('remit'), { kind: 'NAPSA', force_overdraw: true })).status, 409, 'NAPSA waits for everybody');
+  seen = ok(await branch('GET', `/hr/payroll/${PERIOD}`), 'branch'); assert.equal(seen.totals.paid_people, 1);
+  assert.equal((await approver('POST', url('undo'), { reason: 'x y' })).status, 403, 'someone is paid: Administrators only');
+  d = ok(await accounts('POST', url('pay'), { net: Math.round((sentNet - one.net) * 100) / 100, paid_from: 'Bank', force_overdraw: true }), 'pay the rest');
+  assert.equal(d.state, 'approved'); assert.equal(d.submission.paid_by, 'Alice Accounts');
+  assert.equal((await accounts('POST', url('pay'), { net: sentNet, force_overdraw: true })).status, 409);
 
   const v = cashBook().filter((x) => x.category === 'Salaries');
   assert.equal(cashBook().length, before + 3);
@@ -201,7 +228,7 @@ test('the branch sees it is approved, by whom, and nothing can change', async ()
 });
 
 test('NAPSA is paid from HQ; an approval can only be undone by an Administrator, after that', async () => {
-  const d = ok(await approver('POST', `/hq/payroll/lumumba/${PERIOD}/remit`, { kind: 'NAPSA', paid_from: 'Bank', force_overdraw: true }), 'remit');
+  const d = ok(await accounts('POST', `/hq/payroll/lumumba/${PERIOD}/remit`, { kind: 'NAPSA', paid_from: 'Bank', force_overdraw: true }), 'remit');
   const n = d.remittances.kinds.find((k) => k.kind === 'NAPSA');
   assert.equal(n.total, Math.round(d.totals.napsa * 200) / 100);
   assert.ok(cashBook().some((v) => v.category === 'NAPSA' && v.amount === n.total));
@@ -227,4 +254,21 @@ test('a till cannot push an approval, nor overwrite HQ\'s decision', async () =>
     assert.equal(bdb.prepare('SELECT status FROM hr_payroll_submissions WHERE sync_id = ?').get(row.sync_id).status, 'Submitted');
     assert.equal(bdb.prepare("SELECT COUNT(*) AS n FROM hr_payroll_submissions WHERE sync_id = 'forged'").get().n, 0);
   } else assert.ok([401, 403].includes(r.status), r.text);
+});
+
+test('days away without pay are settled before a month is sent', async () => {
+  ok(await branch('POST', `/hr/payroll/${PERIOD}/withdraw`), 'withdraw');
+  const s = await people(), joseph = s['Joseph Banda'].sync_id, url = `/hr/payroll/${PERIOD}/submit`;
+  ok(await branch('POST', '/hr/attendance', { date: FIRST, marks: [{ staff_sync_id: joseph, status: 'A' }] }), 'absent');
+  const r = await branch('POST', url, {});
+  assert.equal(r.status, 409); assert.equal(r.body.code, 'ABSENCE'); assert.match(r.body.error, /Joseph Banda/);
+  assert.equal((await branch('POST', url, { absences: [{ staff_sync_id: joseph, amount: 99999 }] })).status, 400);
+  const before = line(ok(await branch('GET', `/hr/payroll/${PERIOD}`), 'p'), 'Joseph Banda');
+  const after = line(ok(await branch('POST', url, { absences: [{ staff_sync_id: joseph, amount: 134.62 }] }), 'send'), 'Joseph Banda');
+  assert.equal(after.absence, 134.62); assert.equal(after.gross, Math.round((before.gross - 134.62) * 100) / 100); assert.ok(after.net < before.net);
+  // HQ approved, nobody paid yet: whoever approves may still change their mind.
+  const d = ok(await approver('GET', `/hq/payroll/lumumba/${PERIOD}`), 'detail');
+  ok(await approver('POST', `/hq/payroll/lumumba/${PERIOD}/approve`, { net: d.totals.net }), 'approve');
+  ok(await approver('POST', `/hq/payroll/lumumba/${PERIOD}/undo`, { reason: 'Look again' }), 'undo');
+  assert.equal(ok(await branch('GET', `/hr/payroll/${PERIOD}`), 'p').submission.status, 'Returned');
 });

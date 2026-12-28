@@ -675,5 +675,19 @@ module.exports = [
       add('hr_remittances', [['paid_book', 'TEXT']]);
     },
   },
+  {
+    version: 31,
+    name: 'hr_accounts_pays',
+    // 2026-12-28 — HQ approves, then Accounts pays: hr_payroll_submissions.status
+    // is 'ToPay' in between and 'Approved' once everybody is paid.
+    up(db) {
+      const add = (table, cols) => {
+        const have = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+        if (!have.length) return;
+        for (const [name, type] of cols) if (!have.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+      };
+      add('hr_payroll_submissions', [['paid_by', 'TEXT'], ['paid_at', 'TEXT']]);
+      add('hr_advances', [['paid_by', 'TEXT']]);
+    },
+  },
 ];
-

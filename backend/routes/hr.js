@@ -101,7 +101,7 @@ const paidLine = (staffSync, period) => approvedLines(db, period).get(staffSync)
 const withHq = (period) => {
   const s = latestSubmission(db, period);
   if (s && s.status === 'Submitted') return `${period} has been sent to HQ. Take it back first to change it.`;
-  if (s && s.status === 'Approved') return `${period} has been approved by HQ and can no longer change.`;
+  if (s && ['ToPay', 'Approved'].includes(s.status)) return `${period} has been approved by HQ and can no longer change.`;
   return null;
 };
 const lockedFor = (staffSync, period) => {
@@ -328,15 +328,31 @@ router.post('/payroll/:period/submit', wrap((req, res) => {
   if (noSalary.length && !req.body?.allow_zero) {
     return fail(res, 409, `No salary is set for ${noSalary.map((l) => l.name).join(', ')}. Set it on the Staff tab, or send anyway.`);
   }
-  flow.insertInto(db, 'hr_payroll_submissions', { ...stamp(req), period, status: 'Submitted', submitted_by: who(req), submitted_at: new Date().toISOString(),
+  // Time away without pay must be settled before HQ sees the figures. HR says
+  // how much to take off each person, 0 for nothing: absences [{ staff_sync_id, amount }].
+  const daysOff = (l) => (l.details?.attendance?.absent || 0) + (l.details?.attendance?.unpaid || 0);
+  const open = lines.filter((l) => daysOff(l) > 0 && !(l.absence > 0));
+  const decided = Array.isArray(req.body?.absences) ? new Map(req.body.absences.map((x) => [x.staff_sync_id, r2(x.amount)])) : new Map();
+  const left = open.filter((l) => !decided.has(l.staff_sync_id));
+  if (left.length) return res.status(409).json({ code: 'ABSENCE', error: `Decide what to take off for days away: ${left.map((l) => l.name).join(', ')}.` });
+  const bad = open.find((l) => !(decided.get(l.staff_sync_id) >= 0) || decided.get(l.staff_sync_id) > l.basic);
+  if (bad) return fail(res, 400, `${bad.name}: between K0 and the basic salary (K${bad.basic.toFixed(2)}).`);
+  db.transaction(() => {
+    for (const l of open) {
+      const amount = decided.get(l.staff_sync_id), n = daysOff(l);
+      if (amount > 0) insert('hr_adjustments', { ...stamp(req), staff_sync_id: l.staff_sync_id, period, kind: ABSENCE_KIND, amount, note: `${n} ${n === 1 ? 'day' : 'days'} away without pay`, created_by: who(req) });
+    }
+    const p = payroll(db, period);
+    flow.insertInto(db, 'hr_payroll_submissions', { ...stamp(req), period, status: 'Submitted', submitted_by: who(req), submitted_at: new Date().toISOString(),
     note: req.body?.note ? String(req.body.note).trim() : null, snapshot_json: JSON.stringify({ lines: p.lines, unassigned: p.unassigned }),
     people: p.totals.people, total_gross: p.totals.gross, total_net: p.totals.net });
+  })();
   res.status(201).json(answer(req, period));
 }));
 router.post('/payroll/:period/withdraw', wrap((req, res) => {
   const period = req.params.period;
   const s = latestSubmission(db, period);
-  if (!s || s.status !== 'Submitted') return fail(res, 409, s && s.status === 'Approved' ? 'HQ has already approved it.' : 'This month is not with HQ.');
+  if (!s || s.status !== 'Submitted') return fail(res, 409, s && ['ToPay', 'Approved'].includes(s.status) ? 'HQ has already approved it.' : 'This month is not with HQ.');
   flow.patch(db, 'hr_payroll_submissions', s.sync_id, { status: 'Withdrawn', decided_by: who(req), decided_at: new Date().toISOString() });
   res.json(answer(req, period));
 }));
@@ -630,7 +646,7 @@ router.delete('/advances/:sync', wrap((req, res) => {
   if (!a) return fail(res, 404, 'Not found.');
   const repaid = db.prepare('SELECT COUNT(*) AS n FROM hr_advance_repayments WHERE advance_sync_id = ? AND deleted_at IS NULL').get(a.sync_id).n;
   if (repaid) return fail(res, 409, 'Repayments have already been taken from pay; it cannot be deleted.');
-  if (flow.isBranchBook(req) && a.status === 'Approved') return fail(res, 403, 'HQ approved and paid this. Only HQ can undo it.');
+  if (flow.isBranchBook(req) && ['ToPay', 'Approved'].includes(a.status)) return fail(res, 403, 'HQ approved this. Only HQ can undo it.');
   db.transaction(() => {
     cancelVoucher(db, req, a.pv_sync_id, `HR: ${String(a.kind || 'advance').toLowerCase()} removed`);
     softDelete('hr_advances', a.sync_id);

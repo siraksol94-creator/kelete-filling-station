@@ -7,22 +7,23 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { FiUsers, FiArrowLeft, FiChevronRight, FiCheckCircle, FiCornerUpLeft, FiEye, FiPrinter, FiRotateCcw, FiUserX, FiX } from 'react-icons/fi';
 import {
-  hqPayrollList, hqPayrollBranch, hqPayrollApprove, hqPayrollReturn, hqPayrollUndo, hqPayrollAbsence, hqPayrollRemit, hqPayrollUndoRemit,
-  hrPayroll, hqAdvanceApprove, hqAdvanceDecline, hqAdvanceUndo,
+  hqPayrollList, hqPayrollBranch, hqPayrollApprove, hqPayrollPay, hqPayrollReturn, hqPayrollUndo, hqPayrollAbsence, hqPayrollRemit, hqPayrollUndoRemit,
+  hrPayroll, hqAdvanceApprove, hqAdvancePay, hqAdvanceDecline, hqAdvanceUndo,
 } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { PageHero, useDialog } from '../ux/ForecourtKit';
 import { businessToday } from '../utils/businessDate';
-import { periodLabel, shiftPeriod, kwacha, fullPayrollHtml, payslipsHtml, bankListHtml, stamp, suggestAbsence, dayLabel } from '../ux/hrModel';
+import { periodLabel, shiftPeriod, kwacha, fullPayrollHtml, payslipsHtml, bankListHtml, stamp, suggestAbsence, dayLabel, daysAway } from '../ux/hrModel';
 import PayrollTable, { PayrollTotals } from '../components/hr/PayrollTable';
 import Attendance from '../components/hr/Attendance';
+import PayProgress from '../components/hr/PayProgress';
 import PrintPreview from '../components/hr/PrintPreview';
 import HR from './HR';
 import Portal from '../utils/Portal';
 
 const errText = (e, fallback) => e?.response?.data?.error || fallback;
 const STATE = {
-  waiting: ['Waiting for you', 'is-draft'], approved: ['Approved', 'is-final'], returned: ['Returned', 'is-returned'],
+  waiting: ['Waiting for approval', 'is-draft'], accounts: ['With Accounts', 'is-draft'], approved: ['Paid', 'is-final'], returned: ['Returned', 'is-returned'],
   not_sent: ['Not sent yet', ''], error: ['Could not be read', 'is-returned'],
 };
 const Badge = ({ state }) => <span className={`k-hr-badge ${STATE[state][1]}`} style={STATE[state][1] ? undefined : { background: '#f1f5f9', border: '1px solid #cbd5e1', color: '#334155' }}>{STATE[state][0]}</span>;
@@ -55,6 +56,7 @@ function Worker({ w, days, line, period, onSlip, onClose }) {
 export default function HqPayroll() {
   const { user, hasPermission, hasPageAccess, isAllAccess } = useAuth();
   const isAdmin = user?.role === 'Administrator';
+  const mayPay = isAllAccess() || ['HRPay', 'HRPay:Add', 'HRPay:Edit'].some((p) => hasPermission(p));
   const mayDecide = isAllAccess() || ['HRApprove', 'HRApprove:Add', 'HRApprove:Edit'].some((p) => hasPermission(p));
   const [dialog, ui] = useDialog();
   const [period, setPeriod] = useState(businessToday().slice(0, 7));
@@ -66,12 +68,14 @@ export default function HqPayroll() {
   const [tab, setTab] = useState('payroll');
   const [own, setOwn] = useState(null);             // Head Office's own payroll
   const [worker, setWorker] = useState(null);
-  const seesBranches = hasPageAccess('HRApprove');
+  const seesBranches = hasPageAccess('HRApprove', 'HRPay');
   const seesOwn = hasPageAccess('HR');
   const [one, setOne] = useState(null);
   const [from, setFrom] = useState('Bank');
   const [date, setDate] = useState(businessToday());
   const [busy, setBusy] = useState(false);
+  const [picked, setPicked] = useState([]);         // whom Accounts is about to pay; nobody ticked: everybody
+  useEffect(() => { setPicked([]); }, [slug, period]);
   const [preview, setPreview] = useState(null);
 
   const loadList = useCallback(async () => {
@@ -95,6 +99,7 @@ export default function HqPayroll() {
     setBusy(true);
     const attempt = async (force) => {
       const r = await fn(force);
+      setPicked([]);
       if (r?.data?.branch) setOne(r.data);
       else if (slug) setOne((await hqPayrollBranch(slug, period)).data);
       await loadList();
@@ -115,21 +120,29 @@ export default function HqPayroll() {
   };
   const fromLabel = from === 'Mobile money' ? 'Mobile Money' : from;
 
+  const due = (one?.lines || []).filter((l) => !l.paid), chosen = picked.length ? due.filter((l) => picked.includes(l.staff_sync_id)) : due;
+  const dueNet = Math.round(chosen.reduce((t, l) => t + Math.max(0, l.net), 0) * 100) / 100;
+  const count = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
+  // Absence nobody has settled is shown before approving.
   const approve = async () => {
-    const due = one.lines.filter((l) => !l.paid);
-    if (!(await ui.confirm({ title: `Approve and pay ${one.branch.name}?`, text: `${kwacha(due.reduce((t, l) => t + Math.max(0, l.net), 0))} to ${due.length} ${due.length === 1 ? 'person' : 'people'} for ${periodLabel(period)}, from HQ ${fromLabel}. It is recorded in HQ's Cash Book as an HQ expense.`, okLabel: 'Approve and pay' }))) return;
-    await run((force) => hqPayrollApprove(one.branch.slug, period, { submission: one.submission.sync_id, net: one.totals.net, paid_from: from, date, force_overdraw: force }), 'Not approved');
+    const open = one.lines.filter((l) => !l.paid && daysAway(l) > 0 && !(l.absence > 0)).map((l) => l.name);
+    if (!(await ui.confirm({ title: `Approve ${one.branch.name}'s payroll?`, text: `${kwacha(one.totals.net)} for ${count(due.length)}, ${periodLabel(period)}. It goes to Accounts, who pay it. No money moves yet.${open.length ? ` Nothing is taken off for days away for ${open.join(', ')}.` : ''}`, okLabel: 'Approve and send to Accounts' }))) return;
+    await run(() => hqPayrollApprove(one.branch.slug, period, { submission: one.submission.sync_id, net: one.totals.net }), 'Not approved');
+  };
+  const payPeople = async () => {
+    if (!(await ui.confirm({ title: `Pay ${count(chosen.length)} at ${one.branch.name}?`, text: `${kwacha(dueNet)} for ${periodLabel(period)}, from HQ ${fromLabel}, dated ${date}. It is recorded in HQ's Cash Book, and the branch sees that they are paid.`, okLabel: `Pay ${kwacha(dueNet)}` }))) return;
+    await run((force) => hqPayrollPay(one.branch.slug, period, { net: dueNet, staff_sync_ids: picked.length ? chosen.map((l) => l.staff_sync_id) : undefined, paid_from: from, date, force_overdraw: force }), 'Not paid');
   };
   const sendBack = async () => {
     const reason = await ui.prompt({ title: `Return to ${one.branch.name}?`, text: 'The branch HR sees your reason, fixes it and sends it again.', label: 'What needs fixing', minLength: 3 });
     if (reason) await run(() => hqPayrollReturn(one.branch.slug, period, reason), 'Not returned');
   };
   const undo = async () => {
-    const reason = await ui.prompt({ title: `Undo ${one.branch.name}'s approval?`, text: "HQ's payments for it are cancelled in the Cash Book and the payroll goes back to the branch.", label: 'Reason', minLength: 3 });
+    const reason = await ui.prompt({ title: `Undo ${one.branch.name}'s approval?`, text: "The payroll goes back to the branch. Anything already paid is cancelled in HQ's Cash Book.", label: 'Reason', minLength: 3 });
     if (reason) await run(() => hqPayrollUndo(one.branch.slug, period, reason), 'Not undone');
   };
   const absence = async (l) => {
-    const days = l.details?.attendance?.absent || 0;
+    const days = daysAway(l);
     const v = await ui.prompt({ title: `Absence · ${l.name}`, text: `${days} ${days === 1 ? 'day' : 'days'} absent. Basic ${kwacha(l.basic)} ÷ 26 × ${days} = ${kwacha(suggestAbsence(l.basic, days))}. Enter the amount to take off pay, or 0 for nothing.`, label: 'Amount (K)', defaultValue: String(l.absence > 0 ? l.absence : suggestAbsence(l.basic, days)) });
     if (v === null || v === undefined) return;
     if (!/^\d+(\.\d{1,2})?$/.test(String(v).trim())) { await ui.alert({ title: 'Not changed', text: 'Enter an amount in Kwacha, such as 134.62.' }); return; }
@@ -144,13 +157,16 @@ export default function HqPayroll() {
     if (await ui.confirm({ title: `Undo ${k.kind}?`, text: `The payment ${k.paid.pv_number || ''} is cancelled in HQ's Cash Book.`, okLabel: 'Undo', danger: true })) await run(() => hqPayrollUndoRemit(one.branch.slug, period, k.kind), 'Not undone');
   };
   const payAdvance = async (a) => {
-    if (await ui.confirm({ title: `Pay ${a.name} an advance?`, text: `${kwacha(a.amount)} from HQ ${fromLabel}, dated ${date}. It comes back from pay over ${a.instalments} ${a.instalments === 1 ? 'month' : 'months'} from ${periodLabel(a.start_period)}.`, okLabel: 'Approve and pay' })) {
-      await run((force) => hqAdvanceApprove(a.branch_slug, a.sync_id, { paid_from: from, date, force_overdraw: force }), 'Not approved');
+    if (await ui.confirm({ title: `Pay ${a.name} an advance?`, text: `${kwacha(a.amount)} from HQ ${fromLabel}, dated ${date}. It comes back from pay over ${a.instalments} ${a.instalments === 1 ? 'month' : 'months'} from ${periodLabel(a.start_period)}.`, okLabel: `Pay ${kwacha(a.amount)}` })) {
+      await run((force) => hqAdvancePay(a.branch_slug, a.sync_id, { paid_from: from, date, force_overdraw: force }), 'Not paid');
     }
+  };
+  const approveAdvance = async (a) => {
+    if (await ui.confirm({ title: `Approve ${a.name}'s advance?`, text: `${kwacha(a.amount)}. Accounts pays it next. It comes back from pay over ${a.instalments} ${a.instalments === 1 ? 'month' : 'months'} from ${periodLabel(a.start_period)}.`, okLabel: 'Approve' })) await run(() => hqAdvanceApprove(a.branch_slug, a.sync_id), 'Not approved');
   };
   const declineAdvance = async (a) => {
     const reason = await ui.prompt({ title: `Decline ${a.name}'s advance?`, text: 'The branch HR sees your reason.', label: 'Reason', minLength: 3 });
-    if (reason) await run(() => hqAdvanceDecline(a.branch_slug, a.sync_id, reason), 'Not declined');
+    if (reason) await run(() => hqAdvanceDecline(a.branch_slug, a.sync_id, reason, a.status === 'ToPay'), 'Not declined');
   };
 
   const undoAdvance = async (a) => {
@@ -158,6 +174,7 @@ export default function HqPayroll() {
   };
 
   const waiting = (list?.branches || []).filter((b) => b.state === 'waiting').length;
+  const toPay = (list?.branches || []).filter((b) => b.state === 'accounts').length;
   const asked = list?.advances?.length || 0;
   const business = one?.branch?.name;
 
@@ -194,9 +211,9 @@ export default function HqPayroll() {
     return (
       <div className="page-content k-hr">
         {dialog}
-        <PageHero icon={<FiUsers />} title="HR & Payroll" subtitle="Click a branch to see its workers, check its payroll and approve the money." />
+        <PageHero icon={<FiUsers />} title="HR & Payroll" subtitle="Click a branch to see its workers, check its payroll, approve it and pay." />
         <div className="k-hr-bar">{month}
-          {list?.branches && seesBranches && <span className="k-sup-sub">{[waiting ? `${waiting} ${waiting === 1 ? 'payroll' : 'payrolls'} waiting for approval` : 'No payroll is waiting', asked ? `${asked} ${asked === 1 ? 'advance' : 'advances'} waiting` : null].filter(Boolean).join(' · ')}</span>}
+          {list?.branches && seesBranches && <span className="k-sup-sub">{[waiting ? `${waiting} ${waiting === 1 ? 'payroll' : 'payrolls'} waiting for approval` : null, toPay ? `${toPay} for Accounts to pay` : null, !waiting && !toPay ? 'No payroll is waiting' : null, asked ? `${asked} ${asked === 1 ? 'advance' : 'advances'} waiting` : null].filter(Boolean).join(' · ')}</span>}
         </div>
         {list?.error && <p className="k-hr-error" role="alert">{list.error}</p>}
         {!list ? <div className="k-sup-empty">Loading…</div> : (
@@ -205,7 +222,7 @@ export default function HqPayroll() {
               <thead><tr><th>Branch</th><th>Payroll</th><th className="r">Workers</th><th>Sent to HQ</th><th className="r">Gross pay</th><th className="r">Net pay</th><th className="r">Advances<br />waiting</th><th aria-label="Open" /></tr></thead>
               <tbody>
                 {(list.branches || []).map((b) => {
-                  const sent = ['waiting', 'approved'].includes(b.state), t = b.totals || {}, adv = (list.advances || []).filter((a) => a.branch_slug === b.slug).length;
+                  const sent = ['waiting', 'accounts', 'approved'].includes(b.state), t = b.totals || {}, adv = (list.advances || []).filter((a) => a.branch_slug === b.slug).length;
                   return row(b.slug, b.name, b.error || 'Branch', <Badge state={b.state} />, t.people ?? '—',
                     sent && b.submission ? `${stamp(b.submission.submitted_at)} by ${b.submission.submitted_by}` : '—', sent ? kwacha(t.gross) : '—', sent ? kwacha(t.net) : '—', adv || '—');
                 })}
@@ -220,11 +237,11 @@ export default function HqPayroll() {
 
   // ── One branch ────────────────────────────────────────────────────────────
   const adv = (l) => (l || []).filter((a) => a.branch_slug === slug);
-  const askedHere = adv(list?.advances), paidHere = adv(list?.paid_advances);
+  const askedHere = adv(list?.advances).filter((a) => a.status === 'Requested'), advToPay = adv(list?.advances).filter((a) => a.status === 'ToPay'), paidHere = adv(list?.paid_advances);
   const lineOf = (id) => one?.lines?.find((l) => l.staff_sync_id === id);
   const daysOf = (id) => one?.attendance?.rows.find((r) => r.staff_sync_id === id)?.totals;
   const workers = one?.staff ? [...one.staff].sort((a, b) => (b.status === 'Active') - (a.status === 'Active') || a.name.localeCompare(b.name)) : [];
-  const canPay = mayDecide && one && (one.state === 'waiting' || askedHere.length > 0 || (one.state === 'approved' && one.remittances.kinds.some((k) => !k.paid && k.total > 0)));
+  const canPay = mayPay && one && (one.state === 'accounts' || advToPay.length > 0 || (one.state === 'approved' && one.remittances.kinds.some((k) => !k.paid && k.total > 0)));
   const slip = (l) => setPreview({ title: `Payslip · ${l.name}`, html: payslipsHtml([l], { business, period, staff: one.staff, final: !!l.paid }) });
   return (
     <div className="page-content k-hr">
@@ -232,8 +249,7 @@ export default function HqPayroll() {
       <div className="k-hr-back"><button type="button" className="btn" onClick={() => setSlug('')}><FiArrowLeft /> All branches</button></div>
       <div className="k-hr-bar">
         <div className="k-hr-month"><h2 className="k-hr-title">{business || 'Loading…'}</h2>{one?.state && <Badge state={one.state} />}
-          {one?.state === 'approved' && one.submission && <span className="k-sup-sub">{stamp(one.submission.decided_at)}, by {one.submission.decided_by}</span>}
-          {one?.state === 'waiting' && <span className="k-sup-sub">Sent {stamp(one.submission.submitted_at)} by {one.submission.submitted_by}</span>}</div>
+</div>
         {month}
       </div>
       {one?.error && <p className="k-hr-error" role="alert">{one.error}</p>}
@@ -241,7 +257,7 @@ export default function HqPayroll() {
         <>
           <div className="k-hr-bar">
             <div className="k-sup-chips" role="tablist" aria-label={business}>
-              {[['payroll', 'Payroll'], ['workers', `Workers (${workers.filter((w) => w.status === 'Active').length})`], ['attendance', 'Attendance'], ['advances', `Advances${askedHere.length ? ` (${askedHere.length} waiting)` : ''}`]].map(([k, label]) => (
+              {[['payroll', 'Payroll'], ['workers', `Workers (${workers.filter((w) => w.status === 'Active').length})`], ['attendance', 'Attendance'], ['advances', `Advances${askedHere.length + advToPay.length ? ` (${askedHere.length + advToPay.length} waiting)` : ''}`]].map(([k, label]) => (
                 <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>
               ))}
             </div>
@@ -253,19 +269,28 @@ export default function HqPayroll() {
               <div className="k-hr-actions" style={{ marginBottom: 14, justifyContent: 'flex-end' }}>
                 <button type="button" className="btn" disabled={!one.lines.length} onClick={() => setPreview({ title: `Payroll · ${business}`, html: fullPayrollHtml(one, { business, period, staff: one.staff, final: one.state === 'approved' }) })}><FiEye /> View payroll</button>
                 {one.state === 'approved' && <button type="button" className="btn" onClick={() => setPreview({ title: `Payslips · ${business}`, html: payslipsHtml(one.lines, { business, period, staff: one.staff, final: true }) })}><FiEye /> View payslips</button>}
-                {['waiting', 'approved'].includes(one.state) && <button type="button" className="btn" onClick={() => setPreview({ title: `Bank list · ${business}`, html: bankListHtml(one.lines, one.staff, { business, period, paidFrom: one.submission?.paid_from || '' }) })}><FiPrinter /> Bank list</button>}
+                {['waiting', 'accounts', 'approved'].includes(one.state) && <button type="button" className="btn" onClick={() => setPreview({ title: `Bank list · ${business}`, html: bankListHtml(one.lines, one.staff, { business, period, paidFrom: one.submission?.paid_from || '' }) })}><FiPrinter /> Bank list</button>}
                 {one.state === 'waiting' && mayDecide && <button type="button" className="btn" disabled={busy} onClick={sendBack}><FiCornerUpLeft /> Return to branch</button>}
-                {one.state === 'waiting' && mayDecide && <button type="button" className="btn btn-primary" disabled={busy} onClick={approve}><FiCheckCircle /> Approve and pay {kwacha(one.totals.net)}</button>}
-                {one.submission?.status === 'Approved' && isAdmin && <button type="button" className="btn" disabled={busy} onClick={undo}><FiRotateCcw /> Undo approval</button>}
+                {one.state === 'waiting' && mayDecide && <button type="button" className="btn btn-primary" disabled={busy} onClick={approve}><FiCheckCircle /> Approve and send to Accounts</button>}
+                {one.state === 'accounts' && mayPay && <button type="button" className="btn btn-primary" disabled={busy} onClick={payPeople}><FiCheckCircle /> {picked.length ? `Pay ${picked.length} ${picked.length === 1 ? 'person' : 'people'}` : 'Pay everyone'} {kwacha(dueNet)}</button>}
+                {((one.submission?.status === 'Approved' && isAdmin) || (one.state === 'accounts' && (isAdmin || (mayDecide && !one.totals.paid_people)))) && <button type="button" className="btn" disabled={busy} onClick={undo}><FiRotateCcw /> Undo approval</button>}
               </div>
+              <PayProgress pay={one} />
+              {one.state === 'accounts' && !mayPay && <p className="k-hr-note">Approved. Accounts pays it next.</p>}
+              {one.state === 'waiting' && !mayDecide && <p className="k-hr-note">HQ has not approved this yet. You can pay it once it is approved.</p>}
               {['not_sent', 'returned'].includes(one.state) && <p className="k-hr-note">{one.state === 'returned' ? <><b>Returned:</b> {one.submission.decision_note} </> : null}The branch has not sent this month. These are its figures so far, and they can still change.</p>}
               {one.submission?.note && <p className="k-hr-note"><b>Note from branch HR:</b> {one.submission.note}</p>}
               {one.lines.length === 0 ? <div className="k-sup-empty">No staff on this payroll yet.</div> : (
                 <>
                   <PayrollTotals pay={one} />
-                  <PayrollTable pay={one} actions={(l) => (
+                  <PayrollTable pay={one} pick={one.state === 'accounts' && mayPay ? {
+                    head: <input type="checkbox" checked={picked.length > 0 && picked.length === due.length} onChange={() => setPicked(picked.length === due.length ? [] : due.map((l) => l.staff_sync_id))} aria-label="Pick everyone not yet paid" />,
+                    isPicked: (l) => picked.includes(l.staff_sync_id),
+                    cell: (l) => !l.paid && <input type="checkbox" checked={picked.includes(l.staff_sync_id)} onChange={() => setPicked((p) => (p.includes(l.staff_sync_id) ? p.filter((x) => x !== l.staff_sync_id) : [...p, l.staff_sync_id]))} aria-label={`Pick ${l.name} to pay now`} />,
+                  } : null} actions={(l) => (
                     <>
-                      {one.state === 'waiting' && mayDecide && !l.paid && (l.details?.attendance?.absent > 0 || l.absence > 0) && <button type="button" disabled={busy} onClick={() => absence(l)} title="Approve, change or remove an absence deduction"><FiUserX /> Absence</button>}
+                      {l.paid && <span className="k-hr-inline k-hr-ok" title={`${l.paid.pv_number || 'Nothing to pay'}, ${l.paid.pay_date || ''}, from HQ ${l.paid.paid_from || ''}`}><FiCheckCircle /> Paid</span>}
+                      {one.state === 'waiting' && mayDecide && !l.paid && (daysAway(l) > 0 || l.absence > 0) && <button type="button" disabled={busy} onClick={() => absence(l)} title="Approve, change or remove an absence deduction"><FiUserX /> Absence</button>}
                       <button type="button" onClick={() => slip(l)} title="See the payslip" aria-label={`Payslip for ${l.name}`}><FiEye /></button>
                     </>
                   )} />
@@ -278,7 +303,7 @@ export default function HqPayroll() {
                       <em>employee {kwacha(k.employee)}{k.employer > 0 && ` · employer ${kwacha(k.employer)}`}</em>
                       <div className="k-hr-actions" style={{ marginTop: 8 }}>
                         {k.paid ? <><em>Paid {k.paid.paid_at} · {k.paid.pv_number}</em>{isAdmin && k.paid.paid_book === 'hq' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => undoRemit(k)}><FiRotateCcw /> Undo</button>}</>
-                          : mayDecide && k.total > 0 && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => remit(k)}>Pay {k.kind}</button>}
+                          : mayPay && k.total > 0 && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => remit(k)}>Pay {k.kind}</button>}
                       </div></div>
                   ))}
                 </div>
@@ -317,9 +342,22 @@ export default function HqPayroll() {
                     <tr key={a.sync_id}><td><b>{a.name}</b><div className="k-hr-job">{a.job_title}</div></td><td>{a.kind}: {a.reason}</td>
                       <td className="r k-num">{kwacha(a.basic_salary)}</td><td className="r k-num"><b>{kwacha(a.amount)}</b></td>
                       <td className="k-sup-sub">{a.instalments} × {kwacha(a.amount / a.instalments)} from {periodLabel(a.start_period)}</td><td className="k-sup-sub">{a.created_by}, {dayLabel(a.date)}</td>
-                      <td className="r">{mayDecide && <div className="k-sup-actions"><button type="button" className="k-hr-approve" disabled={busy} onClick={() => payAdvance(a)}><FiCheckCircle /> Approve</button><button type="button" disabled={busy} onClick={() => declineAdvance(a)}>Decline</button></div>}</td></tr>
+                      <td className="r">{mayDecide && <div className="k-sup-actions"><button type="button" className="k-hr-approve" disabled={busy} onClick={() => approveAdvance(a)}><FiCheckCircle /> Approve</button><button type="button" disabled={busy} onClick={() => declineAdvance(a)}>Decline</button></div>}</td></tr>
                   ))}</tbody>
                 </table></div>
+              )}
+              {advToPay.length > 0 && (
+                <>
+                  <h3 style={{ margin: '16px 0 10px' }}>Approved, for Accounts to pay</h3>
+                  <div className="table-container k-hr-sheet"><table className="data-table k-hr-table">
+                    <thead><tr><th>Person</th><th>What for</th><th className="r">Amount</th><th>Approved by</th><th className="r">Actions</th></tr></thead>
+                    <tbody>{advToPay.map((a) => (
+                      <tr key={a.sync_id}><td><b>{a.name}</b><div className="k-hr-job">{a.job_title}</div></td><td>{a.kind}: {a.reason}</td><td className="r k-num"><b>{kwacha(a.amount)}</b></td>
+                        <td className="k-sup-sub">{a.decided_by}, {stamp(a.decided_at)}</td>
+                        <td className="r"><div className="k-sup-actions">{mayPay && <button type="button" className="k-hr-approve" disabled={busy} onClick={() => payAdvance(a)}><FiCheckCircle /> Pay</button>}{mayDecide && <button type="button" disabled={busy} onClick={() => declineAdvance(a)}>Decline</button>}</div></td></tr>
+                    ))}</tbody>
+                  </table></div>
+                </>
               )}
               {paidHere.length > 0 && (
                 <>
