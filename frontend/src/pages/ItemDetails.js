@@ -1467,36 +1467,39 @@ const ItemDetails = () => {
                       autoComplete="off"
                       style={{ fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }}
                     />
-                    {(form.extra_barcodes || []).map((bc, i) => (
-                      <div key={`extra-${i}`} style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-                        <input
-                          value={bc}
-                          disabled={hqLocked}
-                          onChange={e => {
-                            const v = e.target.value;
-                            setForm(f => ({ ...f, extra_barcodes: (f.extra_barcodes || []).map((x, j) => j === i ? v : x) }));
-                            setFormError('');
-                          }}
-                          placeholder="Extra barcode"
-                          autoComplete="off"
-                          style={{ flex: 1, fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }}
-                        />
-                        <button type="button"
-                          disabled={hqLocked}
-                          onClick={() => setForm(f => ({ ...f, extra_barcodes: (f.extra_barcodes || []).filter((_, j) => j !== i) }))}
-                          title="Remove this extra barcode"
-                          style={{ width: 36, background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: 6, cursor: hqLocked ? 'not-allowed' : 'pointer', fontSize: 14, fontWeight: 700 }}>×</button>
-                      </div>
-                    ))}
-                    {!hqLocked && (
-                      <button type="button"
-                        onClick={() => setForm(f => ({ ...f, extra_barcodes: [...(f.extra_barcodes || []), ''] }))}
-                        style={{ marginTop: 6, alignSelf: 'flex-start', padding: '4px 10px', background: '#eff6ff', color: '#1d4ed8', border: '1px dashed #93c5fd', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
-                        + Add another barcode for {form.unit || 'pcs'}
-                      </button>
-                    )}
                   </div>
                 </div>
+                {/* Extras + "add barcode" run FULL WIDTH beneath the first row
+                    (Base Unit + primary barcode) so the left column doesn't
+                    leave a blank gap. Matches Grocery's packaging card. */}
+                {(form.extra_barcodes || []).map((bc, i) => (
+                  <div key={`extra-${i}`} style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                    <input
+                      value={bc}
+                      disabled={hqLocked}
+                      onChange={e => {
+                        const v = e.target.value;
+                        setForm(f => ({ ...f, extra_barcodes: (f.extra_barcodes || []).map((x, j) => j === i ? v : x) }));
+                        setFormError('');
+                      }}
+                      placeholder="Extra barcode"
+                      autoComplete="off"
+                      style={{ flex: 1, fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5, padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: 6 }}
+                    />
+                    <button type="button"
+                      disabled={hqLocked}
+                      onClick={() => setForm(f => ({ ...f, extra_barcodes: (f.extra_barcodes || []).filter((_, j) => j !== i) }))}
+                      title="Remove this extra barcode"
+                      style={{ width: 36, background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: 6, cursor: hqLocked ? 'not-allowed' : 'pointer', fontSize: 14, fontWeight: 700 }}>×</button>
+                  </div>
+                ))}
+                {!hqLocked && (
+                  <button type="button"
+                    onClick={() => setForm(f => ({ ...f, extra_barcodes: [...(f.extra_barcodes || []), ''] }))}
+                    style={{ marginTop: 6, padding: '4px 10px', background: '#eff6ff', color: '#1d4ed8', border: '1px dashed #93c5fd', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
+                    + Add another barcode for {form.unit || 'pcs'}
+                  </button>
+                )}
                 <small style={{ display: 'block', marginTop: 8, color: '#475569' }}>
                   Any of these scans sell 1 {form.unit || 'pcs'}. Packagings below can have their own.
                 </small>
