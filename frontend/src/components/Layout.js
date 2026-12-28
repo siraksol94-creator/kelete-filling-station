@@ -1442,7 +1442,7 @@ const Layout = () => {
           {/* HR & Payroll — rendered with the same top-level alignment as
               Settings / Customers (nav-group-header styling, no chevron
               because it has no children). */}
-          {hasPageAccess('HR') && (collapsed ? (
+          {hasPageAccess('HR', ...(hq ? ['HRApprove'] : [])) && (collapsed ? (
             <div className={`nav-item ${isActive('/hr') ? 'active' : ''}`} onClick={() => navigate('/hr')} title="HR & Payroll" data-k-label="HR & Payroll">
               <FiUsers className="nav-icon" />
             </div>

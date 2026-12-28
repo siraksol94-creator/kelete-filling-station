@@ -3,6 +3,11 @@
 // Payroll"). Salaries and deductions are never sent to anyone else.
 // Rows refer to each other by sync_id (see migration 21). Payroll arithmetic
 // is in services/hrPayroll.js.
+//
+// 2026-12-28 — at a branch this API prepares: attendance, the month's figures,
+// sending them to HQ, asking for advances. Approving and paying is HQ's
+// (routes/hqPayroll.js); those routes here answer HQ_ONLY on a branch's book.
+// On HQ's own book everything works as before, for HQ's own staff.
 const router = require('express').Router();
 const path = require('path');
 const fs = require('fs');
@@ -12,9 +17,11 @@ const db = require('../config/database');
 const { auth, requirePagePerm } = require('../middleware/auth');
 const syncConfig = require('../config/syncConfig');
 const { businessDate } = require('../config/businessTime');
-const { payroll, approvedLines, monthBounds, ADDITION_KINDS, DEDUCTION_KINDS, r2 } = require('../services/hrPayroll');
+const { payroll, approvedLines, latestSubmission, ABSENCE_KIND, monthBounds, ADDITION_KINDS, DEDUCTION_KINDS, r2 } = require('../services/hrPayroll');
 const { postVoucher, cancelVoucher, salaryDescription, remittanceDescription, method } = require('../services/hrCashBook');
-const { computeCashBookStats } = require('./cashBook');
+const flow = require('../services/hrPayrollFlow');
+const attendance = require('../services/hrAttendance');
+const { liveBalanceByMethod } = require('./cashBook');
 const { extFor, checkStoredFile } = require('../utils/uploadSafety');
 const { ZAMBIAN_BANKS } = require('../services/zambiaBanks');
 
@@ -90,7 +97,16 @@ const softDelete = (table, syncId) => db.prepare(`UPDATE ${table} SET deleted_at
 const isFinal = (period) => !!db.prepare('SELECT 1 FROM hr_payroll_runs WHERE period = ? AND deleted_at IS NULL').get(period);
 // This person's pay for the month is approved (and paid through the Cash Book).
 const paidLine = (staffSync, period) => approvedLines(db, period).get(staffSync) || null;
+// Once a month is with HQ, or approved by HQ, nothing on it may move.
+const withHq = (period) => {
+  const s = latestSubmission(db, period);
+  if (s && s.status === 'Submitted') return `${period} has been sent to HQ. Take it back first to change it.`;
+  if (s && s.status === 'Approved') return `${period} has been approved by HQ and can no longer change.`;
+  return null;
+};
 const lockedFor = (staffSync, period) => {
+  const hq = withHq(period);
+  if (hq) return hq;
   if (isFinal(period)) return `${period} is finalised. Reopen it first.`;
   const l = paidLine(staffSync, period);
   return l ? `${l.name}'s pay for ${period} is already approved and paid (${l.pv_number || 'no voucher'}). Undo the approval first.` : null;
@@ -99,6 +115,11 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const monthLabel = (p) => `${MONTHS[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}`;
 const staffBySync = (s) => db.prepare('SELECT * FROM hr_staff WHERE sync_id = ? AND deleted_at IS NULL').get(s);
 const wrap = (fn) => (req, res) => { try { fn(req, res); } catch (e) { fail(res, e.status || 500, e.message); } };
+
+// Approving and paying is done at HQ, for every branch.
+const hqOnly = (req, res, next) => (flow.isBranchBook(req)
+  ? res.status(403).json({ error: 'HQ approves and pays. Send the payroll to HQ for approval.', code: 'HQ_ONLY' })
+  : next());
 
 // ── Staff ───────────────────────────────────────────────────────────────────
 // Everyone with a login appears automatically (a staff record is made for a
@@ -121,13 +142,24 @@ function ensureStaffForUsers(req) {
 router.get('/staff', wrap((req, res) => {
   ensureStaffForUsers(req);
   const year = String(req.query.year || businessDate().slice(0, 4));
+  // A day marked Leave by hand in the register uses annual leave too, unless
+  // leave recorded on the Leave page already covers it (never counted twice).
   const rows = db.prepare(`
     SELECT s.*, u.email AS login_email, u.role AS login_role,
            (SELECT COALESCE(SUM(l.days), 0) FROM hr_leave l WHERE l.staff_sync_id = s.sync_id AND l.deleted_at IS NULL
-              AND l.kind = 'Annual' AND substr(l.from_date, 1, 4) = ?) AS annual_taken
+              AND l.kind = 'Annual' AND substr(l.from_date, 1, 4) = ?) AS annual_recorded,
+           (SELECT COUNT(DISTINCT m.date) FROM hr_attendance m WHERE m.staff_sync_id = s.sync_id AND m.deleted_at IS NULL
+              AND m.status = 'L' AND substr(m.date, 1, 4) = ?
+              AND NOT EXISTS (SELECT 1 FROM hr_attendance n WHERE n.staff_sync_id = m.staff_sync_id AND n.date = m.date AND n.deleted_at IS NULL
+                AND (n.updated_at > m.updated_at OR (n.updated_at = m.updated_at AND n.id > m.id)))
+              AND NOT EXISTS (SELECT 1 FROM hr_leave l WHERE l.staff_sync_id = m.staff_sync_id AND l.deleted_at IS NULL
+                AND m.date BETWEEN l.from_date AND l.to_date)) AS annual_register
       FROM hr_staff s LEFT JOIN users u ON u.sync_id = s.user_sync_id
-     WHERE s.deleted_at IS NULL ORDER BY (s.status = 'Active') DESC, s.name`).all(year);
-  res.json(rows.map((r) => ({ ...r, annual_left: r2((Number(r.annual_leave_days) || 0) - r.annual_taken) })));
+     WHERE s.deleted_at IS NULL ORDER BY (s.status = 'Active') DESC, s.name`).all(year, year);
+  res.json(rows.map((r) => {
+    const annual_taken = r2(r.annual_recorded + r.annual_register);
+    return { ...r, annual_taken, annual_left: r2((Number(r.annual_leave_days) || 0) - annual_taken) };
+  }));
 }));
 
 const STAFF_FIELDS = ['employee_code', 'name', 'job_title', 'phone', 'nrc', 'napsa_no', 'nhima_no', 'tpin', 'bank_name', 'bank_account',
@@ -274,9 +306,79 @@ router.delete('/staff/:sync/photo', wrap((req, res) => {
 }));
 
 // ── Payroll ─────────────────────────────────────────────────────────────────
-router.get('/payroll/:period', wrap((req, res) => res.json(payroll(db, req.params.period))));
+// book: 'branch' (prepares, HQ approves) or 'hq' (approves its own staff's pay).
+// business_name comes along because branch HR may not open Settings.
+const businessName = () => { try { return db.prepare('SELECT business_name FROM business_settings ORDER BY id ASC LIMIT 1').get()?.business_name || null; } catch (_) { return null; } };
+const answer = (req, period) => ({ book: flow.isBranchBook(req) ? 'branch' : 'hq', business_name: businessName(), ...payroll(db, period) });
+router.get('/payroll/:period', wrap((req, res) => res.json(answer(req, req.params.period))));
 
-router.post('/payroll/:period/finalise', wrap((req, res) => {
+// ── Sending a month to HQ (branch) ──────────────────────────────────────────
+router.post('/payroll/:period/submit', wrap((req, res) => {
+  const period = req.params.period;
+  monthBounds(period);
+  if (!flow.isBranchBook(req)) return fail(res, 400, 'This is HQ: approve the pay here directly.');
+  if (period > businessDate().slice(0, 7)) return fail(res, 400, 'That month has not started yet.');
+  if (isFinal(period)) return fail(res, 409, `${period} is already finalised.`);
+  const locked = withHq(period);
+  if (locked) return fail(res, 409, locked);
+  const p = payroll(db, period);
+  const lines = p.lines.filter((l) => !l.paid);
+  if (!lines.length) return fail(res, 400, 'There is nobody to pay this month.');
+  const noSalary = lines.filter((l) => !(l.gross > 0) && !(l.absence > 0));
+  if (noSalary.length && !req.body?.allow_zero) {
+    return fail(res, 409, `No salary is set for ${noSalary.map((l) => l.name).join(', ')}. Set it on the Staff tab, or send anyway.`);
+  }
+  flow.insertInto(db, 'hr_payroll_submissions', { ...stamp(req), period, status: 'Submitted', submitted_by: who(req), submitted_at: new Date().toISOString(),
+    note: req.body?.note ? String(req.body.note).trim() : null, snapshot_json: JSON.stringify({ lines: p.lines, unassigned: p.unassigned }),
+    people: p.totals.people, total_gross: p.totals.gross, total_net: p.totals.net });
+  res.status(201).json(answer(req, period));
+}));
+router.post('/payroll/:period/withdraw', wrap((req, res) => {
+  const period = req.params.period;
+  const s = latestSubmission(db, period);
+  if (!s || s.status !== 'Submitted') return fail(res, 409, s && s.status === 'Approved' ? 'HQ has already approved it.' : 'This month is not with HQ.');
+  flow.patch(db, 'hr_payroll_submissions', s.sync_id, { status: 'Withdrawn', decided_by: who(req), decided_at: new Date().toISOString() });
+  res.json(answer(req, period));
+}));
+
+// ── Attendance ──────────────────────────────────────────────────────────────
+router.get('/attendance/:period', wrap((req, res) => {
+  const period = req.params.period;
+  monthBounds(period);
+  ensureStaffForUsers(req);
+  res.json({ ...attendance.monthAttendance(db, period, attendance.staffForMonth(db, period)), locked: withHq(period) || (isFinal(period) ? `${period} is finalised.` : null) });
+}));
+// Body: { date, marks: [{ staff_sync_id, status, note }] }. An empty status
+// clears the hand mark, so the day shows what the system found again.
+router.post('/attendance', wrap((req, res) => {
+  const { date, marks } = req.body || {};
+  if (!ymd(date)) return fail(res, 400, 'Dates look like 2026-12-31.');
+  if (date > businessDate()) return fail(res, 400, 'That day has not come yet.');
+  if (!Array.isArray(marks) || !marks.length) return fail(res, 400, 'Nobody to mark.');
+  const period = date.slice(0, 7);
+  const locked = withHq(period) || (isFinal(period) ? `${period} is finalised. Reopen it first.` : null);
+  if (locked) return fail(res, 409, locked);
+  for (const m of marks) {
+    const s = staffBySync(m.staff_sync_id);
+    if (!s) return fail(res, 400, 'Pick a person.');
+    if (m.status && !attendance.STATUSES.includes(m.status)) return fail(res, 400, 'Pick Present, Half day, Absent, Leave, Sick or Off day.');
+    if ((s.start_date && date < s.start_date) || (s.end_date && date > s.end_date)) return fail(res, 400, `${s.name} was not employed on ${date}.`);
+    const paid = paidLine(m.staff_sync_id, period);
+    if (paid) return fail(res, 409, lockedFor(m.staff_sync_id, period));
+  }
+  db.transaction(() => {
+    for (const m of marks) {
+      const old = db.prepare(`SELECT sync_id FROM hr_attendance WHERE staff_sync_id = ? AND date = ? AND deleted_at IS NULL ORDER BY updated_at DESC, id DESC`).all(m.staff_sync_id, date);
+      const values = { status: m.status, note: m.note ? String(m.note).trim() : null, marked_by: who(req) };
+      if (m.status && old.length) flow.patch(db, 'hr_attendance', old[0].sync_id, values);
+      else if (m.status) insert('hr_attendance', { ...stamp(req), staff_sync_id: m.staff_sync_id, date, ...values });
+      for (const o of (m.status ? old.slice(1) : old)) softDelete('hr_attendance', o.sync_id);
+    }
+  })();
+  res.json({ ...attendance.monthAttendance(db, period, attendance.staffForMonth(db, period)), locked: null });
+}));
+
+router.post('/payroll/:period/finalise', hqOnly, wrap((req, res) => {
   const period = req.params.period;
   monthBounds(period);
   if (isFinal(period)) return fail(res, 409, `${period} is already finalised.`);
@@ -289,7 +391,7 @@ router.post('/payroll/:period/finalise', wrap((req, res) => {
       total_net: p.totals.net });
     for (const l of p.lines) {
       insert('hr_payroll_lines', { ...stamp(req), run_sync_id: run.sync_id, staff_sync_id: l.staff_sync_id, period, name: l.name, job_title: l.job_title,
-        basic: l.basic, additions: l.additions, gross: l.gross,
+        basic: l.basic, additions: l.additions, absence: l.absence || 0, gross: l.gross,
         napsa: l.napsa || 0, nhima: l.nhima || 0, paye: l.paye || 0,
         shortages: l.shortages, advance: l.advance, other_deductions: l.other_deductions, net: l.net,
         details_json: JSON.stringify(l.details) });
@@ -299,8 +401,19 @@ router.post('/payroll/:period/finalise', wrap((req, res) => {
     }
     return run;
   })();
-  res.status(201).json({ run: out, ...payroll(db, period) });
+  res.status(201).json({ run: out, ...answer(req, period) });
 }));
+
+// The message if paying `amount` from HQ's drawer would leave it below zero.
+function overdraw(req, paidFrom, amount) {
+  if (!(amount > 0.004)) return null;
+  const m = method(paidFrom);
+  const bal = liveBalanceByMethod(syncConfig.getTenantId(req), { isHq: true, slug: 'hq' });
+  const have = r2(bal[m === 'Bank' ? 'bank' : m === 'Mobile money' ? 'momo' : 'cash'] || 0);
+  if (have >= amount - 0.004) return null;
+  const fmt = (n) => `K${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `${m} has ${fmt(have)} but this payment needs ${fmt(amount)}. Top it up first, or re-send with force_overdraw: true to pay anyway.`;
+}
 
 // ── Approve and pay (migration 23) ──────────────────────────────────────────
 // Body: { staff_sync_ids: [...] } or { all: true }, plus paid_from (Cash /
@@ -309,7 +422,7 @@ router.post('/payroll/:period/finalise', wrap((req, res) => {
 // pay leaves the Cash Book as a payment voucher (category Salaries) whose
 // description shows how the net was reached. Net pay of K0 or less is
 // approved with no voucher.
-router.post('/payroll/:period/approve', wrap((req, res) => {
+router.post('/payroll/:period/approve', hqOnly, wrap((req, res) => {
   const period = req.params.period;
   monthBounds(period);
   if (isFinal(period)) return fail(res, 409, `${period} was finalised the old way; nothing to approve.`);
@@ -320,32 +433,12 @@ router.post('/payroll/:period/approve', wrap((req, res) => {
   const p = payroll(db, period);
   const targets = p.lines.filter((l) => !l.paid && (all || ids.includes(l.staff_sync_id)));
   if (!targets.length) return fail(res, 400, all ? 'Everyone is already approved.' : 'That person is already approved.');
-  // Drawer guard: refuse to overdraw Cash / Bank / Mobile money. Caller
-  // may pass force_overdraw: true after confirming the warning. We read
-  // the balance from the Cash Book's own computeCashBookStats so the
-  // number in the dialog always matches the number on the Cash Book
-  // (same tenant scope, same Liquor K-only vs multi-currency fallback,
-  // same AP / capital / dividend / loan / transfer rollup).
+  // Drawer guard: refuse to overdraw Cash / Bank / Mobile money. Caller may
+  // pass force_overdraw: true after confirming the warning. The balance is
+  // HQ's own Cash Book balance (deposits from the branches counted in).
   if (!force_overdraw) {
-    const batchTotal = targets.reduce((t, l) => t + Math.max(0, Number(l.net) || 0), 0);
-    if (batchTotal > 0.004) {
-      const m = method(paid_from);
-      const key = m === 'Bank' ? 'bank' : m === 'Mobile money' ? 'momo' : 'cash';
-      let balance = 0;
-      try {
-        // Match the Cash Book UI's "Today" call exactly: pass the same
-        // slug (so deposits fold the same way) and set from = to = pay
-        // date so the opening + prior movement is what sits in the
-        // drawer going into today. isHq from the request host.
-        const slug = (hostSlug && hostSlug(req)) || '';
-        const stats = computeCashBookStats({ tenantId: syncConfig.getTenantId(req), slug, from: d, to: d, isHq: false });
-        balance = r2(Number(stats?.currentByMethod?.[key]) || 0);
-      } catch (_) { balance = 0; }
-      if (balance < batchTotal - 0.004) {
-        const fmt = (n) => `K${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-        return fail(res, 409, `${m} has ${fmt(balance)} but this batch needs ${fmt(batchTotal)}. Top it up first, or re-send with force_overdraw: true to pay anyway.`);
-      }
-    }
+    const short = overdraw(req, paid_from, targets.reduce((t, l) => t + Math.max(0, Number(l.net) || 0), 0));
+    if (short) return fail(res, 409, short);
   }
   const by = who(req);
   const at = new Date().toISOString();
@@ -353,24 +446,16 @@ router.post('/payroll/:period/approve', wrap((req, res) => {
     const pv = l.net > 0.004
       ? postVoucher(db, req, { paidTo: l.name, description: salaryDescription(l, monthLabel(period)), category: 'Salaries', amount: l.net, date: d, paidFrom: paid_from })
       : null;
-    insert('hr_payroll_lines', { ...stamp(req), run_sync_id: '', staff_sync_id: l.staff_sync_id, period, name: l.name, job_title: l.job_title,
-      basic: l.basic, additions: l.additions, gross: l.gross,
-      napsa: l.napsa || 0, nhima: l.nhima || 0, paye: l.paye || 0,
-      shortages: l.shortages, advance: l.advance, other_deductions: l.other_deductions, net: l.net,
-      details_json: JSON.stringify(l.details), pv_sync_id: pv ? pv.pv_sync_id : null, pv_number: pv ? pv.pv_number : null,
-      paid_from: pv ? pv.paid_from : method(paid_from), pay_date: d, approved_by: by, approved_at: at });
-    for (const a of (l.details.advances || [])) {
-      if (a.instalment > 0) insert('hr_advance_repayments', { ...stamp(req), advance_sync_id: a.advance_sync_id, staff_sync_id: l.staff_sync_id, period, amount: a.instalment });
-    }
+    flow.freezeLine(db, () => stamp(req), period, l, pv, { paidFrom: pv ? pv.paid_from : method(paid_from), book: 'hq', date: d, by, at });
     return { name: l.name, net: l.net, pv_number: pv ? pv.pv_number : null };
   }))();
-  res.status(201).json({ approved: done, ...payroll(db, period) });
+  res.status(201).json({ approved: done, ...answer(req, period) });
 }));
 
 // Undo one person's approval (Administrators only): the voucher is cancelled
 // in the Cash Book, the frozen figures and the advance repayments go, and the
 // person is a draft again.
-router.post('/payroll/:period/undo/:staff', wrap((req, res) => {
+router.post('/payroll/:period/undo/:staff', hqOnly, wrap((req, res) => {
   if (req.user.role !== 'Administrator') return fail(res, 403, 'Only an Administrator can undo an approved payment.');
   const period = req.params.period;
   const l = paidLine(req.params.staff, period);
@@ -380,12 +465,12 @@ router.post('/payroll/:period/undo/:staff', wrap((req, res) => {
     softDelete('hr_payroll_lines', l.sync_id);
     db.prepare(`UPDATE hr_advance_repayments SET deleted_at = datetime('now'), updated_at = datetime('now'), synced = 0 WHERE staff_sync_id = ? AND period = ? AND deleted_at IS NULL`).run(l.staff_sync_id, period);
   })();
-  res.json(payroll(db, period));
+  res.json(answer(req, period));
 }));
 
 // Undo a finalised month (Administrators only): the frozen lines and the
 // advance repayments it recorded are removed; the month becomes a draft again.
-router.post('/payroll/:period/reopen', wrap((req, res) => {
+router.post('/payroll/:period/reopen', hqOnly, wrap((req, res) => {
   if (req.user.role !== 'Administrator') return fail(res, 403, 'Only an Administrator can reopen a finalised month.');
   const period = req.params.period;
   const run = db.prepare('SELECT * FROM hr_payroll_runs WHERE period = ? AND deleted_at IS NULL').get(period);
@@ -395,7 +480,7 @@ router.post('/payroll/:period/reopen', wrap((req, res) => {
     db.prepare(`UPDATE hr_advance_repayments SET deleted_at = datetime('now'), updated_at = datetime('now'), synced = 0 WHERE period = ? AND deleted_at IS NULL`).run(period);
     softDelete('hr_payroll_runs', run.sync_id);
   })();
-  res.json(payroll(db, period));
+  res.json(answer(req, period));
 }));
 
 // ── A month's additions and other deductions ───────────────────────────────
@@ -403,11 +488,18 @@ router.post('/adjustments', wrap((req, res) => {
   const { staff_sync_id, period, kind, amount, note } = req.body || {};
   if (!staffBySync(staff_sync_id)) return fail(res, 400, 'Pick a person.');
   if (!ym(period)) return fail(res, 400, 'Month must look like 2026-12.');
-  if (![...ADDITION_KINDS, ...DEDUCTION_KINDS].includes(kind)) return fail(res, 400, 'Pick Allowance, Overtime, Bonus or Deduction.');
+  if (![...ADDITION_KINDS, ...DEDUCTION_KINDS, ABSENCE_KIND].includes(kind)) return fail(res, 400, 'Pick Allowance, Overtime, Bonus, Deduction or Absence.');
   const amt = r2(amount);
   if (!(amt > 0)) return fail(res, 400, 'The amount must be more than 0.');
   const lockA = lockedFor(staff_sync_id, period);
   if (lockA) return fail(res, 409, lockA);
+  if (kind === ABSENCE_KIND) {
+    if (db.prepare(`SELECT 1 FROM hr_adjustments WHERE staff_sync_id = ? AND period = ? AND kind = ? AND deleted_at IS NULL`).get(staff_sync_id, period, kind)) {
+      return fail(res, 409, 'An absence deduction is already approved for this month. Remove it first to change it.');
+    }
+    const basic = r2(staffBySync(staff_sync_id).basic_salary);
+    if (amt > basic) return fail(res, 400, `The absence deduction cannot be more than the basic salary (K${basic.toFixed(2)}).`);
+  }
   res.status(201).json(insert('hr_adjustments', { ...stamp(req), staff_sync_id, period, kind, amount: amt, note: note ? String(note).trim() : null, created_by: who(req) }));
 }));
 router.delete('/adjustments/:sync', wrap((req, res) => {
@@ -515,6 +607,14 @@ router.post('/advances', wrap((req, res) => {
   if (!ym(start)) return fail(res, 400, 'Month must look like 2026-12.');
   if (isFinal(start) || paidLine(staff_sync_id, start)) return fail(res, 409, `${person.name}'s pay for ${start} is already approved. Start the repayments from a later month.`);
   const what = kind === 'Loan' ? 'Loan' : 'Advance';
+  // A branch asks; HQ approves and pays (routes/hqPayroll.js). No money moves yet.
+  if (flow.isBranchBook(req)) {
+    if (!String(reason || '').trim()) return fail(res, 400, 'Say what the advance is for, so HQ can decide.');
+    const lockV = withHq(start);
+    if (lockV) return fail(res, 409, `${lockV} Start the repayments from a later month.`);
+    return res.status(201).json(insert('hr_advances', { ...stamp(req), staff_sync_id, date: d, kind: what, amount: amt, instalments: n, start_period: start,
+      reason: String(reason).trim(), created_by: who(req), status: 'Requested' }));
+  }
   const row = db.transaction(() => {
     const pv = postVoucher(db, req, {
       paidTo: person.name, category: 'Staff advances', amount: amt, date: d, paidFrom: paid_from,
@@ -530,6 +630,7 @@ router.delete('/advances/:sync', wrap((req, res) => {
   if (!a) return fail(res, 404, 'Not found.');
   const repaid = db.prepare('SELECT COUNT(*) AS n FROM hr_advance_repayments WHERE advance_sync_id = ? AND deleted_at IS NULL').get(a.sync_id).n;
   if (repaid) return fail(res, 409, 'Repayments have already been taken from pay; it cannot be deleted.');
+  if (flow.isBranchBook(req) && a.status === 'Approved') return fail(res, 403, 'HQ approved and paid this. Only HQ can undo it.');
   db.transaction(() => {
     cancelVoucher(db, req, a.pv_sync_id, `HR: ${String(a.kind || 'advance').toLowerCase()} removed`);
     softDelete('hr_advances', a.sync_id);
@@ -538,6 +639,16 @@ router.delete('/advances/:sync', wrap((req, res) => {
 }));
 
 // ── Leave ───────────────────────────────────────────────────────────────────
+// Leave shows on the month's attendance, so it is fixed once that month is with HQ.
+function leaveLocked(from, to) {
+  for (let p = from.slice(0, 7); p <= to.slice(0, 7);) {
+    const l = withHq(p);
+    if (l) return l;
+    const [y, m] = p.split('-').map(Number);
+    p = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
+  }
+  return null;
+}
 const LEAVE_KINDS = ['Annual', 'Sick', 'Unpaid', 'Other'];
 router.get('/leave', wrap((req, res) => {
   const year = String(req.query.year || businessDate().slice(0, 4));
@@ -552,37 +663,23 @@ router.post('/leave', wrap((req, res) => {
   const calendar = Math.round((Date.parse(to_date) - Date.parse(from_date)) / 86400000) + 1;
   const d = days === undefined || days === '' ? calendar : Number(days);
   if (!(d > 0) || d > calendar) return fail(res, 400, `Days off must be between 0.5 and ${calendar}.`);
+  const lockL = leaveLocked(from_date, to_date);
+  if (lockL) return fail(res, 409, lockL);
   res.status(201).json(insert('hr_leave', { ...stamp(req), staff_sync_id, kind: LEAVE_KINDS.includes(kind) ? kind : 'Annual', from_date, to_date, days: d, note: note ? String(note).trim() : null, created_by: who(req) }));
 }));
 router.delete('/leave/:sync', wrap((req, res) => {
-  if (!softDelete('hr_leave', req.params.sync)) return fail(res, 404, 'Not found.');
+  const l = db.prepare('SELECT * FROM hr_leave WHERE sync_id = ? AND deleted_at IS NULL').get(req.params.sync);
+  if (!l) return fail(res, 404, 'Not found.');
+  const lockL = leaveLocked(l.from_date, l.to_date);
+  if (lockL) return fail(res, 409, lockL);
+  softDelete('hr_leave', l.sync_id);
   res.json({ ok: true });
 }));
 
 // ── Statutory remittances (NAPSA / NHIMA / PAYE paid across) ─────────────────
-// NAPSA  : employee 5% + employer-match 5% → total = employee × 2
-// NHIMA  : employee 1% + employer-match 1% → total = employee × 2
-// PAYE   : employee only → total = employee
-const KINDS = ['NAPSA', 'NHIMA', 'PAYE'];
-const EMPLOYER_MATCH = { NAPSA: 1, NHIMA: 1, PAYE: 0 };
-
-function remittanceSummary(period) {
-  // Only lines that have been approved (frozen) count — a draft can still change.
-  const row = db.prepare(`SELECT COALESCE(SUM(napsa), 0) AS napsa, COALESCE(SUM(nhima), 0) AS nhima, COALESCE(SUM(paye), 0) AS paye,
-    COUNT(*) AS lines FROM hr_payroll_lines WHERE period = ? AND deleted_at IS NULL AND approved_at IS NOT NULL`).get(period);
-  const paid = db.prepare(`SELECT kind, employee_portion, employer_portion, total, paid_at, paid_from, pv_number, reference, sync_id
-    FROM hr_remittances WHERE period = ? AND deleted_at IS NULL ORDER BY id`).all(period);
-  const paidBy = new Map(paid.map((p) => [p.kind, p]));
-  const employeeFor = { NAPSA: r2(row.napsa), NHIMA: r2(row.nhima), PAYE: r2(row.paye) };
-  const kinds = KINDS.map((k) => {
-    const employee = employeeFor[k];
-    const employer = r2(employee * EMPLOYER_MATCH[k]);
-    const total = r2(employee + employer);
-    const already = paidBy.get(k) || null;
-    return { kind: k, employee, employer, total, paid: already };
-  });
-  return { period, approved_lines: row.lines, kinds };
-}
+// The amounts are worked out in services/hrPayrollFlow.js.
+const { KINDS } = flow;
+const remittanceSummary = (period) => flow.remittanceSummary(db, period);
 
 router.get('/remittances/:period', wrap((req, res) => {
   const period = req.params.period;
@@ -590,7 +687,7 @@ router.get('/remittances/:period', wrap((req, res) => {
   res.json(remittanceSummary(period));
 }));
 
-router.post('/remittances/:period/pay', wrap((req, res) => {
+router.post('/remittances/:period/pay', hqOnly, wrap((req, res) => {
   const period = req.params.period;
   monthBounds(period);
   const { kind, paid_from, date, reference } = req.body || {};
@@ -618,7 +715,7 @@ router.post('/remittances/:period/pay', wrap((req, res) => {
   res.status(201).json({ remitted: out, ...remittanceSummary(period) });
 }));
 
-router.post('/remittances/:sync/undo', wrap((req, res) => {
+router.post('/remittances/:sync/undo', hqOnly, wrap((req, res) => {
   if (req.user.role !== 'Administrator') return fail(res, 403, 'Only an Administrator can undo a remittance.');
   const r = db.prepare(`SELECT * FROM hr_remittances WHERE sync_id = ? AND deleted_at IS NULL`).get(req.params.sync);
   if (!r) return fail(res, 404, 'Not found.');
@@ -630,3 +727,5 @@ router.post('/remittances/:sync/undo', wrap((req, res) => {
 }));
 
 module.exports = router;
+
+module.exports.overdraw = overdraw;

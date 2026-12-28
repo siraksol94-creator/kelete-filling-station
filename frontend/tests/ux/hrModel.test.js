@@ -1,7 +1,7 @@
 // HR & Payroll: month labels and the payslip lines.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { periodLabel, shiftPeriod, payslipRows, payslipsHtml } from '../../src/ux/hrModel';
+import { periodLabel, shiftPeriod, payslipRows, payslipsHtml, fullPayrollHtml } from '../../src/ux/hrModel';
 
 test('months', () => {
   assert.equal(periodLabel('2026-12'), 'December 2026');
@@ -33,4 +33,12 @@ test('payslip print: names escaped, draft marked', () => {
   assert.ok(html.includes('A &lt;b&gt;'));
   assert.ok(html.includes('DRAFT'));
   assert.ok(!payslipsHtml([line], { period: '2026-12', final: true }).includes('DRAFT'));
+});
+
+test('View payroll: the sheet once, then a payslip for every person', () => {
+  const lines = [{ ...line, name: 'Ann' }, { ...line, name: 'Ben <i>' }];
+  const html = fullPayrollHtml({ lines, totals: {} }, { business: 'Kelete', period: '2026-12' });
+  assert.equal(html.match(/class="sheet-part"/g).length, 1);
+  assert.equal(html.match(/class="slip"/g).length, 2);
+  assert.ok(html.includes('Payroll for December 2026') && html.includes('Ben &lt;i&gt;') && !html.includes('Ben <i>'));
 });

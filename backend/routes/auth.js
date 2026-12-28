@@ -10,6 +10,8 @@ const { getJwtSecret } = require('../config/secrets');
 const throttle = require('../middleware/loginThrottle');
 
 // Login
+const { siteOf } = require('../middleware/site');
+
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -40,7 +42,9 @@ router.post('/login', async (req, res) => {
     // so every subsequent write carries a real local user id.
     if (!user && slug) {
       const hqDb = db.defaultDb || db;
-      const isBranch = hqDb !== db;
+      // `db` is a proxy, so `hqDb !== db` is always true. Compare the files: on a
+      // desktop till and on the HQ host both are the same book, not a branch.
+      const isBranch = hqDb.name !== db.name;
       if (isBranch) {
         const hqUser = hqDb.prepare('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL').get(email);
         if (hqUser) {
@@ -114,7 +118,7 @@ router.post('/login', async (req, res) => {
     // without needing any sync job.
     if (user && user.sync_id && slug) {
       const hqDb = db.defaultDb || db;
-      const isBranch = hqDb !== db;
+      const isBranch = hqDb.name !== db.name;
       if (isBranch) {
         try {
           const hqUser = hqDb.prepare('SELECT role, branch_permissions FROM users WHERE sync_id = ? AND deleted_at IS NULL').get(user.sync_id);
@@ -149,7 +153,7 @@ router.post('/login', async (req, res) => {
     db.prepare("UPDATE users SET last_login = datetime('now'), synced=0 WHERE id = ?").run(user.id);
 
     const token = jwt.sign(
-      { id: user.id, email: user.email, role: user.role, name: `${user.first_name} ${user.last_name}`, tenantId },
+      { id: user.id, email: user.email, role: user.role, name: `${user.first_name} ${user.last_name}`, tenantId, site: siteOf(req) },
       getJwtSecret(),
       { expiresIn: '24h' }
     );
@@ -239,6 +243,8 @@ router.post('/handoff', async (req, res) => {
     } catch (_) {
       return res.status(401).json({ error: 'Invalid or expired HQ token' });
     }
+    // Only a login made at HQ. A branch user's id can equal an HQ administrator's.
+    if (decoded.site !== 'hq') return res.status(401).json({ error: 'Invalid or expired HQ token' });
 
     const slug = (req.headers['x-tenant'] || req.hostname || '').toLowerCase().split('.')[0];
     const SKIP = new Set(['', 'www', 'kelete', 'keletezm', 'localhost', 'api', 'sidanitsolutions']);
@@ -314,7 +320,7 @@ router.post('/handoff', async (req, res) => {
     const depotToken = jwt.sign(
       { id: depotUser.id, email: depotUser.email, role: depotUser.role,
         name: `${depotUser.first_name} ${depotUser.last_name}`,
-        tenantId, viaHqHandoff: true },
+        tenantId, viaHqHandoff: true, site: siteOf(req) },
       getJwtSecret(),
       { expiresIn: '24h' }
     );
@@ -386,7 +392,7 @@ router.post('/register-first', async (req, res) => {
     ).run(firstName, lastName, email, hashedPassword, phone || '', 'Administrator', permissionsJson, randomUUID(), tenantId || null, deviceId);
     const newUser = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
     const token = jwt.sign(
-      { id: newUser.id, email: newUser.email, role: newUser.role, name: `${newUser.first_name} ${newUser.last_name}`, tenantId: tenantId || 'local-only', webAccess: false },
+      { id: newUser.id, email: newUser.email, role: newUser.role, name: `${newUser.first_name} ${newUser.last_name}`, tenantId: tenantId || 'local-only', webAccess: false, site: siteOf(req) },
       getJwtSecret(),
       { expiresIn: '24h' }
     );

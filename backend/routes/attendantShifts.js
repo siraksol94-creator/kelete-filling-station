@@ -30,7 +30,12 @@ const { auth, hasActiveRole, SUPERVISOR_ROLES } = require('../middleware/auth');
 const syncConfig = require('../config/syncConfig');
 const { randomUUID } = require('crypto');
 
-router.get('/', auth, (req, res) => {
+// The till's shift picker is for supervisors, so POS rights alone let nobody
+// read the shifts: it takes the Fuel station right, or a supervisor's role.
+const shiftAuth = require('../middleware/auth');
+const canReadShifts = (req, res, next) => (shiftAuth.hasActiveRole(req, shiftAuth.SUPERVISOR_ROLES)
+  ? next() : shiftAuth.requirePagePerm('Fuel')(req, res, next));
+router.get('/', auth, canReadShifts, (req, res) => {
   try {
     const { status, from, to } = req.query;
     const where = [];

@@ -1,6 +1,6 @@
 {
   "name": "kelete-fuel-frontend",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "main": "electron/main.js",
   "homepage": "./",
@@ -47,7 +47,7 @@
     "check:screens": "node scripts/check-screens.js",
     "test:ux": "node scripts/test-ux.js",
     "build:web": "cross-env PUBLIC_URL=/ REACT_APP_API_URL=/api react-scripts build",
-    "build:electron": "cross-env REACT_APP_API_URL=http://localhost:5303/api react-scripts build",
+    "build:electron": "cross-env PUBLIC_URL=/ REACT_APP_API_URL=http://localhost:5301/api react-scripts build",
     "electron": "electron .",
     "electron:dev": "electron .",
     "dist": "npm run build:electron && electron-builder --win",

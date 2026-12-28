@@ -188,6 +188,7 @@ const SYNC_TABLES = [
   // between routes/sync.js and services/syncService.js.
   'hr_staff', 'hr_adjustments', 'hr_shortage_waivers', 'hr_advances', 'hr_advance_repayments',
   'hr_leave', 'hr_payroll_runs', 'hr_payroll_lines', 'hr_remittances',
+  'hr_shortage_plans', 'hr_attendance', 'hr_payroll_submissions',
 ];
 // F1 — the fuel tables, parents first, deletion log last (config/fuelSync.js).
 // KEEP IN SYNC with syncService.js (both use fuelSync.syncTables()).
@@ -234,6 +235,23 @@ function pushWouldRegress(table, existing, row) {
       return `would blank order.status (was '${existing.status}')`;
     }
   }
+  // 2026-12-28 — only HQ decides on a payroll or an advance, and HQ works on
+  // the server's copy. A till may not push a decision, nor undo one with an
+  // older idea of the row.
+  if (table === 'hr_payroll_submissions' && row.status !== undefined && row.status !== existing.status) {
+    if (HQ_DECISIONS.has(row.status)) return 'only HQ approves or returns a payroll';
+    if (HQ_DECISIONS.has(existing.status)) return `HQ has already decided on this payroll (${existing.status})`;
+  }
+  if (table === 'hr_advances' && existing.status && row.status !== undefined && row.status !== existing.status) {
+    return `only HQ decides on an advance (${existing.status})`;
+  }
+  return null;
+}
+const HQ_DECISIONS = new Set(['Approved', 'Returned']);
+// A new row that arrives already decided is refused for the same reason.
+function pushInsertRefused(table, row) {
+  if (table === 'hr_payroll_submissions' && HQ_DECISIONS.has(row.status)) return 'only HQ approves or returns a payroll';
+  if (table === 'hr_advances' && HQ_DECISIONS.has(row.status)) return 'only HQ approves an advance';
   return null;
 }
 
@@ -618,6 +636,12 @@ router.post('/push', lanGate, deviceAuth.deviceGate('tenant'), async (req, res) 
             if (HQ_OWNED_TABLES.has(table)) {
               conflicts.push({ table, sync_id: row.sync_id, reason: 'HQ-owned: branch INSERT rejected' });
               slog(`push: REJECT [${table}] sync_id=${row.sync_id} — HQ-owned table, branch cannot INSERT (pull from HQ to obtain the canonical row)`);
+              continue;
+            }
+            const refused = pushInsertRefused(table, row);
+            if (refused) {
+              conflicts.push({ table, sync_id: row.sync_id, reason: refused });
+              slog(`push: REJECT [${table}] sync_id=${row.sync_id} — ${refused}`);
               continue;
             }
             const insertCols = cols.filter(c => c !== 'id' && row[c] !== undefined);
