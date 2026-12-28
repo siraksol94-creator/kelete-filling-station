@@ -132,6 +132,45 @@ function computeArStats({ tenantId, from, to }) {
         AND orders_agg.total_sold - orders_agg.cash_at_sale - COALESCE(payments_agg.total_paid, 0) > 0.01
     `).get(...dateArgsOrders, ...dateArgsPay, tenantId);
 
+    // 2026-12-28 — HQ Cash Position "Customers owe" tile now uses this instead
+    // of `outstanding` above. `outstanding` is a net across all customers (so
+    // one customer's prepayment cancels another's debt). `owed` is the branch
+    // AR page's definition: sum of positive-only per-customer balances — the
+    // money that is actually chaseable. Count comes with it.
+    const owedAgg = db.prepare(`
+      SELECT
+        COALESCE(SUM(
+          CASE WHEN per_cust > 0.004 THEN per_cust ELSE 0 END
+        ), 0) AS owed,
+        COUNT(CASE WHEN per_cust > 0.004 THEN 1 END) AS owing_cnt
+      FROM (
+        SELECT
+          COALESCE(c.opening_balance, 0)
+            + COALESCE(orders_agg.total_sold, 0)
+            - COALESCE(orders_agg.cash_at_sale, 0)
+            - COALESCE(payments_agg.total_paid, 0) AS per_cust
+        FROM customers c
+        LEFT JOIN (
+          SELECT customer_sync_id,
+            SUM(total_amount)                 AS total_sold,
+            SUM(CASE WHEN COALESCE(amount_received, 0) > total_amount
+                     THEN total_amount
+                     ELSE COALESCE(amount_received, 0) END) AS cash_at_sale
+          FROM orders
+          WHERE deleted_at IS NULL AND (status IS NULL OR status != 'Reversed')
+            AND customer_sync_id IS NOT NULL${orderDateClause}
+          GROUP BY customer_sync_id
+        ) orders_agg ON orders_agg.customer_sync_id = c.sync_id
+        LEFT JOIN (
+          SELECT customer_sync_id, SUM(amount) AS total_paid
+          FROM customer_payments
+          WHERE deleted_at IS NULL AND customer_sync_id IS NOT NULL${payDateClause}
+          GROUP BY customer_sync_id
+        ) payments_agg ON payments_agg.customer_sync_id = c.sync_id
+        WHERE c.deleted_at IS NULL AND c.tenant_id = ?
+      )
+    `).get(...dateArgsOrders, ...dateArgsPay, tenantId);
+
     return {
       totalSales:    parseFloat(totals.total_sales),
       // Money actually in: cash collected at POS + later AR payments.
@@ -139,6 +178,8 @@ function computeArStats({ tenantId, from, to }) {
       cashAtSale:    parseFloat(totals.cash_at_sale),
       arPaid:        parseFloat(totals.total_received),
       outstanding:   parseFloat(totals.outstanding),
+      owed:          parseFloat(owedAgg.owed),
+      owingCustomers: owedAgg.owing_cnt,
       customers:     customerCount.cnt,
       owingCount:    owingCount.cnt,
     };
