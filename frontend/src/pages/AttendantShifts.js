@@ -427,8 +427,42 @@ export default function AttendantShifts() {
                     <span style={{ marginLeft: 6, fontSize: 10, padding: '2px 6px', background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: 10, fontWeight: 700 }}>Overdue</span>
                   )}
                 </td>
-                <td style={{ ...S.td, whiteSpace: 'nowrap' }}>{whenOf(s.opened_at)}</td>
-                <td style={{ ...S.td, whiteSpace: 'nowrap' }}>{s.closed_at ? whenOf(s.closed_at) : '—'}</td>
+                {/* 2026-12-28 — OPENED cell: show the business shift_date
+                    (bold) with a muted "entered <stamp>" sub-line whenever the
+                    operator back-dated the open. If both match, just one line. */}
+                <td style={{ ...S.td, whiteSpace: 'nowrap' }}>
+                  {(() => {
+                    const biz = String(s.shift_date || String(s.opened_at || '').slice(0, 10) || '').slice(0, 10);
+                    const stampDay = String(s.opened_at || '').slice(0, 10);
+                    const stampTime = stationTime(s.opened_at);
+                    const bizDiffers = biz && stampDay && biz !== stampDay;
+                    if (!bizDiffers) return whenOf(s.opened_at);
+                    return (<>
+                      <div style={{ fontWeight: 600 }}>{fmtDay(biz)}</div>
+                      <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                        entered {fmtDay(stampDay)}{stampTime ? ` · ${stampTime.hm}` : ''}
+                      </div>
+                    </>);
+                  })()}
+                </td>
+                <td style={{ ...S.td, whiteSpace: 'nowrap' }}>
+                  {!s.closed_at ? '—' : (() => {
+                    const biz = String(s.shift_date || '').slice(0, 10);
+                    const stampDay = String(s.closed_at || '').slice(0, 10);
+                    const stampTime = stationTime(s.closed_at);
+                    const bizDiffers = biz && stampDay && biz !== stampDay;
+                    // Overnight shifts naturally close next day; don't call that a
+                    // "mismatch". Only flag when closed_at's date is BEFORE shift_date
+                    // (shouldn't happen) or otherwise unexpected.
+                    if (!bizDiffers || stampDay > biz) return whenOf(s.closed_at);
+                    return (<>
+                      <div style={{ fontWeight: 600 }}>{fmtDay(biz)}</div>
+                      <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                        entered {fmtDay(stampDay)}{stampTime ? ` · ${stampTime.hm}` : ''}
+                      </div>
+                    </>);
+                  })()}
+                </td>
                 <td style={{ ...S.tdR, whiteSpace: 'nowrap' }}>{s.gross_total != null ? formatKwacha(s.gross_total) : formatKwacha(Number((s.expected_cash || 0) + Number(s.payment_swipes || 0) + Number(s.payment_1card || 0) + Number(s.payment_mobile || 0) + Number(s.payment_credit ?? s.payment_other ?? 0) + (s.payment_credit != null ? Number(s.payment_other || 0) : 0)))}</td>
                 <td style={{ ...S.tdR, whiteSpace: 'nowrap' }}>{formatKwacha(s.expected_cash || 0)}</td>
                 <td style={{ ...S.tdR, whiteSpace: 'nowrap' }}>{formatKwacha(s.actual_cash || 0)}</td>
