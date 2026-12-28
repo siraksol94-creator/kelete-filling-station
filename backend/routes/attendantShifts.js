@@ -443,8 +443,19 @@ router.get('/:id', auth, (req, res) => {
 // Open a shift: attendant + list of nozzle_ids to assign (opening meter is snapshotted from each nozzle)
 router.post('/open', auth, (req, res) => {
   const tx = db.transaction(() => {
-    const { attendant_user_id, nozzle_ids = [], branch_id = null, notes = '', shift_type = null } = req.body;
+    const { attendant_user_id, nozzle_ids = [], branch_id = null, notes = '', shift_type = null, shift_date: shiftDateBody = null } = req.body;
     if (!attendant_user_id) throw new Error('attendant_user_id is required');
+    // 2026-12-28 — shift_date may be back-dated by the operator (e.g. recording
+    // a shift that physically happened over the weekend). Guard: YYYY-MM-DD,
+    // not in the future. Blank → fall back to today's business date.
+    const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+    const today = businessTime.businessDate();
+    let shiftDate = today;
+    if (shiftDateBody) {
+      if (!isDay(shiftDateBody)) throw new Error('shift_date must be YYYY-MM-DD');
+      if (String(shiftDateBody) > today) throw new Error('shift_date cannot be in the future');
+      shiftDate = String(shiftDateBody);
+    }
     if (!Array.isArray(nozzle_ids) || nozzle_ids.length === 0) throw new Error('nozzle_ids (array) is required');
     // F4 — a nozzle can be in only ONE open shift. Two shifts on one nozzle
     // start from the same meter reading, so the same litres would be counted
@@ -489,7 +500,7 @@ router.post('/open', auth, (req, res) => {
     const info = db.prepare(`
       INSERT INTO attendant_shifts (attendant_user_id, branch_id, opened_by, notes, shift_type, shift_date)
       VALUES (?,?,?,?,?,?)
-    `).run(attendant_user_id, branch_id, req.user?.id || null, notes, t, businessTime.businessDate());
+    `).run(attendant_user_id, branch_id, req.user?.id || null, notes, t, shiftDate);
     const shiftId = info.lastInsertRowid;
 
     const insReading = db.prepare(`
@@ -939,8 +950,6 @@ router.post('/:id/close', auth, (req, res) => {
     if (!shift) throw new Error('Shift not found');
     if (shift.status !== 'Open') throw new Error('Shift already closed');
     assertNotApproved(shift, 'closed again');   // F4 (defence in depth; reopen is also blocked)
-    const shiftDay = shift.shift_date || String(shift.opened_at || '').slice(0, 10) || businessTime.businessDate();
-
     const {
       readings = [],
       payment_cash = 0, payment_swipes = 0, payment_1card = 0,
@@ -948,8 +957,38 @@ router.post('/:id/close', auth, (req, res) => {
       credit_sales_batch = [],  // optional: insert these in one shot
       dips = [],                // [{tank_id, dip_litres}]
       notes = '',
+      // 2026-12-28 — back-dating on close:
+      //   shift_date — the shift's trading day (rewrite of what was stamped
+      //   at open); temporarily editable here so operators can fix shifts
+      //   that were stamped "today" because open had no date picker. Will be
+      //   locked once the backlog is cleaned up — close should only ever
+      //   stamp closed_at.
+      //   closed_at — when the operator is sitting down to record the close,
+      //   not when it physically happened; backend defaults to now() if the
+      //   operator leaves it blank.
+      shift_date: shiftDateBody = null,
+      closed_at:  closedAtBody  = null,
     } = req.body;
     if (!Array.isArray(readings) || readings.length === 0) throw new Error('readings array is required');
+
+    const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+    const today = businessTime.businessDate();
+    let shiftDay = shift.shift_date || String(shift.opened_at || '').slice(0, 10) || today;
+    if (shiftDateBody) {
+      if (!isDay(shiftDateBody)) throw new Error('shift_date must be YYYY-MM-DD');
+      if (String(shiftDateBody) > today) throw new Error('shift_date cannot be in the future');
+      shiftDay = String(shiftDateBody);
+    }
+    let closedAtOverride = null;
+    if (closedAtBody) {
+      if (!isDay(closedAtBody)) throw new Error('closed_at must be YYYY-MM-DD');
+      if (String(closedAtBody) > today) throw new Error('closed_at cannot be in the future');
+      if (String(closedAtBody) < shiftDay) throw new Error('closed_at cannot be before the shift date');
+      // Store as end-of-day on the chosen date so sorting by closed_at still
+      // puts it after any opens on that day; keeps the Fuel Cash Report's
+      // "closed on" filter intuitive.
+      closedAtOverride = `${closedAtBody} 23:59:59`;
+    }
 
     // 1. Nozzle closings → gross sales + per-nozzle updates
     let grossSales = 0;
@@ -1057,13 +1096,16 @@ router.post('/:id/close', auth, (req, res) => {
 
     db.prepare(`
       UPDATE attendant_shifts
-         SET status = 'Closed', closed_at = datetime('now'), closed_by = ?,
+         SET status = 'Closed',
+             closed_at = COALESCE(?, datetime('now')),
+             shift_date = ?,
+             closed_by = ?,
              expected_cash = ?, actual_cash = ?, variance = ?,
              payment_cash = ?, payment_swipes = ?, payment_1card = ?,
              payment_mobile = ?, payment_other = ?, payment_credit = ?,
              notes = COALESCE(?, notes), updated_at = datetime('now')
        WHERE id = ?
-    `).run(req.user?.id || null, expectedCash, Number(payment_cash) || 0, variance,
+    `).run(closedAtOverride, shiftDay, req.user?.id || null, expectedCash, Number(payment_cash) || 0, variance,
            Number(payment_cash) || 0, Number(payment_swipes) || 0, Number(onecardTotal),
            // "Other" as sent (it used to be dropped and the credit total stored
            // in its place); the credit total has its own column. Neither changes

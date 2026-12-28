@@ -136,6 +136,8 @@ export default function AttendantShifts() {
         payment_mobile: full.payment_mobile ? String(full.payment_mobile) : '',
         payment_other:  full.payment_other  ? String(full.payment_other)  : '',
         notes: full.notes || '',
+        shift_date: full.shift_date || String(full.opened_at || '').slice(0, 10) || businessToday(),
+        closed_at:  full.closed_at ? String(full.closed_at).slice(0, 10) : businessToday(),
       });
       setErr('');
     } catch (e) {}
@@ -195,7 +197,11 @@ export default function AttendantShifts() {
     let shiftType = (h >= 6 && h < 18) ? 'DAY' : 'NIGHT';
     if (shiftType === 'DAY' && openTypes.has('NIGHT') && !openTypes.has('DAY')) shiftType = 'NIGHT';
     if (shiftType === 'NIGHT' && openTypes.has('DAY') && !openTypes.has('NIGHT')) shiftType = 'DAY';
-    setOpenForm({ attendant_user_id: '', nozzle_ids: [], shift_type: shiftType });
+    // 2026-12-28 — shift_date defaults to today but is editable so the
+    // operator can record a shift that physically happened on an earlier day
+    // (e.g. a holiday weekend being written up on Monday).
+    const today = businessToday();
+    setOpenForm({ attendant_user_id: '', nozzle_ids: [], shift_type: shiftType, shift_date: today });
   };
   const anyModal = !!(openForm || closingShift || ticketShift || viewShift);
   const submitForm = (ref) => { const f = ref.current; if (f) (f.requestSubmit ? f.requestSubmit() : f.submit()); };
@@ -311,6 +317,8 @@ export default function AttendantShifts() {
         payment_mobile: Number(cd.payment_mobile || 0),
         payment_other:  Number(cd.payment_other  || 0),
         notes: cd.notes,
+        shift_date: cd.shift_date || undefined,
+        closed_at:  cd.closed_at  || undefined,
       });
       setClosingShift(null);
       const fresh = await load();
@@ -490,7 +498,7 @@ export default function AttendantShifts() {
             <form onSubmit={submitOpen} ref={openFormRef}>
               {err && <div style={S.errBox}>{err}</div>}
               <div style={{ padding: 20 }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10 }} className="k-form-grid">
+                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 10 }} className="k-form-grid">
                   <label style={S.lbl}>
                     <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>Attendant *
                       {openForm.attendant_user_id && <AttendantAvatar profile={profileOf(openForm.attendant_user_id)} size={26} />}
@@ -525,6 +533,14 @@ export default function AttendantShifts() {
                         </select>
                       );
                     })()}
+                  </label>
+                  <label style={S.lbl}>Shift date *
+                    <input type="date"
+                      value={openForm.shift_date || businessToday()}
+                      max={businessToday()}
+                      onChange={e => setOpenForm({ ...openForm, shift_date: e.target.value })}
+                      required
+                      style={S.input} />
                   </label>
                 </div>
                 <div style={{ marginTop: 16 }}>
@@ -600,6 +616,35 @@ export default function AttendantShifts() {
             <form onSubmit={submitClose} ref={closeFormRef}>
               {err && <div style={S.errBox} role="alert">{err}</div>}
               <div style={{ padding: 20, overflowY: 'auto', maxHeight: 'calc(95vh - 160px)' }} className="k-modal-body">
+
+                {/* 2026-12-28 — Shift date (opening) + closing date.
+                    Both editable while we clean up the backlog of shifts
+                    that were stamped "today" because open had no date
+                    picker. The shift_date field should be locked here
+                    once that backlog is done — close shouldn't edit the
+                    opening date, only the closed_at timestamp. */}
+                <div className="k-panel" style={{ marginBottom: 12, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <label style={S.lbl}>
+                    <span>Shift date (opened on) *</span>
+                    <input type="date"
+                      value={cd.shift_date || (closingShift.shift_date || String(closingShift.opened_at || '').slice(0, 10))}
+                      max={businessToday()}
+                      onChange={e => setCd(prev => ({ ...prev, shift_date: e.target.value }))}
+                      required
+                      style={S.input} />
+                    <span className="k-muted" style={{ fontSize: 12 }}>From open-shift. Editable while cleanup is in progress.</span>
+                  </label>
+                  <label style={S.lbl}>
+                    <span>Closed on *</span>
+                    <input type="date"
+                      value={cd.closed_at || businessToday()}
+                      max={businessToday()}
+                      onChange={e => setCd(prev => ({ ...prev, closed_at: e.target.value }))}
+                      required
+                      style={S.input} />
+                    <span className="k-muted" style={{ fontSize: 12 }}>When this shift physically ended.</span>
+                  </label>
+                </div>
 
                 {/* UX-1 — what's left before saving */}
                 <div className="k-panel k-sticky-top" style={{ marginBottom: 4 }}>
