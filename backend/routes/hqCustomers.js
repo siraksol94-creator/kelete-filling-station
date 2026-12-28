@@ -10,6 +10,7 @@ const jwt = require('jsonwebtoken');
 const { randomUUID } = require('crypto');
 const { listTenants, masterDb } = require('../config/masterDb');
 const { getTenantDb } = require('../config/tenantDb');
+const { defaultDb: hqDb } = require('../config/database');
 const { getJwtSecret } = require('../config/secrets');
 const businessTime = require('../config/businessTime');
 const { buildPoolStatement } = require('../services/customerStatementPool');
@@ -131,6 +132,27 @@ router.get('/', hqAuth, (req, res) => {
       }
       branches.push({ slug: t.slug, name: b.name, kind: b.kind, customers: list.length, owed: r2(owed) });
     }
+
+    // 2026-12-28 — HQ-collected receipts count toward each customer's pool
+    // balance. HQ writes those payments into its own customer_payments
+    // table (customer_id NULL, customer_sync_id set); listTenants() does
+    // not include HQ, so the branch loop above never saw them. Pull them
+    // in now and net them against each affected customer's outstanding.
+    try {
+      const hqPays = hqDb.prepare(`
+        SELECT customer_sync_id, SUM(amount) AS total_paid
+          FROM customer_payments
+         WHERE deleted_at IS NULL AND customer_sync_id IS NOT NULL
+         GROUP BY customer_sync_id
+      `).all();
+      for (const p of hqPays) {
+        const agg = bySync.get(p.customer_sync_id);
+        if (!agg) continue;
+        const paid = r2(Number(p.total_paid || 0));
+        agg.total_paid  = r2(agg.total_paid  + paid);
+        agg.outstanding = r2(agg.outstanding - paid);
+      }
+    } catch (_) { /* HQ DB has no customer_payments yet */ }
 
     const rows = [];
     for (const agg of bySync.values()) {

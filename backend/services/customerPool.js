@@ -19,6 +19,7 @@
 
 const { listTenants, masterDb } = require('../config/masterDb');
 const { getTenantDb } = require('../config/tenantDb');
+const { defaultDb: hqDb } = require('../config/database');
 
 const kindOf = (bt) => String(bt || '').toLowerCase() === 'grocery' ? 'shop' : 'fuel';
 
@@ -142,6 +143,25 @@ function listPoolCustomers(mySlug, filters = {}) {
       }
     } catch (_) {}
   }
+
+  // 2026-12-28 — HQ-collected receipts count toward the pool balance too.
+  // A customer can pay at HQ for an order raised at any branch; HQ writes
+  // the payment into its own customer_payments table (customer_id NULL,
+  // customer_sync_id set). Without this pass the branch Customers screen
+  // would still show the customer as owing until the payment was manually
+  // re-entered at the branch.
+  try {
+    const pays = hqDb.prepare(`
+      SELECT customer_sync_id, SUM(amount) AS total_paid
+        FROM customer_payments
+       WHERE deleted_at IS NULL AND customer_sync_id IS NOT NULL
+       GROUP BY customer_sync_id
+    `).all();
+    for (const p of pays) {
+      if (!bySync.has(p.customer_sync_id)) continue;
+      ensure(p.customer_sync_id).total_paid += Number(p.total_paid || 0);
+    }
+  } catch (_) {}
 
   // Step 3 — merge and apply filters.
   const out = [];

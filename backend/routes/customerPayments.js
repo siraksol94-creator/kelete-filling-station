@@ -147,13 +147,16 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
 router.post('/', auth, (req, res) => {
   try {
     const {
-      customer_id, payment_date, reference, notes,
+      customer_id, customer_sync_id, customer_name,
+      payment_date, reference, notes,
       // legacy (still accepted from older clients / non-Kelete tenants)
       cash_amount, bank_amount, momo_amount,
       // v1.8.55 — triple-currency AR receipts (Kelete)
       usd_amount, fra_amount, k_amount, selling_rate_used, selling_rate_k_used,
     } = req.body;
-    if (!customer_id) return res.status(400).json({ error: 'customer_id required' });
+    if (!customer_id && !customer_sync_id) {
+      return res.status(400).json({ error: 'customer_id or customer_sync_id required' });
+    }
 
     // Detect which shape the client sent. New triple-currency clients
     // send usd_amount / fra_amount / k_amount; old clients send
@@ -172,8 +175,35 @@ router.post('/', auth, (req, res) => {
     if (!(totalUsd > 0)) {
       return res.status(400).json({ error: 'At least one of USD / FRA / K (or Cash / Bank / Mobile Money) must be > 0' });
     }
-    const customer = db.prepare('SELECT sync_id, name FROM customers WHERE id = ?').get(customer_id);
-    if (!customer) return res.status(404).json({ error: 'Customer not found' });
+    // 2026-12-28 — pool-wide pay. The customer may not sit in this DB at all
+    // (HQ receiving a payment for a branch-native customer, or branch A
+    // paying for a customer home at branch B). Order of resolution:
+    //   1. sync_id lookup against local customers (preferred when provided).
+    //   2. legacy local-id lookup.
+    //   3. local-id that looks like a UUID → treat as sync_id.
+    //   4. stub from the posted name + sync_id so the row still inserts with
+    //      customer_sync_id set and customer_id NULL.
+    let customer = null;
+    let localCustomerId = null;
+    if (customer_sync_id) {
+      customer = db.prepare('SELECT id, sync_id, name FROM customers WHERE sync_id = ? AND deleted_at IS NULL').get(customer_sync_id);
+    }
+    if (!customer && customer_id) {
+      const idStr = String(customer_id);
+      const looksLikeSyncId = idStr.length > 20 || idStr.includes('-');
+      if (looksLikeSyncId) {
+        customer = db.prepare('SELECT id, sync_id, name FROM customers WHERE sync_id = ? AND deleted_at IS NULL').get(idStr);
+      } else {
+        customer = db.prepare('SELECT id, sync_id, name FROM customers WHERE id = ? AND deleted_at IS NULL').get(customer_id);
+      }
+    }
+    if (customer) {
+      localCustomerId = customer.id;
+    } else if (customer_sync_id) {
+      customer = { sync_id: customer_sync_id, name: (customer_name && String(customer_name).trim()) || 'Customer' };
+    } else {
+      return res.status(404).json({ error: 'Customer not found' });
+    }
     const tenantId = syncConfig.getTenantId(req);
     const { branchId, deviceId } = syncConfig.getConfig();
     const finalDate = payment_date || require('../config/businessTime').businessDate();
@@ -202,7 +232,7 @@ router.post('/', auth, (req, res) => {
                                        sync_id, tenant_id, branch_id, device_id, synced, created_at, updated_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,datetime('now'),datetime('now'))
       `).run(
-        customer_id, customer.sync_id, totalUsd,
+        localCustomerId, customer.sync_id, totalUsd,
         cashForLegacy, bank, momo,
         usd, fra, kAmt,
         sellRate || null, sellRateK || null,
@@ -239,7 +269,20 @@ router.put('/:id', auth, (req, res) => {
     const prev = db.prepare('SELECT customer_id, customer_sync_id FROM customer_payments WHERE id = ? AND tenant_id = ?')
       .get(req.params.id, req.user.tenantId);
     if (!prev) return res.status(404).json({ error: 'Payment not found' });
-    const customer = db.prepare('SELECT sync_id, name FROM customers WHERE id = ?').get(prev.customer_id);
+    // 2026-12-28 — pool-wide pay. Resolve the customer by sync_id first so
+    // an edit still works when the original row sits in another branch's DB
+    // (customer_id on this row is NULL for a cross-branch receipt).
+    let customer = null;
+    if (prev.customer_sync_id) {
+      customer = db.prepare('SELECT sync_id, name FROM customers WHERE sync_id = ? AND deleted_at IS NULL').get(prev.customer_sync_id);
+    }
+    if (!customer && prev.customer_id) {
+      customer = db.prepare('SELECT sync_id, name FROM customers WHERE id = ?').get(prev.customer_id);
+    }
+    if (!customer && prev.customer_sync_id) {
+      // Stub: enough for mintReceipt (which only reads .name).
+      customer = { sync_id: prev.customer_sync_id, name: req.body.customer_name || 'Customer' };
+    }
     if (!customer) return res.status(404).json({ error: 'Customer not found' });
 
     const isTripleCcy = usd_amount !== undefined || fra_amount !== undefined || k_amount !== undefined;

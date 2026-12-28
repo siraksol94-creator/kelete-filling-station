@@ -318,9 +318,15 @@ const AccountReceivables = () => {
       // instead of the wrong 'USD'/'FRA'/'K') AND the minted cash_receipt
       // populates the columns Cash Book already reads. Kelete keeps the
       // triple-currency shape with FX rates.
+      // 2026-12-28 — sync_id/name carried alongside the local id so the
+      // backend can resolve customers whose DB row is at another branch
+      // (pool rows seen at HQ or at a sibling branch). customer_id stays
+      // as a fallback for the home-branch path.
       const payload = isLiquorStyle
         ? {
             customer_id: paymentModal.customer.id,
+            customer_sync_id: paymentModal.customer.sync_id,
+            customer_name:    paymentModal.customer.name,
             // Under the Liquor convention Cash → cash_amount,
             // Mobile Money → momo_amount, Bank → bank_amount. The frontend
             // fields still carry those values under the usd_/fra_/k_ keys
@@ -335,6 +341,8 @@ const AccountReceivables = () => {
           }
         : {
             customer_id: paymentModal.customer.id,
+            customer_sync_id: paymentModal.customer.sync_id,
+            customer_name:    paymentModal.customer.name,
             usd_amount: usd,
             fra_amount: fra,
             k_amount:   kAmt,
