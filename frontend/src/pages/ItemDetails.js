@@ -1179,8 +1179,8 @@ const ItemDetails = () => {
       </div>
 
       <div className="desk-only" style={{ flex: 1, overflow: 'auto' }}>
-      <div className="data-table-container">
-        <table className="data-table">
+      <div className="data-table-container" style={{ overflowX: 'auto' }}>
+        <table className="data-table" style={{ minWidth: 1200 }}>
           <thead>
             <tr>
               <th style={{ width: 52 }}>{t('photo')}</th>
@@ -1351,6 +1351,7 @@ const ItemDetails = () => {
                 <div style={{ display: 'flex', gap: 0, marginTop: 12, borderBottom: '1px solid #e2e8f0' }}>
                   {[
                     { key: 'details', label: 'Item Details' },
+                    { key: 'units',   label: 'Units' },
                     { key: 'pricing', label: 'Pricing & Stock' },
                   ].map(({ key, label }) => (
                     <button key={key} type="button" onClick={() => setActiveTab(key)}
@@ -1446,6 +1447,10 @@ const ItemDetails = () => {
                   })()}
                 </div>
               </div>
+              </>)}{/* end tab===details block A — code/name/unit/category */}
+              {tab === 'units' && (<>
+              {/* Base unit barcodes — moved from Item Details tab so one tab
+                  owns units + barcodes (Grocery layout). */}
               <div className="form-row">
                 <div className="form-group">
                   <label htmlFor="item-base-barcode">Barcode ({form.unit || 'pcs'})</label>
@@ -1493,6 +1498,8 @@ const ItemDetails = () => {
                   </small>
                 </div>
               </div>
+              </>)}{/* end tab===units block A — base unit barcodes (packagings follow in block B below) */}
+              {tab === 'details' && (<>
 
               {/* Hidden while ZRA is kept off (ux/zraVisibility.js). The values stay
                   on the item and are saved unchanged. */}
@@ -1663,14 +1670,11 @@ const ItemDetails = () => {
                 </div>
               )}
               </>)}{/* end tab===pricing block A — cost/selling */}
-              {tab === 'details' && (<>
+              {tab === 'units' && (<>
 
-              {/* v1.13.101 — Multi-Unit (Packagings) section hidden for
-                  ZRA UAT (2026-07-29). Red Sea sells every product in
-                  one unit (Box), so the multi-unit picker adds no value
-                  and risks tester confusion. Backend + DB are intact —
-                  flip the `false &&` guard back on to restore. */}
-              {false && (
+              {/* Multi-Unit (Packagings) — moved to the Units tab with the
+                  base-unit barcode so one tab owns the pack structure
+                  (Grocery layout, 2026-12-28). */}
               <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 14, marginTop: 4 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                   <div>
@@ -1850,7 +1854,6 @@ const ItemDetails = () => {
                   </div>
                 )}
               </div>
-              )}
 
               {/* 2026-12-09 — "Default unit" and "Returnable Container" are hidden
                   (decision 2026-12-09: not used at Kelete's stations and shops).
@@ -1914,7 +1917,7 @@ const ItemDetails = () => {
                 </div>
               </div>
               </>)}
-              </>)}{/* end tab===details block B — packagings/default/container */}
+              </>)}{/* end tab===units block B — packagings/default/container */}
               {tab === 'pricing' && (<>
               {/* v1.7.2 (Grocery pattern): one Opening input per unit (base + each
                   packaging). User types "46 Box + 10 Bottle"; save collapses to
