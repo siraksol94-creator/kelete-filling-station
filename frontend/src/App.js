@@ -475,6 +475,70 @@ function AppRoutes() {
   );
 }
 
+// 2026-12-26 — HQ → Branch handoff bootstrap. HQ's "View a branch" picker
+// navigates the browser to <slug>.keletezm.com/#authtoken=<hqJWT>. This runs
+// BEFORE AuthProvider so a stale branch-side session isn't picked up; we
+// exchange the HQ token for a branch token first, then let the app mount.
+function HandoffBootstrap({ children }) {
+  const [status, setStatus] = React.useState(() => {
+    const h = typeof window !== 'undefined' ? window.location.hash : '';
+    return /[#&]authtoken=/.test(h || '') ? 'exchanging' : 'ready';
+  });
+  const [error, setError] = React.useState('');
+
+  React.useEffect(() => {
+    if (status !== 'exchanging') return;
+    const m = window.location.hash.match(/[#&]authtoken=([^&]+)/);
+    if (!m) { setStatus('ready'); return; }
+    const hqToken = decodeURIComponent(m[1]);
+    try { window.history.replaceState({}, '', window.location.pathname + window.location.search); } catch (_) {}
+    (async () => {
+      try {
+        const res = await fetch('/api/auth/handoff', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: hqToken }),
+        });
+        const body = await res.json();
+        if (!res.ok) throw new Error(body?.error || `Handoff failed (${res.status})`);
+        localStorage.setItem('token', body.token);
+        localStorage.setItem('user', JSON.stringify(body.user));
+        window.location.href = '/dashboard';
+      } catch (err) {
+        setError(err.message || 'Handoff failed');
+        setStatus('failed');
+      }
+    })();
+  }, [status]);
+
+  if (status === 'exchanging') {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    background: '#fef3c7', color: '#92400e', fontFamily: 'Inter, sans-serif' }}>
+        <div style={{ textAlign: 'center' }}>
+          <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 6 }}>Switching to branch…</div>
+          <div style={{ fontSize: 12, color: '#b45309' }}>Carrying your HQ session over.</div>
+        </div>
+      </div>
+    );
+  }
+  if (status === 'failed') {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    background: '#f8fafc', color: '#334155', fontFamily: 'Inter, sans-serif' }}>
+        <div style={{ textAlign: 'center', maxWidth: 420, padding: 24 }}>
+          <div style={{ fontSize: 15, fontWeight: 700, color: '#b91c1c', marginBottom: 8 }}>Could not open this branch</div>
+          <div style={{ fontSize: 13, marginBottom: 16 }}>{error}</div>
+          <a href="/login" style={{ display: 'inline-block', padding: '8px 18px', background: '#b45309', color: '#fff', textDecoration: 'none', borderRadius: 8, fontWeight: 600 }}>
+            Sign in instead
+          </a>
+        </div>
+      </div>
+    );
+  }
+  return children;
+}
+
 function App() {
   // v1.10.86 — HQ gets its own purple palette so operators can tell at a
   // glance they're on HQ vs a branch. Host doesn't change at runtime, so
@@ -489,15 +553,17 @@ function App() {
     return <CustomerDisplay />;
   }
   return (
-    <LanguageProvider>
-      <AuthProvider>
-        <CurrencyProvider>
-          <Router>
-            <AppRoutes />
-          </Router>
-        </CurrencyProvider>
-      </AuthProvider>
-    </LanguageProvider>
+    <HandoffBootstrap>
+      <LanguageProvider>
+        <AuthProvider>
+          <CurrencyProvider>
+            <Router>
+              <AppRoutes />
+            </Router>
+          </CurrencyProvider>
+        </AuthProvider>
+      </LanguageProvider>
+    </HandoffBootstrap>
   );
 }
 

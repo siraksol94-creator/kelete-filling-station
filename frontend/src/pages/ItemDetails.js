@@ -290,7 +290,7 @@ const ItemDetails = () => {
         // the barcode field — matches grocery's behaviour so the user can
         // just add a name / category / price and save.
         setEditItem(null);
-        setForm({ code, name: '', category_id: '', unit: 'pcs', barcode: code, cost_price: '', selling_price: '', current_stock: '', opening_base: '', min_stock: '', min_stock_unit: '', product_type: 'sellable', status: 'Active', packagings: [], container_product_sync_id: '', units_per_container: '', default_unit: '' });
+        setForm({ code, name: '', category_id: '', unit: 'pcs', barcode: code, extra_barcodes: [], cost_price: '', selling_price: '', current_stock: '', opening_base: '', min_stock: '', min_stock_unit: '', product_type: 'sellable', status: 'Active', packagings: [], container_product_sync_id: '', units_per_container: '', default_unit: '' });
         setImageFile(null); setImagePreview(null); setFormError('');
         setShowModal(true);
       }
@@ -400,27 +400,62 @@ const ItemDetails = () => {
       if (!(parseFloat(p.conv) > 0)) { setFormError(`Conversion for "${name}" must be greater than 0.`); return; }
       if (p.price !== '' && parseFloat(p.price) < 0) { setFormError(`Price for "${name}" cannot be negative.`); return; }
     }
-    // Barcodes per unit: one barcode cannot be on two units of this item.
-    // (The server also refuses a barcode another item already uses.)
+    // Barcodes per unit — a unit can carry more than one (old sticker + new,
+    // regional variants). Primary stays in `barcode`; any extras live in
+    // `extra_barcodes[]`. One barcode cannot repeat on another unit of this
+    // item, or within a single unit's own list. (The server also refuses a
+    // barcode another item already uses.)
     const cleanBc = (v) => String(v || '').replace(/\s+/g, '');
+    const barcodesOf = (prim, extras) => {
+      const out = [];
+      const seen = new Set();
+      for (const v of [prim, ...(Array.isArray(extras) ? extras : [])]) {
+        const b = cleanBc(v);
+        if (!b) continue;
+        const k = b.toLowerCase();
+        if (!seen.has(k)) { seen.add(k); out.push(b); }
+      }
+      return out;
+    };
     const seenBc = new Map();
-    for (const [unitName, bc] of [[(form.unit || 'pcs').trim(), form.barcode], ...(form.packagings || []).map(p => [(p.name || '').trim(), p.barcode])]) {
-      const b = cleanBc(bc);
-      if (!b) continue;
-      if (seenBc.has(b.toLowerCase())) { setFormError(`Barcode ${b} is on both "${seenBc.get(b.toLowerCase())}" and "${unitName}". Each unit needs its own barcode.`); return; }
-      seenBc.set(b.toLowerCase(), unitName);
+    const unitBarcodeLists = [
+      { name: (form.unit || 'pcs').trim(), list: barcodesOf(form.barcode, form.extra_barcodes) },
+      ...(form.packagings || []).map(p => ({ name: (p.name || '').trim(), list: barcodesOf(p.barcode, p.extra_barcodes) })),
+    ];
+    for (const { name: unitName, list } of unitBarcodeLists) {
+      for (const b of list) {
+        const key = b.toLowerCase();
+        if (seenBc.has(key)) {
+          const other = seenBc.get(key);
+          setFormError(other === unitName
+            ? `Barcode ${b} is listed twice on "${unitName}". Remove the duplicate.`
+            : `Barcode ${b} is on both "${other}" and "${unitName}". Each barcode can belong to only one unit.`);
+          return;
+        }
+        seenBc.set(key, unitName);
+      }
     }
     try {
-      // Build the units array — base first, then any larger packagings the user added.
+      // Build the units array — base first, then any larger packagings the
+      // user added. `barcodes` is the source of truth; `barcode` stays =
+      // barcodes[0] so legacy readers (HQ push, VSDC) keep working.
+      const baseList = unitBarcodeLists[0].list;
       const units = [
-        { name: (form.unit || 'pcs').trim() || 'pcs', conv: 1, price: parseFloat(form.selling_price || 0), is_base: true, barcode: cleanBc(form.barcode) },
-        ...(form.packagings || []).map(p => ({
-          name: (p.name || '').trim(),
-          conv: parseFloat(p.conv) || 0,
-          price: parseFloat(p.price || 0),
-          is_base: false,
-          barcode: cleanBc(p.barcode),
-        })),
+        {
+          name: (form.unit || 'pcs').trim() || 'pcs', conv: 1,
+          price: parseFloat(form.selling_price || 0), is_base: true,
+          barcode: baseList[0] || '', barcodes: baseList,
+        },
+        ...(form.packagings || []).map((p, i) => {
+          const list = unitBarcodeLists[i + 1].list;
+          return {
+            name: (p.name || '').trim(),
+            conv: parseFloat(p.conv) || 0,
+            price: parseFloat(p.price || 0),
+            is_base: false,
+            barcode: list[0] || '', barcodes: list,
+          };
+        }),
       ];
       // Min Stock was entered in form.min_stock_unit (e.g. "Box"). Convert back
       // to base units before saving so the DB always holds it in the base unit.
@@ -533,7 +568,7 @@ const ItemDetails = () => {
     // though the form is being cleared in this same tick: unlike the old
     // generator it reads nothing from form state.
     const code = nextRsCode(items.map(i => i.code));
-    setForm({ code, name: '', category_id: '', unit: 'pcs', barcode: '', cost_price: '', selling_price: '', current_stock: '', opening_base: '', min_stock: '', min_stock_unit: '', product_type: 'sellable', status: 'Active', packagings: [], container_product_sync_id: '', units_per_container: '', default_unit: '' });
+    setForm({ code, name: '', category_id: '', unit: 'pcs', barcode: '', extra_barcodes: [], cost_price: '', selling_price: '', current_stock: '', opening_base: '', min_stock: '', min_stock_unit: '', product_type: 'sellable', status: 'Active', packagings: [], container_product_sync_id: '', units_per_container: '', default_unit: '' });
     setImageFile(null); setImagePreview(null); setFormError('');
     setPushPriceToAll(false);
     setActiveTab('details');
@@ -549,15 +584,37 @@ const ItemDetails = () => {
     if (Array.isArray(arr) && arr.length) {
       // _locked: this row was loaded from the saved product, so its conversion factor is fixed
       // (historical stock movements rely on it). Price stays editable; users can add NEW packagings freely.
-      return arr.filter(u => !u.is_base && (u.name || '').trim()).map(u => ({
-        name: u.name, conv: String(u.conv ?? ''), price: String(u.price ?? ''), barcode: u.barcode || '', opening: '', _locked: true,
-      }));
+      return arr.filter(u => !u.is_base && (u.name || '').trim()).map(u => {
+        const list = Array.isArray(u.barcodes)
+          ? (u.barcode && !u.barcodes.includes(u.barcode) ? [u.barcode, ...u.barcodes] : u.barcodes)
+          : (u.barcode ? [u.barcode] : []);
+        return {
+          name: u.name, conv: String(u.conv ?? ''), price: String(u.price ?? ''),
+          barcode: list[0] || '', extra_barcodes: list.slice(1),
+          opening: '', _locked: true,
+        };
+      });
     }
     // Legacy fallback — single alt_unit row.
     if (item.alt_unit) {
-      return [{ name: item.alt_unit, conv: String(item.conversion_factor ?? ''), price: String(item.alt_price ?? ''), barcode: '', opening: '', _locked: true }];
+      return [{ name: item.alt_unit, conv: String(item.conversion_factor ?? ''), price: String(item.alt_price ?? ''), barcode: '', extra_barcodes: [], opening: '', _locked: true }];
     }
     return [];
+  };
+
+  // Helpers used by the per-unit "+ add barcode" inputs. Kept here so both
+  // the base unit row and each packaging row share one code path.
+  const extrasOfBase = (u) =>
+    Array.isArray(u?.barcodes)
+      ? (u.barcode && !u.barcodes.includes(u.barcode) ? [u.barcode, ...u.barcodes] : u.barcodes).slice(1)
+      : [];
+  const buildBaseExtras = (item) => {
+    try {
+      const arr = JSON.parse(item.units_json || '[]');
+      if (!Array.isArray(arr)) return [];
+      const base = arr.find(u => u.is_base);
+      return extrasOfBase(base);
+    } catch { return []; }
   };
 
   const openEdit = (item) => {
@@ -577,11 +634,20 @@ const ItemDetails = () => {
       product_type: item.product_type || 'finished',
       status: item.status || 'Active',
       packagings: buildPackagingsFromItem(item),
-      // The base unit's own barcode (units_json row with is_base).
+      // The base unit's barcodes. Primary -> form.barcode (legacy field
+      // kept so callers that reference it still work), extras in
+      // form.extra_barcodes[].
       barcode: (() => {
-        try { const arr = JSON.parse(item.units_json || '[]'); return (Array.isArray(arr) && arr.find(u => u.is_base)?.barcode) || ''; }
-        catch { return ''; }
+        try {
+          const arr = JSON.parse(item.units_json || '[]');
+          const base = Array.isArray(arr) ? arr.find(u => u.is_base) : null;
+          const list = Array.isArray(base?.barcodes)
+            ? (base.barcode && !base.barcodes.includes(base.barcode) ? [base.barcode, ...base.barcodes] : base.barcodes)
+            : (base?.barcode ? [base.barcode] : []);
+          return list[0] || '';
+        } catch { return ''; }
       })(),
+      extra_barcodes: buildBaseExtras(item),
       container_product_sync_id: item.container_product_sync_id || '',
       units_per_container: item.units_per_container ?? '',
       default_unit: item.default_unit || '',
@@ -1113,8 +1179,8 @@ const ItemDetails = () => {
       </div>
 
       <div className="desk-only" style={{ flex: 1, overflow: 'auto' }}>
-      <div className="data-table-container">
-        <table className="data-table">
+      <div className="data-table-container" style={{ overflowX: 'auto' }}>
+        <table className="data-table" style={{ minWidth: 1200 }}>
           <thead>
             <tr>
               <th style={{ width: 52 }}>{t('photo')}</th>
@@ -1285,6 +1351,7 @@ const ItemDetails = () => {
                 <div style={{ display: 'flex', gap: 0, marginTop: 12, borderBottom: '1px solid #e2e8f0' }}>
                   {[
                     { key: 'details', label: 'Item Details' },
+                    { key: 'units',   label: 'Units' },
                     { key: 'pricing', label: 'Pricing & Stock' },
                   ].map(({ key, label }) => (
                     <button key={key} type="button" onClick={() => setActiveTab(key)}
@@ -1345,24 +1412,6 @@ const ItemDetails = () => {
               </div>
               <div className="form-row">
                 <div className="form-group">
-                  <label>Unit</label>
-                  <select value={form.unit || ''} disabled={!!editItem || hqLocked} onChange={e => setForm({ ...form, unit: e.target.value })}>
-                    {/* Always include the current value so editing existing products doesn't lose it */}
-                    {form.unit && !dbUnits.some(u => u.name === form.unit) && (
-                      <option value={form.unit}>{form.unit}</option>
-                    )}
-                    {dbUnits.length === 0 && !form.unit && <option value="">— No units configured —</option>}
-                    {dbUnits.map(u => (
-                      <option key={u.id} value={u.name}>{u.name}{u.abbreviation ? ` (${u.abbreviation})` : ''}</option>
-                    ))}
-                  </select>
-                  {dbUnits.length === 0 && (
-                    <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
-                      Add units in <strong>Categories and Units → Units</strong> tab.
-                    </div>
-                  )}
-                </div>
-                <div className="form-group">
                   <label>Category <span aria-hidden="true" style={{ color: '#b91c1c' }}>*</span></label>
                   <select required aria-required="true" value={form.category_id} disabled={hqLocked} onChange={e => setForm({ ...form, category_id: e.target.value })}>
                     <option value="">Select Category</option>
@@ -1380,23 +1429,84 @@ const ItemDetails = () => {
                   })()}
                 </div>
               </div>
+              </>)}{/* end tab===details block A — code/name/unit/category */}
+              {tab === 'units' && (<>
+              {/* Base unit + its barcodes (Grocery layout — Units tab owns
+                  base unit, barcodes, packagings, default unit). */}
+              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 14, marginBottom: 12 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#334155', marginBottom: 2 }}>Base unit (the smallest unit you sell)</div>
+                <div style={{ fontSize: 11, color: '#64748b', marginBottom: 10 }}>
+                  Every other packaging is defined as a multiple of this. Add new units on the <em>Categories and Units</em> page.
+                </div>
+                <div className="form-row" style={{ marginBottom: 0 }}>
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label>Base Unit</label>
+                    <select value={form.unit || ''} disabled={!!editItem || hqLocked} onChange={e => setForm({ ...form, unit: e.target.value })}>
+                      {form.unit && !dbUnits.some(u => u.name === form.unit) && (
+                        <option value={form.unit}>{form.unit}</option>
+                      )}
+                      {dbUnits.length === 0 && !form.unit && <option value="">— No units configured —</option>}
+                      {dbUnits.map(u => (
+                        <option key={u.id} value={u.name}>{u.name}{u.abbreviation ? ` (${u.abbreviation})` : ''}</option>
+                      ))}
+                    </select>
+                    {dbUnits.length === 0 && (
+                      <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
+                        Add units in <strong>Categories and Units → Units</strong> tab.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
               <div className="form-row">
                 <div className="form-group">
                   <label htmlFor="item-base-barcode">Barcode ({form.unit || 'pcs'})</label>
-                  <input
-                    id="item-base-barcode"
-                    value={form.barcode || ''}
-                    disabled={hqLocked}
-                    onChange={e => { setForm({ ...form, barcode: e.target.value }); setFormError(''); }}
-                    placeholder="Scan or type — optional"
-                    autoComplete="off"
-                    style={{ fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }}
-                  />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <input
+                      id="item-base-barcode"
+                      value={form.barcode || ''}
+                      disabled={hqLocked}
+                      onChange={e => { setForm({ ...form, barcode: e.target.value }); setFormError(''); }}
+                      placeholder="Scan or type — optional"
+                      autoComplete="off"
+                      style={{ fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }}
+                    />
+                    {(form.extra_barcodes || []).map((bc, i) => (
+                      <div key={`extra-${i}`} style={{ display: 'flex', gap: 6 }}>
+                        <input
+                          value={bc}
+                          disabled={hqLocked}
+                          onChange={e => {
+                            const v = e.target.value;
+                            setForm(f => ({ ...f, extra_barcodes: (f.extra_barcodes || []).map((x, j) => j === i ? v : x) }));
+                            setFormError('');
+                          }}
+                          placeholder="Extra barcode"
+                          autoComplete="off"
+                          style={{ flex: 1, fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }}
+                        />
+                        <button type="button"
+                          disabled={hqLocked}
+                          onClick={() => setForm(f => ({ ...f, extra_barcodes: (f.extra_barcodes || []).filter((_, j) => j !== i) }))}
+                          title="Remove this extra barcode"
+                          style={{ width: 36, background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: 6, cursor: hqLocked ? 'not-allowed' : 'pointer', fontSize: 14, fontWeight: 700 }}>×</button>
+                      </div>
+                    ))}
+                    {!hqLocked && (
+                      <button type="button"
+                        onClick={() => setForm(f => ({ ...f, extra_barcodes: [...(f.extra_barcodes || []), ''] }))}
+                        style={{ alignSelf: 'flex-start', padding: '4px 10px', background: '#eff6ff', color: '#1d4ed8', border: '1px dashed #93c5fd', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
+                        + add barcode
+                      </button>
+                    )}
+                  </div>
                   <small style={{ display: 'block', marginTop: 4, color: '#475569' }}>
-                    Scanning it at the till sells 1 {form.unit || 'pcs'}. Packagings below can have their own.
+                    Any of these scans sell 1 {form.unit || 'pcs'}. Packagings below can have their own.
                   </small>
                 </div>
               </div>
+              </>)}{/* end tab===units block A — base unit barcodes (packagings follow in block B below) */}
+              {tab === 'details' && (<>
 
               {/* Hidden while ZRA is kept off (ux/zraVisibility.js). The values stay
                   on the item and are saved unchanged. */}
@@ -1567,14 +1677,11 @@ const ItemDetails = () => {
                 </div>
               )}
               </>)}{/* end tab===pricing block A — cost/selling */}
-              {tab === 'details' && (<>
+              {tab === 'units' && (<>
 
-              {/* v1.13.101 — Multi-Unit (Packagings) section hidden for
-                  ZRA UAT (2026-07-29). Red Sea sells every product in
-                  one unit (Box), so the multi-unit picker adds no value
-                  and risks tester confusion. Backend + DB are intact —
-                  flip the `false &&` guard back on to restore. */}
-              {false && (
+              {/* Multi-Unit (Packagings) — moved to the Units tab with the
+                  base-unit barcode so one tab owns the pack structure
+                  (Grocery layout, 2026-12-28). */}
               <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 14, marginTop: 4 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                   <div>
@@ -1693,17 +1800,60 @@ const ItemDetails = () => {
                             style={{ height: 36, width: 36, background: lockConv ? '#f1f5f9' : '#fee2e2', color: lockConv ? '#64748b' : '#dc2626', border: 'none', borderRadius: 6, cursor: lockConv ? 'not-allowed' : 'pointer', fontSize: 14, fontWeight: 700 }}>
                             ×
                           </button>
-                          {/* Barcode per unit: scanning it sells 1 of this packaging.
-                              Editable on saved rows too (it does not affect history);
+                          {/* Barcodes per unit: scanning any of them sells 1 of this
+                              packaging. Editable on saved rows (does not affect history);
                               HQ items keep HQ's barcodes. */}
                           <div className="form-group" style={{ margin: 0, gridColumn: '1 / -1' }}>
                             <label style={{ fontSize: 11 }} htmlFor={`pack-barcode-${idx}`}>Barcode ({p.name || 'packaging'})</label>
-                            <input id={`pack-barcode-${idx}`} value={p.barcode || ''}
-                              disabled={hqLocked}
-                              autoComplete="off"
-                              onChange={e => { const v = e.target.value; setForm(f => ({ ...f, packagings: f.packagings.map((q, i) => i === idx ? { ...q, barcode: v } : q) })); setFormError(''); }}
-                              placeholder={`Scan or type — sells 1 ${p.name || 'packaging'} (${parseFloat(p.conv) || '?'} ${form.unit || 'pcs'})`}
-                              style={{ fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }} />
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                              <input id={`pack-barcode-${idx}`} value={p.barcode || ''}
+                                disabled={hqLocked}
+                                autoComplete="off"
+                                onChange={e => { const v = e.target.value; setForm(f => ({ ...f, packagings: f.packagings.map((q, i) => i === idx ? { ...q, barcode: v } : q) })); setFormError(''); }}
+                                placeholder={`Scan or type — sells 1 ${p.name || 'packaging'} (${parseFloat(p.conv) || '?'} ${form.unit || 'pcs'})`}
+                                style={{ fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }} />
+                              {(p.extra_barcodes || []).map((bc, ei) => (
+                                <div key={`pack-${idx}-extra-${ei}`} style={{ display: 'flex', gap: 6 }}>
+                                  <input value={bc}
+                                    disabled={hqLocked}
+                                    autoComplete="off"
+                                    onChange={e => {
+                                      const v = e.target.value;
+                                      setForm(f => ({
+                                        ...f,
+                                        packagings: f.packagings.map((q, i) => i === idx
+                                          ? { ...q, extra_barcodes: (q.extra_barcodes || []).map((x, j) => j === ei ? v : x) }
+                                          : q)
+                                      }));
+                                      setFormError('');
+                                    }}
+                                    placeholder="Extra barcode"
+                                    style={{ flex: 1, fontFamily: 'var(--k-font-mono, monospace)', letterSpacing: 0.5 }} />
+                                  <button type="button"
+                                    disabled={hqLocked}
+                                    onClick={() => setForm(f => ({
+                                      ...f,
+                                      packagings: f.packagings.map((q, i) => i === idx
+                                        ? { ...q, extra_barcodes: (q.extra_barcodes || []).filter((_, j) => j !== ei) }
+                                        : q)
+                                    }))}
+                                    title="Remove this extra barcode"
+                                    style={{ width: 32, background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: 6, cursor: hqLocked ? 'not-allowed' : 'pointer', fontSize: 12, fontWeight: 700 }}>×</button>
+                                </div>
+                              ))}
+                              {!hqLocked && (
+                                <button type="button"
+                                  onClick={() => setForm(f => ({
+                                    ...f,
+                                    packagings: f.packagings.map((q, i) => i === idx
+                                      ? { ...q, extra_barcodes: [...(q.extra_barcodes || []), ''] }
+                                      : q)
+                                  }))}
+                                  style={{ alignSelf: 'flex-start', padding: '3px 8px', background: '#eff6ff', color: '#1d4ed8', border: '1px dashed #93c5fd', borderRadius: 6, cursor: 'pointer', fontSize: 11, fontWeight: 600 }}>
+                                  + add barcode
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       );
@@ -1711,13 +1861,11 @@ const ItemDetails = () => {
                   </div>
                 )}
               </div>
-              )}
 
               {/* 2026-12-09 — "Default unit" and "Returnable Container" are hidden
                   (decision 2026-12-09: not used at Kelete's stations and shops).
                   Hidden, not removed: an item's saved values are kept and still
                   used; set SHOW_UNIT_AND_CRATE to true to show them again. */}
-              {SHOW_UNIT_AND_CRATE && (<>
               {/* Default unit — auto-selected on GRN/SIV/POS lines (instead of always defaulting to base). */}
               <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 10, padding: 14, marginTop: 12 }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: '#1e40af', marginBottom: 6 }}>Default unit (auto-selected on GRN, SIV, POS)</div>
@@ -1739,6 +1887,7 @@ const ItemDetails = () => {
                 </select>
               </div>
 
+              {SHOW_UNIT_AND_CRATE && (<>
               {/* Returnable container link — used by GRN to record empties returned / new crates received. */}
               <div style={{ background: '#fefce8', border: '1px solid #fde68a', borderRadius: 10, padding: 14, marginTop: 12 }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: '#78350f', marginBottom: 6 }}>Returnable Container (Crate / Empties)</div>
@@ -1775,11 +1924,14 @@ const ItemDetails = () => {
                 </div>
               </div>
               </>)}
-              </>)}{/* end tab===details block B — packagings/default/container */}
+              </>)}{/* end tab===units block B — packagings/default/container */}
               {tab === 'pricing' && (<>
               {/* v1.7.2 (Grocery pattern): one Opening input per unit (base + each
                   packaging). User types "46 Box + 10 Bottle"; save collapses to
-                  base total. Editing here replaces the prior opening movement. */}
+                  base total. Editing here replaces the prior opening movement.
+                  2026-12-28 — hidden on HQ host: HQ holds no physical stock, and
+                  opening numbers typed here never reached branches anyway. */}
+              {!isHq && (
               <div className="form-row">
                 <div className="form-group">
                   <label>Opening Stock ({form.unit || 'unit'})</label>
@@ -1794,6 +1946,7 @@ const ItemDetails = () => {
                   )}
                 </div>
               </div>
+              )}
 
               {/* Per-packaging opening + price (only when item has packagings). */}
               {(form.packagings || []).length > 0 && (
@@ -1902,12 +2055,14 @@ const ItemDetails = () => {
                               }}
                               placeholder="0.00" />
                           </div>
+                          {!isHq && (
                           <div className="form-group" style={{ margin: 0 }}>
                             <label style={{ fontSize: 11 }}>Opening ({p.name || 'unit'})</label>
                             <input type="number" min="0" step="0.01" value={p.opening || ''}
                               onChange={e => setForm(f => ({ ...f, packagings: f.packagings.map((q, i) => i === idx ? { ...q, opening: e.target.value } : q) }))}
                               placeholder="0" />
                           </div>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -1934,6 +2089,7 @@ const ItemDetails = () => {
                 ].filter(Boolean).join(' + ');
                 return (
                   <div style={{ background: 'linear-gradient(135deg, #1F213F 0%, #494D6F 100%)', borderRadius: 12, padding: 16, marginTop: 12, color: '#fff' }}>
+                    {!isHq && (<>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
                       <span style={{ fontSize: 18 }}>📦</span>
                       <div style={{ fontSize: 12, fontWeight: 600, letterSpacing: 0.5, textTransform: 'uppercase', color: '#F6C96B' }}>Total Opening Balance</div>
@@ -1946,13 +2102,17 @@ const ItemDetails = () => {
                         = {breakdown} = {totalBase.toLocaleString(undefined, { maximumFractionDigits: 3 })} {baseName}
                       </div>
                     )}
-                    <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.15)' }}>
-                      <div style={{ fontSize: 11, fontWeight: 600, color: '#F6C96B', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5 }}>Minimum Stock</div>
+                    </>)}
+                    <div style={{ marginTop: isHq ? 0 : 14, paddingTop: isHq ? 0 : 12, borderTop: isHq ? 'none' : '1px solid rgba(255,255,255,0.15)' }}>
+                      <div style={{ fontSize: 11, fontWeight: 600, color: '#F6C96B', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                        Minimum Stock{hqLocked && <span style={{ marginLeft: 8, fontSize: 10, color: 'rgba(255,255,255,0.65)', fontWeight: 500, letterSpacing: 0 }}>(set at HQ)</span>}
+                      </div>
                       <div style={{ display: 'flex', gap: 6, maxWidth: 280 }}>
                         <input type="number" min="0" step="0.01" value={form.min_stock}
+                          disabled={hqLocked}
                           onChange={e => setForm({ ...form, min_stock: e.target.value })}
                           onBlur={e => { if (e.target.value !== '' && parseFloat(e.target.value) < 0) setForm(f => ({ ...f, min_stock: '0' })); }}
-                          style={{ flex: 2, minWidth: 0, width: '100%', padding: '7px 10px', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 6, background: 'rgba(255,255,255,0.1)', color: '#fff', fontSize: 13 }} />
+                          style={{ flex: 2, minWidth: 0, width: '100%', padding: '7px 10px', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 6, background: hqLocked ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.1)', color: hqLocked ? 'rgba(255,255,255,0.6)' : '#fff', fontSize: 13, cursor: hqLocked ? 'not-allowed' : 'auto' }} />
                         {(() => {
                           const opts = [
                             { name: baseName, conv: 1 },
@@ -1964,8 +2124,9 @@ const ItemDetails = () => {
                           return (
                             <select
                               value={currentUnit}
+                              disabled={hqLocked}
                               onChange={e => setForm({ ...form, min_stock_unit: e.target.value })}
-                              style={{ flex: 1, minWidth: 70, padding: '6px 8px', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 6, background: 'rgba(255,255,255,0.1)', color: '#fff', fontSize: 13 }}
+                              style={{ flex: 1, minWidth: 70, padding: '6px 8px', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 6, background: hqLocked ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.1)', color: hqLocked ? 'rgba(255,255,255,0.6)' : '#fff', fontSize: 13, cursor: hqLocked ? 'not-allowed' : 'auto' }}
                             >
                               {opts.map(o => (
                                 <option key={o.name} value={o.name} style={{ color: '#1F213F' }}>{o.name}</option>

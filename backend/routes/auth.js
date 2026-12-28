@@ -29,9 +29,69 @@ router.post('/login', async (req, res) => {
     const waitMs = throttle.lockedFor(throttleKey);
     if (waitMs > 0) return res.status(429).json({ error: throttle.lockedMessage(waitMs) });
 
-    const user = tenantId && tenantId !== 'local-only'
+    let user = tenantId && tenantId !== 'local-only'
       ? db.prepare('SELECT * FROM users WHERE email = ? AND tenant_id = ? AND deleted_at IS NULL').get(email, tenantId)
       : db.prepare('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL').get(email);
+
+    // 2026-12-26 — HQ-fallback login on a branch subdomain. An HQ Administrator
+    // or a user with branch_permissions for this slug (or __all__) can sign in
+    // directly at <slug>.keletezm.com/login — no handoff required. We verify
+    // against HQ's users table, resolve the rule, and upsert into the branch
+    // so every subsequent write carries a real local user id.
+    if (!user && slug) {
+      const hqDb = db.defaultDb || db;
+      const isBranch = hqDb !== db;
+      if (isBranch) {
+        const hqUser = hqDb.prepare('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL').get(email);
+        if (hqUser) {
+          const okPw = await bcrypt.compare(String(password || ''), hqUser.password);
+          if (okPw) {
+            let rule = null;
+            try {
+              const bp = hqUser.branch_permissions ? JSON.parse(hqUser.branch_permissions) : null;
+              if (bp && typeof bp === 'object') rule = bp[slug] || bp.__all__ || null;
+            } catch (_) { rule = null; }
+            const isAdmin = hqUser.role === 'Administrator';
+            if (rule || isAdmin) {
+              const effectiveMode  = rule ? rule.mode : 'all';
+              const effectivePerms = effectiveMode === 'all'
+                ? ['All']
+                : (rule && Array.isArray(rule.pages) ? rule.pages : []);
+              const effectiveRole  = effectiveMode === 'all' ? 'Administrator' : (hqUser.role || 'Cashier');
+              const existing = db.prepare(
+                'SELECT * FROM users WHERE (sync_id = ? OR email = ?) AND tenant_id = ? AND deleted_at IS NULL'
+              ).get(hqUser.sync_id, email, tenantId);
+              if (existing) {
+                db.prepare(`
+                  UPDATE users SET
+                    first_name = ?, last_name = ?, phone = ?, email = ?,
+                    role = ?, permissions = ?, password = ?, status = 'Active',
+                    sync_id = ?, updated_at = datetime('now'), synced = 0
+                  WHERE id = ?
+                `).run(
+                  hqUser.first_name, hqUser.last_name, hqUser.phone || '', email,
+                  effectiveRole, JSON.stringify(effectivePerms), hqUser.password,
+                  hqUser.sync_id, existing.id
+                );
+                user = db.prepare('SELECT * FROM users WHERE id = ?').get(existing.id);
+              } else {
+                const info = db.prepare(`
+                  INSERT INTO users
+                    (first_name, last_name, email, password, phone, role, permissions, status,
+                     sync_id, tenant_id, device_id, synced, created_at, updated_at)
+                  VALUES (?,?,?,?,?,?,?, 'Active', ?,?,?, 0, datetime('now'), datetime('now'))
+                `).run(
+                  hqUser.first_name, hqUser.last_name, email, hqUser.password,
+                  hqUser.phone || '', effectiveRole, JSON.stringify(effectivePerms),
+                  hqUser.sync_id, tenantId, hqUser.device_id || 'hq-mirror'
+                );
+                user = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
+              }
+            }
+          }
+        }
+      }
+    }
 
     if (!user) { throttle.recordFailure(throttleKey); return res.status(401).json({ error: 'Invalid credentials' }); }
     const validPassword = await bcrypt.compare(String(password || ''), user.password);
@@ -44,6 +104,46 @@ router.post('/login', async (req, res) => {
     if (user.status && user.status !== 'Active') {
       return res.status(403).json({ error: 'This account is inactive. Ask an administrator to reactivate it.' });
     }
+
+    // 2026-12-26 — HQ-revocation re-check. If this branch user originated from
+    // HQ (upserted via handoff or HQ-fallback login — identified by sync_id
+    // matching a live HQ user), re-validate against HQ's current branch_permissions
+    // on every login. HQ admin → always in. Otherwise rule for this slug or
+    // __all__ must still exist. If it doesn't, mark the local row Inactive and
+    // reject — so a permission pulled at HQ takes effect on the very next login
+    // without needing any sync job.
+    if (user && user.sync_id && slug) {
+      const hqDb = db.defaultDb || db;
+      const isBranch = hqDb !== db;
+      if (isBranch) {
+        try {
+          const hqUser = hqDb.prepare('SELECT role, branch_permissions FROM users WHERE sync_id = ? AND deleted_at IS NULL').get(user.sync_id);
+          if (hqUser) {
+            let rule = null;
+            try {
+              const bp = hqUser.branch_permissions ? JSON.parse(hqUser.branch_permissions) : null;
+              if (bp && typeof bp === 'object') rule = bp[slug] || bp.__all__ || null;
+            } catch (_) { rule = null; }
+            const isAdmin = hqUser.role === 'Administrator';
+            if (!rule && !isAdmin) {
+              db.prepare("UPDATE users SET status = 'Inactive', updated_at = datetime('now'), synced = 0 WHERE id = ?").run(user.id);
+              return res.status(403).json({ error: `Your access to ${slug} was revoked at HQ. Ask an Administrator to restore it.` });
+            }
+            // Access still allowed — refresh the local row's role + permissions
+            // from HQ so changes (admin ↔ custom, page list) take effect too.
+            const effectiveMode  = rule ? rule.mode : 'all';
+            const effectivePerms = effectiveMode === 'all' ? ['All']
+              : (rule && Array.isArray(rule.pages) ? rule.pages : []);
+            const effectiveRole  = effectiveMode === 'all' ? 'Administrator' : (hqUser.role || 'Cashier');
+            db.prepare("UPDATE users SET role = ?, permissions = ?, updated_at = datetime('now'), synced = 0 WHERE id = ?")
+              .run(effectiveRole, JSON.stringify(effectivePerms), user.id);
+            user.role = effectiveRole;
+            user.permissions = JSON.stringify(effectivePerms);
+          }
+        } catch (_) { /* HQ unreachable — fall back to local row as-is */ }
+      }
+    }
+
     throttle.clear(throttleKey);
 
     db.prepare("UPDATE users SET last_login = datetime('now'), synced=0 WHERE id = ?").run(user.id);
@@ -116,6 +216,122 @@ router.post('/verify-admin', auth, async (req, res) => {
     }
     throttle.recordFailure(throttleKey);
     res.status(401).json({ error: 'Invalid admin password.' });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// 2026-12-26 — HQ → Branch handoff. Port of the Red Sea pattern so HQ's
+// "View a branch" leaves the HQ bundle entirely and loads the branch's own
+// frontend+backend. The HQ JWT travels in the URL hash (never seen by the
+// server); the branch's bootstrap POSTs it here, we verify, upsert the HQ
+// user into the depot's users table so writes carry a real local user id,
+// and return a depot-scoped JWT. Only an HQ Administrator may hand off.
+// The target depot is read from the hostname, never from the body.
+router.post('/handoff', async (req, res) => {
+  try {
+    const { token: hqToken } = req.body || {};
+    if (!hqToken) return res.status(400).json({ error: 'token required' });
+
+    let decoded;
+    try {
+      decoded = jwt.verify(hqToken, getJwtSecret());
+    } catch (_) {
+      return res.status(401).json({ error: 'Invalid or expired HQ token' });
+    }
+
+    const slug = (req.headers['x-tenant'] || req.hostname || '').toLowerCase().split('.')[0];
+    const SKIP = new Set(['', 'www', 'kelete', 'keletezm', 'localhost', 'api', 'sidanitsolutions']);
+    if (!slug || SKIP.has(slug)) {
+      return res.status(400).json({ error: 'Handoff must be called on a branch subdomain' });
+    }
+
+    const hqDb = db.defaultDb;
+    if (!hqDb) return res.status(500).json({ error: 'HQ DB handle unavailable' });
+
+    const hqUser = hqDb.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').get(decoded.id);
+    if (!hqUser) return res.status(401).json({ error: 'HQ user not found' });
+
+    // 2026-12-26 — permission gate. Admin → unrestricted. Otherwise read the
+    // HQ user's branch_permissions JSON: { "<slug>": {mode, pages}, "__all__": {...} }.
+    // A match against this slug (first) or __all__ (fallback) is required.
+    let rule = null;
+    try {
+      const bp = hqUser.branch_permissions ? JSON.parse(hqUser.branch_permissions) : null;
+      if (bp && typeof bp === 'object') rule = bp[slug] || bp.__all__ || null;
+    } catch (_) { rule = null; }
+
+    const isAdmin = hqUser.role === 'Administrator';
+    if (!rule && !isAdmin) {
+      return res.status(403).json({ error: `You do not have access to ${slug}. Ask an Administrator to grant branch access.` });
+    }
+
+    // Effective role + permissions at the branch. Admin everywhere; else the
+    // branch-rule decides (mode:'all' = Administrator at that branch, mode:'custom'
+    // = Cashier limited to rule.pages).
+    const effectiveMode  = rule ? rule.mode : (isAdmin ? 'all' : 'custom');
+    const effectivePerms = effectiveMode === 'all'
+      ? ['All']
+      : (rule && Array.isArray(rule.pages) ? rule.pages : []);
+    const effectiveRole  = effectiveMode === 'all' ? 'Administrator' : (hqUser.role || 'Cashier');
+
+    const tenantRow = db.prepare("SELECT value FROM sync_config WHERE key = ?").get(`tenant:${slug}`);
+    const tenantId = tenantRow?.value || syncConfig.getConfig().tenantId || 'local-only';
+
+    // Upsert the HQ user into this branch's users table — matched on sync_id
+    // or email so an older local row with the same login isn't duplicated.
+    const existing = db.prepare(
+      'SELECT * FROM users WHERE (sync_id = ? OR email = ?) AND tenant_id = ? AND deleted_at IS NULL'
+    ).get(hqUser.sync_id, hqUser.email, tenantId);
+    let depotUser;
+    if (existing) {
+      db.prepare(`
+        UPDATE users SET
+          first_name = ?, last_name = ?, phone = ?, email = ?,
+          role = ?, permissions = ?, password = ?, status = 'Active',
+          sync_id = ?, updated_at = datetime('now'), synced = 0
+        WHERE id = ?
+      `).run(
+        hqUser.first_name, hqUser.last_name, hqUser.phone || '', hqUser.email,
+        effectiveRole, JSON.stringify(effectivePerms), hqUser.password,
+        hqUser.sync_id, existing.id
+      );
+      depotUser = db.prepare('SELECT * FROM users WHERE id = ?').get(existing.id);
+    } else {
+      const info = db.prepare(`
+        INSERT INTO users
+          (first_name, last_name, email, password, phone, role, permissions, status,
+           sync_id, tenant_id, device_id, synced, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?, 'Active', ?,?,?, 0, datetime('now'), datetime('now'))
+      `).run(
+        hqUser.first_name, hqUser.last_name, hqUser.email, hqUser.password,
+        hqUser.phone || '', effectiveRole, JSON.stringify(effectivePerms),
+        hqUser.sync_id, tenantId, hqUser.device_id || 'hq-handoff'
+      );
+      depotUser = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
+    }
+
+    const depotToken = jwt.sign(
+      { id: depotUser.id, email: depotUser.email, role: depotUser.role,
+        name: `${depotUser.first_name} ${depotUser.last_name}`,
+        tenantId, viaHqHandoff: true },
+      getJwtSecret(),
+      { expiresIn: '24h' }
+    );
+
+    res.json({
+      token: depotToken,
+      user: {
+        id: depotUser.id,
+        firstName: depotUser.first_name,
+        lastName: depotUser.last_name,
+        email: depotUser.email,
+        role: depotUser.role,
+        phone: depotUser.phone,
+        permissions: JSON.parse(depotUser.permissions || '[]'),
+        viaHqHandoff: true,
+      }
+    });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

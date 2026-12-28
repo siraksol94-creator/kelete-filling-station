@@ -329,8 +329,12 @@ function readSyncTenantId(db, slug = null) {
 //   regardless of which branch sells it). HQ owns the master truth so
 //   the same UNSPSC/VAT-cat/RRP flows to every branch.
 // Branch-owned columns (never touched after first INSERT):
-//   cost_price, selling_price, alt_price, min_stock, status,
+//   cost_price, selling_price, alt_price, status,
 //   current_stock, notes.
+//
+// 2026-12-28 — min_stock moved to HQ-owned. HQ sets the reorder floor
+// once and it reaches every branch (same way Grocery works). If a
+// branch types a different value, the next HQ push overwrites it.
 //
 // NEW — Fix A (UAT-2 gap): HQ now owns the INITIAL cost/selling price on
 // create. First-time branch INSERT inherits prodRow.cost_price /
@@ -465,7 +469,7 @@ function pushProductToBranches(prodRow, { listTenants, getTenantDb, pushPrices =
                  ub_number_start = ?, ub_number_length = ?,
                  ub_quantity_start = ?, ub_quantity_length = ?,
                  ub_decimal_start = ?,
-                 alt_unit = ?, conversion_factor = ?,
+                 alt_unit = ?, conversion_factor = ?, min_stock = ?,
                  hs_code = ?, tax_label = ?,
                  zra_item_cls_cd = ?, zra_item_ty_cd = ?, zra_orgn_nat_cd = ?,
                  zra_pkg_unit_cd = ?, zra_qty_unit_cd = ?, zra_vat_cat_cd = ?,
@@ -484,6 +488,7 @@ function pushProductToBranches(prodRow, { listTenants, getTenantDb, pushPrices =
           prodRow.ub_quantity_start ?? 7, prodRow.ub_quantity_length ?? 0,
           prodRow.ub_decimal_start ?? 2,
           prodRow.alt_unit || null, prodRow.conversion_factor || null,
+          prodRow.min_stock ?? 10,
           // v1.13.73 — ZRA classification pushed as HQ-owned. Any of these
           // being NULL on HQ side wipes them on the branch too — that's
           // intended: HQ is the master of truth for ZRA metadata.
@@ -522,7 +527,7 @@ function pushProductToBranches(prodRow, { listTenants, getTenantDb, pushPrices =
              zra_excise_ty_cd, zra_rrp,
              status, is_hq_owned, product_type,
              sync_id, tenant_id, branch_id, device_id, synced, created_at, updated_at)
-          VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Active',1,'finished',?,?,?,?,0,datetime('now'),datetime('now'))
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Active',1,'finished',?,?,?,?,0,datetime('now'),datetime('now'))
         `).run(
           prodRow.code || null, prodRow.name,
           branchCategoryId, prodRow.category_sync_id || null,
@@ -530,6 +535,7 @@ function pushProductToBranches(prodRow, { listTenants, getTenantDb, pushPrices =
           prodRow.cost_price    || 0,
           prodRow.selling_price || 0,
           prodRow.current_stock || 0,
+          prodRow.min_stock     ?? 10,
           prodRow.units_json || null, prodRow.default_unit || null, prodRow.image_url || null,
           prodRow.container_product_sync_id || null,
           prodRow.units_per_container || null,

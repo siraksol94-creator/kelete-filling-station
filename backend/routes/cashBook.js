@@ -563,27 +563,15 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
       } catch (e) { /* non-fatal */ }
     }
 
-    // 2026-12-14 — within a business day the cashier's flow is:
-    //   (0) money IN from sales / incoming deposits / loan drawdowns,
-    //   (1) internal moves (bank→cash, mobile→cash, currency exchanges)
-    //       that consolidate the day's takings,
-    //   (2) money OUT as PVs, supplier payments, HQ deposits, drawings.
-    // That's the order a ledger reads naturally: take money, tidy it,
-    // then spend/bank it. Inside each group, order by created_at.
-    const flowRank = (r) => {
-      const inAmt  = parseFloat(r.receipt_amount || 0) + parseFloat(r.usd_in  || 0) + parseFloat(r.fra_in  || 0) + parseFloat(r.k_in  || 0);
-      const outAmt = parseFloat(r.payment_amount || 0) + parseFloat(r.usd_out || 0) + parseFloat(r.fra_out || 0) + parseFloat(r.k_out || 0);
-      if (inAmt > 0 && outAmt > 0) return 1;    // transfers / exchanges
-      if (inAmt > 0) return 0;                  // pure money in
-      if (outAmt > 0) return 2;                 // pure money out
-      return 2;
-    };
+    // 2026-12-26 — strict chronological order within a day. The old flow-rank
+    // bucketing (money in → transfers → money out) made a transfer that
+    // happened AFTER an AP payment appear above it, confusing operators who
+    // read the ledger as a timeline. created_at is the actual event time, and
+    // the running balance is still correct because every row's delta is signed.
     const merged = [...entries, ...depEntries].sort((a, b) => {
       const aDate = String(a.date || '');
       const bDate = String(b.date || '');
       if (aDate !== bDate) return aDate < bDate ? -1 : 1;
-      const aR = flowRank(a), bR = flowRank(b);
-      if (aR !== bR) return aR - bR;
       const aT = String(a.created_at || '');
       const bT = String(b.created_at || '');
       if (aT !== bT) return aT < bT ? -1 : 1;
@@ -1063,23 +1051,38 @@ router.get('/transfers', auth, readOnlyGuard, (req, res) => {
 // Create transfer
 router.post('/transfers', auth, (req, res) => {
   try {
-    const { date, from_method, to_method, amount, description } = req.body;
+    const { date, from_method, to_method, amount, description, deposit_slip_url } = req.body;
     if (!VALID_METHODS.has(from_method)) return res.status(400).json({ error: 'Invalid from_method.' });
     if (!VALID_METHODS.has(to_method))   return res.status(400).json({ error: 'Invalid to_method.' });
     if (from_method === to_method)       return res.status(400).json({ error: 'From and To must be different.' });
     const amt = parseFloat(amount || 0);
     if (!(amt > 0))                       return res.status(400).json({ error: 'Amount must be greater than zero.' });
+    // 2026-12-26 — every transfer needs a deposit-slip picture, regardless of
+    // direction. Enforced both here and in the UI.
+    const slip = typeof deposit_slip_url === 'string' ? deposit_slip_url.trim() : '';
+    if (!slip) return res.status(400).json({ error: 'Deposit slip image is required.' });
 
     const tenantId = syncConfig.getTenantId(req);
+    // 2026-12-26 — refuse a transfer that would leave the From drawer below
+    // zero. Applies to Cash, Bank and Mobile Money alike.
+    try {
+      const bal = liveBalanceByMethod(req);
+      const fromKey = from_method === 'Cash' ? 'cash' : from_method === 'Bank' ? 'bank' : 'momo';
+      if ((bal[fromKey] || 0) - amt < -0.009) {
+        return res.status(400).json({
+          error: `${from_method} balance would go negative — have K${(bal[fromKey]||0).toFixed(2)}, transfer asks for K${amt.toFixed(2)}.`,
+        });
+      }
+    } catch (_) { /* best-effort guard */ }
     const { branchId, deviceId } = syncConfig.getConfig();
     const transferNum = syncConfig.generateNumber('TRF', 'cash_transfers');
     const transferDate = date || require('../config/businessTime').businessDate();
 
     const info = db.prepare(`
-      INSERT INTO cash_transfers (transfer_number, date, from_method, to_method, amount, description, created_by,
+      INSERT INTO cash_transfers (transfer_number, date, from_method, to_method, amount, description, deposit_slip_url, created_by,
                                    sync_id, tenant_id, branch_id, device_id, synced, created_at, updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,0,datetime('now'),datetime('now'))
-    `).run(transferNum, transferDate, from_method, to_method, amt, description || null, req.user.id,
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,datetime('now'),datetime('now'))
+    `).run(transferNum, transferDate, from_method, to_method, amt, description || null, slip, req.user.id,
            randomUUID(), tenantId, branchId, deviceId);
     res.status(201).json(db.prepare('SELECT * FROM cash_transfers WHERE id = ?').get(info.lastInsertRowid));
   } catch (error) {
@@ -1098,8 +1101,32 @@ router.delete('/transfers/:id', auth, (req, res) => {
 });
 
 router.computeCashBookStats = computeCashBookStats;
+// 2026-12-26 — live per-method balance for the no-negative-drawer guards
+// used by cashBook /transfers, paymentVouchers POST and apPayments POST.
+// Returns { cash, bank, momo }. Pass the request so the helper can detect
+// HQ via isHqRequest() — HQ's cash book nets deposits received from depots
+// into its own drawer, so an HQ view with isHq=false looks hundreds of
+// thousands lower than the Cash Book page's own figures.
+function liveBalanceByMethod(tenantIdOrReq, opts = {}) {
+  try {
+    let tenantId = tenantIdOrReq;
+    let req = null;
+    if (tenantIdOrReq && typeof tenantIdOrReq === 'object') {
+      req = tenantIdOrReq;
+      tenantId = req.user?.tenantId || syncConfig.getTenantId(req);
+    }
+    const isHq = opts.isHq != null ? !!opts.isHq : (req ? isHqRequest(req) : false);
+    const slug = opts.slug != null ? String(opts.slug) : (isHq ? 'hq' : '');
+    const s = computeCashBookStats({ tenantId, slug, from: '', to: '', isHq });
+    return s.currentByMethod || { cash: 0, bank: 0, momo: 0 };
+  } catch (_) {
+    return { cash: 0, bank: 0, momo: 0 };
+  }
+}
+
 module.exports = router;
 // Exported so the HR drawer-guard uses the exact same balance the Cash
 // Book UI shows (including AP, capital, dividend, loans, transfers and
 // the Liquor K-only vs multi-currency column fallback).
 module.exports.computeCashBookStats = computeCashBookStats;
+module.exports.liveBalanceByMethod = liveBalanceByMethod;

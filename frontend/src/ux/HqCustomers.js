@@ -114,7 +114,7 @@ export default function HqCustomers() {
             </div>
           </div>
           {rows.length === 0 ? <div className="k-sup-empty">No customers match.</div> : (
-            <div className="table-container">
+            <div className="table-container" style={{ maxHeight: 'calc(100vh - 360px)', overflow: 'auto' }}>
               <table className="data-table">
                 <thead><tr><th>Customer</th><th>Branch</th><th>Type</th><th className="r">Credit limit</th><th className="r">Owes</th><th>Oldest unpaid</th><th>Status</th><th className="r"></th></tr></thead>
                 <tbody>

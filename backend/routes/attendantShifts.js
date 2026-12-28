@@ -622,6 +622,22 @@ router.post('/:id/credit-sales', auth, (req, res) => {
         throw Object.assign(new Error('A 1Card ticket must be linked to a supplier. Pick the fuel-card supplier from the list.'), { status: 400 });
       }
       supplier = db.prepare('SELECT id, sync_id, name FROM suppliers WHERE id = ? AND deleted_at IS NULL').get(supplier_id);
+      // 2026-12-26 — the picker unions local + HQ suppliers, so an id that
+      // misses locally may belong to an HQ-pool supplier. Look it up there
+      // before giving up. We keep the HQ id in supplier_id and carry sync_id
+      // through, which is what the AP aggregates match on.
+      if (!supplier) {
+        try {
+          const { branchKindBySlug, listHqSuppliersForKind } = require('../services/supplierPool');
+          const { slugFromTenantId } = require('../services/customerPool');
+          const mySlug = slugFromTenantId(req.user.tenantId);
+          const myKind = mySlug ? branchKindBySlug(mySlug) : null;
+          if (myKind) {
+            const hq = listHqSuppliersForKind(myKind).find((s) => Number(s.id) === Number(supplier_id));
+            if (hq) supplier = { id: hq.id, sync_id: hq.sync_id, name: hq.name };
+          }
+        } catch (_) { /* fall through to the error below */ }
+      }
       if (!supplier) {
         throw Object.assign(new Error('That supplier account no longer exists. Pick another supplier.'), { status: 400 });
       }

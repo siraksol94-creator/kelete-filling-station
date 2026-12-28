@@ -39,11 +39,13 @@ export function matchScan(products, rawCode) {
     return { product: p, unit: null, qty: weight, weight };
   }
 
-  // 2) a unit's own barcode
+  // 2) a unit's own barcode — any of them (one pack can carry multiple)
   const key = norm(raw);
   for (const p of list) {
     if (!p.units_json) continue;
-    const u = unitsForProduct(p).find((x) => x.barcode && norm(x.barcode) === key);
+    const u = unitsForProduct(p).find((x) =>
+      Array.isArray(x.barcodes) && x.barcodes.some((b) => b && norm(b) === key)
+    );
     if (u) return { product: p, unit: u.name, qty: 1, weight: null };
   }
 
@@ -59,13 +61,19 @@ export function unitForSearch(product, search) {
   if (!product || !product.units_json) return null;
   const key = norm(search);
   if (!key) return null;
-  const u = unitsForProduct(product).find((x) => x.barcode && norm(x.barcode) === key);
+  const u = unitsForProduct(product).find((x) =>
+    Array.isArray(x.barcodes) && x.barcodes.some((b) => b && norm(b) === key)
+  );
   return u ? u.name : null;
 }
 
-// Every unit barcode of an item, space-separated, so the till's search box
-// finds an item by any of its barcodes.
+// Every barcode of every unit of an item, space-separated, so the till's
+// search box finds the item by any of them.
 export function barcodeText(product) {
   if (!product || !product.units_json) return '';
-  return unitsForProduct(product).map((u) => u.barcode).filter(Boolean).join(' ');
+  const all = [];
+  for (const u of unitsForProduct(product)) {
+    if (Array.isArray(u.barcodes)) all.push(...u.barcodes.filter(Boolean));
+  }
+  return all.join(' ');
 }

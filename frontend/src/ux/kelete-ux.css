@@ -1720,6 +1720,7 @@
 .k-viewing.is-fuel { background: var(--k-fuel); }
 .k-viewing.is-shop { background: var(--k-shop); }
 .k-viewing.is-hq { background: #334155; }
+.k-viewing.is-branch { background: #b45309; }
 .k-viewing button { background: #fff; color: #0f172a; border: none; border-radius: 8px; padding: 6px 12px; font-weight: 700; font-size: 13px; cursor: pointer; }
 @media (max-width: 640px) { .k-viewbranch { margin-left: 0; } .k-viewbranch span { display: none; } }
 

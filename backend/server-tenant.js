@@ -42,6 +42,25 @@ app.use(require('./services/audit').auditRequests(require('./config/database')))
 // SEC-1 / SEC-3 (utils/uploadSafety.js): only real PDFs and images, never
 // sniffed into a web page, and only for someone logged in (files cookie).
 const uploadSafety = require('./utils/uploadSafety');
+
+// 2026-12-26 — Cross-tenant file serving for HQ pages (AP Approvals, GRN
+// Archive) that link to a branch's invoice from any host. Tries the named
+// branch's uploads first, then the current host's uploads as a fallback —
+// so a file HQ uploaded during Review & Approve still resolves when the AP
+// row stamps the branch_slug on the link.
+app.use('/uploads/_x/:slug', uploadSafety.servableOnly, uploadSafety.requireFilesCookie);
+app.use('/uploads/_x/:slug', (req, res, next) => {
+  const rawSlug = String(req.params.slug || '').toLowerCase();
+  if (!/^[a-z0-9_-]+$/.test(rawSlug)) return res.status(400).send('bad slug');
+  const branchDir = path.join(uploadsBase, rawSlug, 'uploads');
+  express.static(branchDir)(req, res, () => {
+    const host = (req.headers['x-tenant'] || req.hostname || '').toLowerCase();
+    const currentSlug = host.split('.')[0];
+    const currentDir = path.join(uploadsBase, currentSlug, 'uploads');
+    express.static(currentDir)(req, res, next);
+  });
+});
+
 app.use('/uploads', uploadSafety.servableOnly, uploadSafety.requireFilesCookie);
 app.use('/uploads', (req, res, next) => {
   const host = (req.headers['x-tenant'] || req.hostname || '').toLowerCase();

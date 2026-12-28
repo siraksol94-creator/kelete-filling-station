@@ -1,6 +1,7 @@
 import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect } from 'react';
-import { getCashBook, getCashBookStats, setOpeningBalance, getSettings, getSalesRangeSummary, createCashTransfer, isHqHost, getBranchSlug, getCurrentFxRate } from '../services/api';
+import { getCashBook, getCashBookStats, setOpeningBalance, getSettings, getSalesRangeSummary, createCashTransfer, getCashTransfers, isHqHost, getBranchSlug, getCurrentFxRate } from '../services/api';
+import InvoiceAttachment from '../components/InvoiceAttachment';
 import ExportButtons from '../components/ExportButtons';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
 import { useAuth } from '../context/AuthContext';
@@ -66,9 +67,36 @@ const CashBook = () => {
 
   // Cash transfer modal
   const [showTransfer, setShowTransfer] = useState(false);
-  const [transferForm, setTransferForm] = useState({ from_method: 'Cash', to_method: 'Bank', amount: '', date: todayStr, description: '' });
+  const [transferForm, setTransferForm] = useState({ from_method: 'Cash', to_method: 'Bank', amount: '', date: todayStr, description: '', deposit_slip_url: '' });
   const [savingTransfer, setSavingTransfer] = useState(false);
   const [transferError, setTransferError] = useState('');
+
+  // 2026-12-26 — Transfers tab: list of past cash transfers with their slip.
+  const [transfers, setTransfers] = useState([]);
+  const [transfersLoading, setTransfersLoading] = useState(false);
+  const uploadsBase = (process.env.REACT_APP_API_URL || '/api').replace(/\/api\/?$/, '');
+  const slipUrl = (p) => {
+    if (!p) return null;
+    if (/^https?:\/\//i.test(p)) return p;
+    if (p.startsWith('/uploads/')) return p;
+    return `${uploadsBase}/uploads/${p}`;
+  };
+  useEffect(() => {
+    if (activeTab !== 'transfers') return;
+    let cancelled = false;
+    (async () => {
+      setTransfersLoading(true);
+      try {
+        const r = await getCashTransfers();
+        if (!cancelled) setTransfers(Array.isArray(r.data) ? r.data : []);
+      } catch (_) {
+        if (!cancelled) setTransfers([]);
+      } finally {
+        if (!cancelled) setTransfersLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [activeTab, showTransfer]);
 
   // v1.8.59 — HQ Deposit moved to its own page (Accounting → HQ Deposits)
   // to keep Cash Book focused on ledger view and to avoid conflating
@@ -130,14 +158,19 @@ const CashBook = () => {
     const amt = parseFloat(transferForm.amount || 0);
     if (!(amt > 0)) { setTransferError('Enter an amount greater than zero.'); return; }
     if (transferForm.from_method === transferForm.to_method) { setTransferError('From and To must be different.'); return; }
+    if (!transferForm.deposit_slip_url) {
+      setTransferError('Attach the deposit-slip picture — this is mandatory.');
+      return;
+    }
     setSavingTransfer(true);
     try {
       await createCashTransfer({
-        date:         transferForm.date,
-        from_method:  transferForm.from_method,
-        to_method:    transferForm.to_method,
-        amount:       amt,
-        description:  transferForm.description || null,
+        date:              transferForm.date,
+        from_method:       transferForm.from_method,
+        to_method:         transferForm.to_method,
+        amount:            amt,
+        description:       transferForm.description || null,
+        deposit_slip_url:  transferForm.deposit_slip_url,
       });
       setShowTransfer(false);
       await fetchData(from, to);
@@ -537,7 +570,7 @@ const CashBook = () => {
       <PageHero icon={<FiBookOpen />} title={t('cashBookTitle')} subtitle={t('cashBookSubtitle')}
         actions={<>
           <button type="button" className="k-fc-btn-ghost"
-            onClick={() => { setTransferError(''); setTransferForm(f => ({ ...f, amount: '', description: '', date: todayStr })); setShowTransfer(true); }}>
+            onClick={() => { setTransferError(''); setTransferForm(f => ({ ...f, amount: '', description: '', date: todayStr, deposit_slip_url: '' })); setShowTransfer(true); }}>
             <FiRefreshCw size={14} /> {t('transfer')}
           </button>
           {/* 2026-09-17 — the Exchange button is gone at HQ and at every depot.
@@ -552,6 +585,7 @@ const CashBook = () => {
         {[
           { key: 'ledger',    label: 'Ledger',      show: true },
           { key: 'exchanges', label: 'Exchanges',   show: !isLiquorStyle },
+          { key: 'transfers', label: 'Transfers',   show: true },
           // HQ Deposits mounted as a tab — same page reused so branch
           // and HQ see the appropriate view (Send / Inbox).
           // v1.13.92 — reverted v1.13.91 hide.
@@ -580,6 +614,68 @@ const CashBook = () => {
           Inbox with Confirm/Reject for HQ. */}
       {activeTab === 'deposits' && (
         <HQDeposits />
+      )}
+
+      {/* 2026-12-26 — Transfers ledger. Lists every Cash↔Bank↔MoMo transfer
+          with its mandatory deposit slip. Click the slip to open in a new tab. */}
+      {activeTab === 'transfers' && (
+        <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, overflow: 'hidden' }}>
+          <div style={{ padding: '12px 16px', borderBottom: '1px solid #f1f5f9', background: '#fef3c7', color: '#92400e', fontWeight: 700 }}>
+            Cash Transfers — slips attached at save
+          </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <thead>
+                <tr style={{ background: '#f8fafc', color: '#475569' }}>
+                  <th style={{ textAlign: 'left',  padding: '10px 12px', fontWeight: 600 }}>Date</th>
+                  <th style={{ textAlign: 'left',  padding: '10px 12px', fontWeight: 600 }}>Ref</th>
+                  <th style={{ textAlign: 'left',  padding: '10px 12px', fontWeight: 600 }}>From</th>
+                  <th style={{ textAlign: 'left',  padding: '10px 12px', fontWeight: 600 }}>To</th>
+                  <th style={{ textAlign: 'right', padding: '10px 12px', fontWeight: 600 }}>Amount ({curSym})</th>
+                  <th style={{ textAlign: 'left',  padding: '10px 12px', fontWeight: 600 }}>Description</th>
+                  <th style={{ textAlign: 'left',  padding: '10px 12px', fontWeight: 600 }}>By</th>
+                  <th style={{ textAlign: 'center',padding: '10px 12px', fontWeight: 600 }}>Slip</th>
+                </tr>
+              </thead>
+              <tbody>
+                {transfersLoading && (
+                  <tr><td colSpan={8} style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>Loading transfers…</td></tr>
+                )}
+                {!transfersLoading && transfers.length === 0 && (
+                  <tr><td colSpan={8} style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>No transfers yet.</td></tr>
+                )}
+                {!transfersLoading && transfers.map(tr => {
+                  const url = slipUrl(tr.deposit_slip_url);
+                  const isPdf = (tr.deposit_slip_url || '').toLowerCase().endsWith('.pdf');
+                  return (
+                    <tr key={tr.id} style={{ borderTop: '1px solid #f1f5f9' }}>
+                      <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>{tr.date}</td>
+                      <td style={{ padding: '10px 12px', whiteSpace: 'nowrap', fontFamily: 'monospace', fontSize: 12, color: '#334155' }}>{tr.transfer_number}</td>
+                      <td style={{ padding: '10px 12px' }}>{tr.from_method}</td>
+                      <td style={{ padding: '10px 12px' }}>{tr.to_method}</td>
+                      <td style={{ padding: '10px 12px', textAlign: 'right', fontWeight: 600 }}>{Number(tr.amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                      <td style={{ padding: '10px 12px', color: '#475569' }}>{tr.description || '—'}</td>
+                      <td style={{ padding: '10px 12px', color: '#475569' }}>{tr.created_by_name || '—'}</td>
+                      <td style={{ padding: '10px 12px', textAlign: 'center' }}>
+                        {url ? (
+                          isPdf ? (
+                            <a href={url} target="_blank" rel="noreferrer" style={{ color: '#b45309', fontWeight: 600, textDecoration: 'underline' }}>View PDF</a>
+                          ) : (
+                            <a href={url} target="_blank" rel="noreferrer" title="Open full image">
+                              <img src={url} alt="slip" style={{ height: 44, width: 44, objectFit: 'cover', borderRadius: 6, border: '1px solid #e5e7eb' }} />
+                            </a>
+                          )
+                        ) : (
+                          <span style={{ color: '#cbd5e1' }}>—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
 
       {/* 2026-09-17 — the hidden panel that opened the Exchange modal went with
@@ -1447,6 +1543,18 @@ const CashBook = () => {
                 <input type="text" placeholder="e.g. ATM withdrawal, Mobile Money cash-in"
                   value={transferForm.description}
                   onChange={e => setTransferForm({ ...transferForm, description: e.target.value })} />
+              </div>
+
+              <div className="form-group">
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  Deposit slip <span style={{ color: '#b91c1c', fontWeight: 700 }}>*</span>
+                  <span style={{ fontSize: 11, color: '#64748b', fontWeight: 400 }}>— picture of the bank slip, teller receipt or MoMo confirmation</span>
+                </label>
+                <InvoiceAttachment
+                  value={transferForm.deposit_slip_url || null}
+                  onChange={(path) => { setTransferForm(f => ({ ...f, deposit_slip_url: path || '' })); setTransferError(''); }}
+                  kind="cashxfer"
+                />
               </div>
 
               {transferError && (

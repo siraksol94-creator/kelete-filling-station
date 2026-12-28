@@ -104,10 +104,49 @@ const Layout = () => {
     return () => { live = false; };
   }, [hq]);
   const viewedBranch = hq && currentHqBranch ? (hqBranchList.find(b => b.slug === currentHqBranch) || { slug: currentHqBranch, name: currentHqBranch }) : null;
+  // 2026-12-26 — on a branch host, wipe any stale hq.branch key left over
+  // from a previous impersonation visit so it doesn't bleed into axios
+  // headers (ports feedback from Red Sea: project_redsea_hq_branch_stuck_localstorage.md).
+  useEffect(() => {
+    if (hq) return;
+    try { if (localStorage.getItem('hq.branch')) localStorage.removeItem('hq.branch'); } catch (_) {}
+  }, [hq]);
   const viewBranch = (slug) => {
-    setHqBranch(slug || '');
-    // A full reload so every screen, menu and figure is fetched for the new books.
-    window.location.assign(slug ? '/dashboard' : '/hq/overview');
+    // 2026-12-26 — switched from X-Branch impersonation (which left the HQ
+    // bundle loaded, so HQ figures kept leaking into branch tiles) to a real
+    // cross-subdomain navigation. The branch serves its own frontend+backend,
+    // so there's no way for HQ data to show through. HQ JWT rides in the URL
+    // hash (never seen server-side) and the branch exchanges it at /api/auth/handoff.
+    if (!slug) {
+      setHqBranch('');
+      try {
+        const host = window.location.hostname;
+        const parts = host.split('.');
+        const bareHost = parts.length > 2 ? parts.slice(1).join('.') : host;
+        if (bareHost && bareHost !== host) {
+          window.location.href = `https://${bareHost}/hq/overview`;
+          return;
+        }
+      } catch (_) { /* fall through */ }
+      window.location.assign('/hq/overview');
+      return;
+    }
+    const token = localStorage.getItem('token');
+    if (!token) {
+      try {
+        const base = window.location.hostname.replace(/^www\./, '');
+        window.location.href = `https://${slug}.${base}/login`;
+      } catch (_) { window.location.reload(); }
+      return;
+    }
+    try {
+      const base = window.location.hostname.replace(/^www\./, '');
+      window.location.href = `https://${slug}.${base}/#authtoken=${encodeURIComponent(token)}`;
+    } catch (_) {
+      // Fall back to impersonation (Electron windows without cross-subdomain nav).
+      setHqBranch(slug);
+      window.location.href = '/dashboard';
+    }
   };
   // Sidebar badge counts for the current branch (Cashier / Dispatch
   // pending + Incoming Stock from HQ + Incoming Inter-Branch Transfers).
@@ -1632,9 +1671,20 @@ const Layout = () => {
         </div>
 
         {/* Page Content - rendered by child routes */}
-        {viewedBranch && (
-          <div className={`k-viewing is-${kind}`} role="status">
-            <span><b>Viewing {viewedBranch.name || viewedBranch.slug}</b> ({kind === 'shop' ? 'shop' : 'fuel station'}) · every screen shows this branch's books</span>
+        {/* 2026-12-26 — banner also shows after an HQ → Branch handoff. On a
+            branch host the viaHqHandoff flag in the session identifies the
+            operator as coming from HQ, so they get the Return-to-HQ shortcut.
+            A branch staff member who signed in directly at the branch sees
+            nothing — they never came from HQ. */}
+        {(viewedBranch || user?.viaHqHandoff) && (
+          <div className={`k-viewing is-${viewedBranch ? kind : 'branch'}`} role="status"
+               style={!viewedBranch ? { background: '#b45309', color: '#fff' } : undefined}>
+            <span>
+              <b>Viewing {viewedBranch ? (viewedBranch.name || viewedBranch.slug)
+                                       : (typeof window !== 'undefined' ? window.location.hostname.split('.')[0] : 'branch')}</b>
+              {viewedBranch ? ` (${kind === 'shop' ? 'shop' : 'fuel station'}) · every screen shows this branch's books`
+                            : ' — every action applies to this branch (signed in from HQ)'}
+            </span>
             <button type="button" onClick={() => viewBranch('')}>Back to HQ</button>
           </div>
         )}

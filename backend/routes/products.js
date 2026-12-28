@@ -12,7 +12,7 @@ const { randomUUID, randomBytes } = require('crypto');
 const { extFor, checkStoredFile } = require('../utils/uploadSafety');
 const { baseQtyExpr } = require('../config/unitsHelper');
 const vsdc = require('../services/vsdcClient');
-const { cleanBarcode, checkOwnBarcodes, findBarcodeClash, clashMessage } = require('../utils/unitBarcodes');
+const { cleanBarcode, normalizeUnitBarcodes, checkOwnBarcodes, findBarcodeClash, clashMessage } = require('../utils/unitBarcodes');
 
 // Barcodes per unit — checked on every create/edit. Returns
 // { status, body } for the response when something is wrong, else null.
@@ -358,9 +358,12 @@ function normaliseUnits(body) {
       price: Math.max(0, parseFloat(u.price) || 0),
       is_base: !!u.is_base,
     };
-    // Barcode per unit (utils/unitBarcodes.js): kept only when one was given.
-    const bc = cleanBarcode(u.barcode);
-    if (bc) row.barcode = bc;
+    // Barcodes per unit (utils/unitBarcodes.js). Accepts new shape
+    // `barcodes: [...]`, legacy `barcode: "..."`, or both — merged and
+    // deduped. `barcode` is kept as an alias for barcodes[0] so older
+    // readers (HQ push, VSDC, scanMatch fallback) stay working.
+    const list = normalizeUnitBarcodes(u);
+    if (list.length) { row.barcodes = list; row.barcode = list[0]; }
     cleaned.push(row);
   }
   if (cleaned.length === 0) cleaned.push({ name: 'pcs', conv: 1, price: 0, is_base: true });
@@ -647,6 +650,12 @@ router.put('/:id', auth, async (req, res) => {
       const finalAltUnit      = useHqFields ? null : legacy.alt_unit;
       const finalConvFactor   = useHqFields ? null : legacy.conversion_factor;
       const finalAltPrice     = useHqFields ? null : legacy.alt_price;
+      // 2026-12-28 — min_stock moved to HQ-owned. Branches editing an
+      // HQ item keep whatever HQ last pushed; the request value is
+      // ignored so a stale branch client can't temporarily lower the
+      // reorder floor between HQ pushes.
+      const existingMinStock  = db.prepare('SELECT min_stock FROM products WHERE id = ?').get(req.params.id)?.min_stock;
+      const finalMinStock     = useHqFields ? existingMinStock : min_stock;
 
       // Container / default_unit only update when explicitly provided OR
       // when HQ-locked (forced).
@@ -665,7 +674,7 @@ router.put('/:id', auth, async (req, res) => {
          status=?,
          updated_at=datetime('now'), synced=0 WHERE id=?`
       ).run(finalCode, finalName, finalCategoryId, finalCategorySyncId, finalUnit,
-            cost_price, legacy.selling_price, current_stock, min_stock,
+            cost_price, legacy.selling_price, current_stock, finalMinStock,
             finalUbNumStart, finalUbNumLen, finalUbQtyStart, finalUbQtyLen, finalUbDecStart,
             finalAltUnit, finalConvFactor, finalAltPrice, finalUnitsJson,
             ...containerArgs,

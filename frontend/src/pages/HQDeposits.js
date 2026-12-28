@@ -993,14 +993,12 @@ const DESC_FIRST = new Set(['date', 'amount', 'created', 'confirmed']);
 // (TENANTS_DIR/<slug>/uploads/), and the server only serves a depot's folder
 // on that depot's own address. Opened at HQ, a plain /uploads/... link looked
 // in HQ's folder and answered "Cannot GET". Same helper as HqGrnArchive.
+// 2026-12-26 — goes through the cross-tenant `/uploads/_x/<slug>/` route so
+// HQ and branch-hosted attachments both resolve from any host.
 function branchUploadUrl(branchSlug, path) {
-  if (!path || !branchSlug) return null;
-  const currentHost = (typeof window !== 'undefined' && window.location && window.location.hostname) || '';
-  if (currentHost.startsWith(`${branchSlug}.`)) return `/uploads/${path}`;
-  const parts = currentHost.split('.');
-  const apex = parts.length > 2 ? parts.slice(1).join('.') : currentHost;
-  const proto = (typeof window !== 'undefined' && window.location.protocol) || 'https:';
-  return `${proto}//${branchSlug}.${apex}/uploads/${path}`;
+  if (!path) return null;
+  if (!branchSlug) return `/uploads/${path}`;
+  return `/uploads/_x/${branchSlug}/${path}`;
 }
 function SortTh({ k, label, sort, setSort, align }) {
   const active = sort.key === k;
