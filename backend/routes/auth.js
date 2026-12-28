@@ -40,7 +40,7 @@ router.post('/login', async (req, res) => {
     // so every subsequent write carries a real local user id.
     if (!user && slug) {
       const hqDb = db.defaultDb || db;
-      const isBranch = hqDb !== db;
+      const isBranch = hqDb.name !== db.name;
       if (isBranch) {
         const hqUser = hqDb.prepare('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL').get(email);
         if (hqUser) {
@@ -114,7 +114,7 @@ router.post('/login', async (req, res) => {
     // without needing any sync job.
     if (user && user.sync_id && slug) {
       const hqDb = db.defaultDb || db;
-      const isBranch = hqDb !== db;
+      const isBranch = hqDb.name !== db.name;
       if (isBranch) {
         try {
           const hqUser = hqDb.prepare('SELECT role, branch_permissions FROM users WHERE sync_id = ? AND deleted_at IS NULL').get(user.sync_id);
