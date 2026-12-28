@@ -479,11 +479,24 @@ router.get('/:id/statement', auth, readOnlyGuard, (req, res) => {
 // GET /api/customers/:id/pool-statement — every pool branch's orders +
 // payments for this customer in one list, each tagged with branch_slug and
 // branch_name. The old /:id/statement is kept (local-only view, legacy).
+// 2026-12-28 — `:id` can be either the branch-local integer id OR the
+// customer's sync_id (UUID). Pool rows shown on a branch's AR page may be
+// native to another branch, so their `.id` does not exist in this branch's
+// DB — the frontend now passes `sync_id` for those rows and we resolve it
+// directly. Local id still works, for backwards compatibility.
 router.get('/:id/pool-statement', auth, readOnlyGuard, (req, res) => {
   try {
-    const customer = db.prepare('SELECT sync_id FROM customers WHERE id = ? AND deleted_at IS NULL AND tenant_id = ?').get(req.params.id, req.user.tenantId);
-    if (!customer) return res.status(404).json({ error: 'Customer not found' });
-    const data = buildPoolStatement(customer.sync_id);
+    const idParam = String(req.params.id || '');
+    const looksLikeSyncId = idParam.length > 20 || idParam.includes('-');
+    let syncId = null;
+    if (looksLikeSyncId) {
+      syncId = idParam;
+    } else {
+      const customer = db.prepare('SELECT sync_id FROM customers WHERE id = ? AND deleted_at IS NULL AND tenant_id = ?').get(idParam, req.user.tenantId);
+      if (customer) syncId = customer.sync_id;
+    }
+    if (!syncId) return res.status(404).json({ error: 'Customer not found' });
+    const data = buildPoolStatement(syncId);
     if (!data) return res.status(404).json({ error: 'Customer not found in pool' });
     res.json(data);
   } catch (error) {
