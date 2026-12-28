@@ -7,10 +7,8 @@ import { S } from './fuelStyles';
 import { businessToday, stationTime } from '../utils/businessDate';
 import { useHotkeys } from '../ux/useHotkeys';
 import { closeChecklist, cleanStreak, shiftSummary, formatKwacha } from '../ux/fuelProgress';
-import { fmtK, fmtDay } from '../ux/forecourt';
-// UX-10 — "Thu 19 Nov · 06:02" for a shift's open / close stamp, on the
-// station's clock (stored in UTC; 2026-12-09 it was shown as stored, 2 h early).
-const whenOf = (stamp) => { const t = stationTime(stamp); return t ? `${fmtDay(t.day)} · ${t.hm}` : '—'; };
+import { fmtK, fmtDay, fmtWhen as whenOf } from '../ux/forecourt';
+import TimeNow from '../ux/TimeNow';
 // 2026-12-16 — overnight shifts (backend services/shiftSpan.js): a shift that
 // ran 17:00 → 09:00 is one money record but counts as 2 shifts.
 const hoursText = (h) => { const m = Math.round(Number(h || 0) * 60); return `${Math.floor(m / 60)}h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}m` : ''}`; };
@@ -486,7 +484,7 @@ export default function AttendantShifts() {
       {openForm && (
         <div style={S.backdrop} className="k-modal-backdrop" onClick={() => setOpenForm(null)}>
           <div style={S.modal} className="k-modal" role="dialog" aria-modal="true" aria-label="Open Shift" onClick={e => e.stopPropagation()}>
-            <div style={S.modalHeader}><h3 style={{ margin: 0 }}>Open Shift</h3><button onClick={() => setOpenForm(null)} style={S.iconBtn} aria-label="Close"><FiX /></button></div>
+            <div style={S.modalHeader}><div><h3 style={{ margin: 0 }}>Open Shift</h3><div className="k-muted">Opening now: <TimeNow /></div></div><button onClick={() => setOpenForm(null)} style={S.iconBtn} aria-label="Close"><FiX /></button></div>
             <form onSubmit={submitOpen} ref={openFormRef}>
               {err && <div style={S.errBox}>{err}</div>}
               <div style={{ padding: 20 }}>
@@ -585,6 +583,7 @@ export default function AttendantShifts() {
                     <AttendantAvatar profile={p} size={44} />
                     <div style={{ minWidth: 0 }}>
                       <h3 style={{ margin: 0 }}>Close Shift — {closingShift.attendant_name}</h3>
+                      <div className="k-muted">Opened: <strong>{whenOf(closingShift.opened_at)}</strong> &nbsp;·&nbsp; Closing now: <TimeNow /></div>
                       <div className="k-muted">
                         Level {lv.level} · {lv.title}
                         {lv.next && (lv.toNext === 1
