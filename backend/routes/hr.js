@@ -679,6 +679,13 @@ router.post('/leave', wrap((req, res) => {
   const calendar = Math.round((Date.parse(to_date) - Date.parse(from_date)) / 86400000) + 1;
   const d = days === undefined || days === '' ? calendar : Number(days);
   if (!(d > 0) || d > calendar) return fail(res, 400, `Days off must be between 0.5 and ${calendar}.`);
+  // Nobody can be on leave twice on the same day, whatever the kind.
+  const clash = db.prepare(`SELECT * FROM hr_leave WHERE staff_sync_id = ? AND deleted_at IS NULL
+    AND from_date <= ? AND to_date >= ? ORDER BY from_date, id`).get(staff_sync_id, to_date, from_date);
+  if (clash) {
+    const when = clash.from_date === clash.to_date ? `on ${clash.from_date}` : `from ${clash.from_date} to ${clash.to_date}`;
+    return fail(res, 409, `${staffBySync(staff_sync_id).name} already has ${clash.kind} leave ${when}. Pick other dates, or remove that leave first.`);
+  }
   const lockL = leaveLocked(from_date, to_date);
   if (lockL) return fail(res, 409, lockL);
   res.status(201).json(insert('hr_leave', { ...stamp(req), staff_sync_id, kind: LEAVE_KINDS.includes(kind) ? kind : 'Annual', from_date, to_date, days: d, note: note ? String(note).trim() : null, created_by: who(req) }));
