@@ -259,7 +259,19 @@ export function TicketsPage({ method }) {
                 <label style={{ ...S.lbl, gridColumn: '1 / -1' }}>Attendant / Shift *
                   <select value={form.shift_id} onChange={e => setForm({ ...form, shift_id: e.target.value })} required style={S.input}>
                     <option value="">-- pick an open shift --</option>
-                    {openShifts.map(s => <option key={s.id} value={s.id}>{s.attendant_name} (shift #{s.id}, opened {fmtWhen(s.opened_at)})</option>)}
+                    {openShifts.map(s => {
+                      // Show the SHIFT'S trading day, not the physical click
+                      // time. A shift opened late (operator stamping it the
+                      // next morning) was labelled with the stamp day, so
+                      // tickets were being filed under the wrong business
+                      // day. Fall back to the stamp for pre-back-date rows.
+                      const biz = s.shift_date || String(s.opened_at || '').slice(0, 10);
+                      const stampDay = String(s.opened_at || '').slice(0, 10);
+                      const label = (biz && biz !== stampDay)
+                        ? `${s.attendant_name} (shift #${s.id}, business day ${biz})`
+                        : `${s.attendant_name} (shift #${s.id}, opened ${fmtWhen(s.opened_at)})`;
+                      return <option key={s.id} value={s.id}>{label}</option>;
+                    })}
                     {openShifts.length === 0 && <option disabled>No open shifts — open one from Attendant Shifts first</option>}
                   </select>
                 </label>

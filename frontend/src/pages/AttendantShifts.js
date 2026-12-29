@@ -316,7 +316,11 @@ export default function AttendantShifts() {
         payment_other:  Number(cd.payment_other  || 0),
         notes: cd.notes,
         shift_date: cd.shift_date || undefined,
-        closed_at:  cd.closed_at  || undefined,
+        // Only send closed_at when the operator PICKED a day other than
+        // today. Sending today's business date on a close-right-now race
+        // the server's clock 1-2 min past business-midnight and triggered
+        // "closed_at cannot be in the future". Blank → server stamps now().
+        closed_at:  (cd.closed_at && cd.closed_at !== businessToday()) ? cd.closed_at : undefined,
       });
       setClosingShift(null);
       const fresh = await load();

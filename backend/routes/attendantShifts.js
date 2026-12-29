@@ -578,6 +578,11 @@ router.post('/:id/credit-sales', auth, (req, res) => {
             receipt_number = '', notes = '', date = null } = req.body;
     const method = String(payment_method).trim() || 'Credit';
     if (!customer_name || !(Number(litres) > 0)) throw new Error('customer_name and litres are required');
+    // 2026-12-29 — credit + 1Card tickets must land on the shift's trading
+    // day, not on the clock-day of the save: a shift opened on the 28th but
+    // reported on the 29th was filing its tickets under the 29th and
+    // breaking per-day reconciliation.
+    const shiftDay = shift.shift_date || String(shift.opened_at || '').slice(0, 10) || businessTime.businessDate();
     const ppl = Number(price_per_litre) || 0;
     const qty = Number(litres);
     const amt = amount != null ? Number(amount) : Number((qty * ppl).toFixed(2));
@@ -722,6 +727,17 @@ router.post('/:id/credit-sales', auth, (req, res) => {
         : 'Fuel';
       const cardLabel = card_number ? ` · ${String(card_number).trim()}` : '';
       const desc = `1Card Sale — ${customer_name.trim()}${cardLabel} — ${qty.toFixed(2)}L ${gradeName}`;
+      // 2026-12-29 — when the picker returned an HQ-pool supplier, supplier.id
+      // is an id from HQ's own DB and does not exist in this branch's
+      // `suppliers` table. ap_payments.supplier_id has a real FK against local
+      // suppliers → INSERT died with "FOREIGN KEY constraint failed". Resolve
+      // to the LOCAL id (by sync_id) if we have a mirror row; otherwise write
+      // NULL + keep supplier_sync_id/name, which is how HQ-only suppliers are
+      // tracked elsewhere.
+      const localSup = supplier.sync_id
+        ? db.prepare('SELECT id FROM suppliers WHERE sync_id = ? AND deleted_at IS NULL').get(supplier.sync_id)
+        : null;
+      const apSupplierId = localSup ? localSup.id : null;
       const apInfo = db.prepare(`
         INSERT INTO ap_payments (payment_number, supplier_id, supplier_sync_id, supplier_name,
                                   amount, cash_amount, bank_amount, momo_amount,
@@ -729,9 +745,9 @@ router.post('/:id/credit-sales', auth, (req, res) => {
                                   description, date, paid_from, created_by,
                                   sync_id, tenant_id, branch_id, device_id, synced, created_at, updated_at)
         VALUES (?,?,?,?,?,0,0,0,0,0,0,?,?,?,?,?,?,?,?,0,datetime('now'),datetime('now'))
-      `).run(paymentNum, supplier.id, supplier.sync_id, supplier.name,
+      `).run(paymentNum, apSupplierId, supplier.sync_id, supplier.name,
              amt,
-             desc, date || businessTime.businessDate(),
+             desc, date || shiftDay,
              '1Card', req.user.id,
              paymentSync, tenantId, syncCfg.branchId || null, syncCfg.deviceId || null);
       linkedApPaymentId = apInfo.lastInsertRowid;
@@ -752,9 +768,14 @@ router.post('/:id/credit-sales', auth, (req, res) => {
            card_number, vehicle_registration, fuel_grade_id,
            qty, ppl, amt, receipt_number, notes,
            linkedOrderId, linkedOrderSyncId,
-           supplier?.id || null, supplier?.sync_id || null,
+           // supplier?.id can be an HQ-pool id with no local row; carry
+           // sync_id + name regardless so AP aggregates still match.
+           (supplier && supplier.sync_id)
+             ? (db.prepare('SELECT id FROM suppliers WHERE sync_id = ? AND deleted_at IS NULL').get(supplier.sync_id)?.id ?? null)
+             : (supplier?.id ?? null),
+           supplier?.sync_id || null,
            linkedApPaymentId, linkedApPaymentSyncId,
-           date || businessTime.businessDate());
+           date || shiftDay);
 
     return db.prepare('SELECT * FROM shift_credit_sales WHERE id = ?').get(info.lastInsertRowid);
   });
