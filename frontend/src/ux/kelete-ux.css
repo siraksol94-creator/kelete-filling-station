@@ -1844,6 +1844,10 @@
 /* The buttons stay in reach when the table is wider than the screen. */
 .k-hr-sheet .k-hr-table th.k-hr-act, .k-hr-sheet .k-hr-table td.k-hr-act { position: sticky; right: 0; background: var(--k-surface); box-shadow: -1px 0 0 var(--k-line); }
 .k-hr-sheet .k-hr-act .k-sup-actions { flex-wrap: wrap; justify-content: flex-end; align-items: center; max-width: 170px; margin-left: auto; }
+.k-hr-back { color: var(--k-ok); }
+.k-hr-choose { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.k-hr-choose button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 12px; border: 1px solid var(--k-line-strong); border-radius: 8px; background: #fff; color: #13306b; font-weight: 600; cursor: pointer; }
+.k-hr-choose button[aria-pressed="true"] { background: #13306b; border-color: #13306b; color: #fff; }
 .k-hr-ok { display: inline-flex; align-items: center; gap: 4px; color: var(--k-ok); }
 .k-hr-month select { min-height: 36px; padding: 4px 8px; border: 1px solid var(--k-line-strong); border-radius: var(--k-radius-sm); font: inherit; background: #fff; }
 .k-hr-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }

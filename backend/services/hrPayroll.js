@@ -116,15 +116,46 @@ function shortagesFor(db, period) {
   return { byUser, unassigned };
 }
 
+// Debts paid back in cash (routes/hr.js debt-payments), so pay does not take them too.
+function cashPaid(db, staffSync) {
+  const bySource = new Map(), byPlan = new Map();
+  if (!hasTable(db, 'hr_debt_payments')) return { bySource, byPlan };
+  for (const p of db.prepare('SELECT source_key, plan_sync_id, amount FROM hr_debt_payments WHERE staff_sync_id = ? AND deleted_at IS NULL').all(staffSync)) {
+    bySource.set(p.source_key, r2((bySource.get(p.source_key) || 0) + p.amount));
+    if (p.plan_sync_id) byPlan.set(p.plan_sync_id, r2((byPlan.get(p.plan_sync_id) || 0) + p.amount));
+  }
+  return { bySource, byPlan };
+}
+
+// The months whose figures are fixed for this person, by period: paid, or
+// (pending) sent to HQ or Accounts and not paid yet.
+function fixedMonths(db, staffSync) {
+  const out = new Map();
+  for (const l of db.prepare('SELECT * FROM hr_payroll_lines WHERE staff_sync_id = ? AND deleted_at IS NULL ORDER BY id').all(staffSync)) {
+    out.set(l.period, { details: safeJson(l.details_json) || {}, pending: false, at: l.approved_at || `${l.created_at}Z` });
+  }
+  if (hasTable(db, 'hr_payroll_submissions')) {
+    for (const { period } of db.prepare("SELECT DISTINCT period FROM hr_payroll_submissions WHERE status IN ('Submitted', 'ToPay') AND deleted_at IS NULL").all()) {
+      const s = latestSubmission(db, period);
+      if (out.has(period) || !['Submitted', 'ToPay'].includes(s.status)) continue;
+      const l = ((safeJson(s.snapshot_json) || {}).lines || []).find((x) => x.staff_sync_id === staffSync);
+      if (l) out.set(period, { details: l.details || {}, pending: true, at: s.submitted_at });
+    }
+  }
+  return out;
+}
+const planTaken = (details, planSync) => r2((details.shortage_plans || []).filter((p) => p.plan_sync_id === planSync).reduce((t, p) => t + (Number(p.amount) || 0), 0));
+
 // What each advance still owes, and this month's instalment.
 function advanceInstalments(db, staffSync, period) {
   // Only money that was really given: a requested or declined advance has not been.
   const given = hasCol(db, 'hr_advances', 'status') ? "AND COALESCE(status, 'Approved') = 'Approved'" : '';
   const adv = db.prepare(`SELECT * FROM hr_advances WHERE staff_sync_id = ? AND deleted_at IS NULL ${given} AND start_period <= ? ORDER BY date, id`).all(staffSync, period);
   const out = [];
+  const cash = adv.length ? cashPaid(db, staffSync).bySource : new Map();
   for (const a of adv) {
     const paid = db.prepare(`SELECT COALESCE(SUM(amount), 0) AS t FROM hr_advance_repayments WHERE advance_sync_id = ? AND deleted_at IS NULL AND period <> ?`).get(a.sync_id, period).t;
-    const remaining = r2(a.amount - paid);
+    const remaining = r2(a.amount - paid - (cash.get(`advance:${a.sync_id}`) || 0));
     if (remaining <= 0.004) continue;
     const per = r2(a.amount / Math.max(1, Number(a.instalments) || 1));
     out.push({ advance_sync_id: a.sync_id, kind: a.kind, date: a.date, reason: a.reason, amount: a.amount, remaining_before: remaining, instalment: r2(Math.min(per, remaining)) });
@@ -210,15 +241,30 @@ function shortagePlansFor(db, staffSync, period) {
   if (!hasTable(db, 'hr_shortage_plans')) return new Map();
   const [cy, cm] = period.split('-').map(Number);
   const out = new Map();
+  const cash = cashPaid(db, staffSync).byPlan;
+  const fixed = cash.size ? fixedMonths(db, staffSync) : null;
   for (const p of db.prepare(`SELECT * FROM hr_shortage_plans WHERE staff_sync_id = ? AND deleted_at IS NULL`).all(staffSync)) {
     const [sy, sm] = String(p.start_period || '').split('-').map(Number);
     if (!sy || !sm) continue;
     const elapsed = (cy - sy) * 12 + (cm - sm);
     const n = Math.max(1, Number(p.instalments) || 1);
-    const per = r2(p.total / n);
+    let per = r2(p.total / n);
+    // Money paid in cash shortens the plan from its end: each month takes its
+    // instalment until nothing is left.
+    const paid = cash.get(p.sync_id) || 0;
+    if (paid > 0) {
+      let left = r2(p.total - paid);
+      for (let i = 0; i < n; i += 1) {
+        if (i === elapsed) continue;
+        const month = new Date(Date.UTC(sy, sm - 1 + i, 1)).toISOString().slice(0, 7);
+        if (fixed.has(month)) left -= planTaken(fixed.get(month).details, p.sync_id);
+        else if (i < elapsed) left -= per;
+      }
+      per = r2(Math.max(0, Math.min(per, left)));
+    }
     out.set(p.source_key, {
       plan_sync_id: p.sync_id, total: p.total, instalments: n, start_period: p.start_period,
-      elapsed, instalment: per, note: p.note,
+      elapsed, instalment: per, paid, note: p.note,
       active: elapsed >= 0 && elapsed < n,
     });
   }
@@ -228,7 +274,11 @@ function shortagePlansFor(db, staffSync, period) {
 function lineFor(db, s, period, byUser, attendance = null) {
   const adj = db.prepare(`SELECT * FROM hr_adjustments WHERE staff_sync_id = ? AND period = ? AND deleted_at IS NULL ORDER BY id`).all(s.sync_id, period);
   const additions = adj.filter((a) => ADDITION_KINDS.includes(a.kind));
-  const otherDed = adj.filter((a) => DEDUCTION_KINDS.includes(a.kind));
+  const cash = cashPaid(db, s.sync_id).bySource;
+  const otherDed = adj.filter((a) => DEDUCTION_KINDS.includes(a.kind)).map((a) => {
+    const paid = cash.get(`adjustment:${a.sync_id}`) || 0;
+    return paid ? { ...a, paid, amount: r2(a.amount - paid) } : a;
+  }).filter((a) => a.amount > 0.004);
   const absences = adj.filter((a) => a.kind === ABSENCE_KIND);
   const waivers = new Map();
   for (const w of db.prepare(`SELECT * FROM hr_shortage_waivers WHERE staff_sync_id = ? AND deleted_at IS NULL ORDER BY id`).all(s.sync_id)) {
@@ -242,11 +292,12 @@ function lineFor(db, s, period, byUser, attendance = null) {
   const shortages = (s.user_sync_id ? byUser.get(s.user_sync_id) || [] : []).map((x) => {
     const w = waivers.get(x.source_key);
     const waived = r2(Math.min(x.amount, w ? w.amount : 0));
+    const paid = r2(Math.min(x.amount - waived, cash.get(x.source_key) || 0));
     const plan = plans.get(x.source_key) || null;
     // While a plan exists for a shortage, the full amount is NOT deducted this
     // month: the plan's monthly instalment comes off instead (listed below).
-    const deducted = plan ? 0 : r2(x.amount - waived);
-    return { ...x, waived,
+    const deducted = plan ? 0 : r2(x.amount - waived - paid);
+    return { ...x, waived, paid,
       waiver_reason: w ? w.reasons.filter(Boolean).join(' · ') : null,
       waiver_sync_ids: w ? w.sync_ids : [],
       plan, deducted };
@@ -254,7 +305,7 @@ function lineFor(db, s, period, byUser, attendance = null) {
   // Monthly plan instalments for this person this month (one per active plan).
   const planLines = [];
   for (const [sourceKey, p] of plans) {
-    if (!p.active) continue;
+    if (!p.active || !(p.instalment > 0)) continue;
     planLines.push({ source_key: sourceKey, plan_sync_id: p.plan_sync_id,
       total: p.total, instalments: p.instalments, start_period: p.start_period,
       elapsed: p.elapsed, amount: p.instalment, note: p.note });
@@ -308,4 +359,4 @@ function totalsOf(lines) {
 
 function safeJson(s) { try { return s ? JSON.parse(s) : null; } catch (_) { return null; } }
 
-module.exports = { latestSubmission, withAbsence, totalsOf, safeJson, ABSENCE_KIND, payroll, approvedLines, shortagesFor, advanceInstalments, monthBounds, statutoryFor, paye, ADDITION_KINDS, DEDUCTION_KINDS, r2 };
+module.exports = { cashPaid, fixedMonths, planTaken, shortagePlansFor, latestSubmission, withAbsence, totalsOf, safeJson, ABSENCE_KIND, payroll, approvedLines, shortagesFor, advanceInstalments, monthBounds, statutoryFor, paye, ADDITION_KINDS, DEDUCTION_KINDS, r2 };

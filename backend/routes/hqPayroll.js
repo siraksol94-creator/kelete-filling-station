@@ -73,7 +73,8 @@ function pendingAdvances(b) {
 
 // Advances HQ paid in this month, so a mistake can be undone before any is repaid.
 function paidAdvances(b, period) {
-  return b.bdb.prepare(`SELECT a.*, s.name, s.job_title, EXISTS (SELECT 1 FROM hr_advance_repayments r WHERE r.advance_sync_id = a.sync_id AND r.deleted_at IS NULL) AS repaying
+  return b.bdb.prepare(`SELECT a.*, s.name, s.job_title, EXISTS (SELECT 1 FROM hr_advance_repayments r WHERE r.advance_sync_id = a.sync_id AND r.deleted_at IS NULL)
+      OR EXISTS (SELECT 1 FROM hr_debt_payments p WHERE p.source_key = 'advance:' || a.sync_id AND p.deleted_at IS NULL) AS repaying
     FROM hr_advances a LEFT JOIN hr_staff s ON s.sync_id = a.staff_sync_id
     WHERE a.deleted_at IS NULL AND a.status = 'Approved' AND a.paid_book = 'hq' AND substr(a.date, 1, 7) = ? ORDER BY a.date DESC, a.id DESC`).all(period).map((a) => ({ ...a, branch_slug: b.slug, branch_name: b.name }));
 }
@@ -136,6 +137,7 @@ router.post('/advances/:slug/:sync/undo', adminOnly, wrap((req, res) => {
   const b = open(req.params.slug);
   const { a, person } = advance(b, req.params.sync, 'Approved');
   if (b.bdb.prepare('SELECT 1 FROM hr_advance_repayments WHERE advance_sync_id = ? AND deleted_at IS NULL').get(a.sync_id)) return fail(res, 409, 'Repayments have already been taken from pay; it cannot be undone.');
+  if (b.bdb.prepare('SELECT 1 FROM hr_debt_payments WHERE source_key = ? AND deleted_at IS NULL').get(`advance:${a.sync_id}`)) return fail(res, 409, 'Part of it has been paid back in cash; it cannot be undone.');
   const sub = latestSubmission(b.bdb, a.start_period);
   if (sub && ['Submitted', 'ToPay'].includes(sub.status)) return fail(res, 409, 'A payroll that takes a repayment for it is waiting for approval or payment. Return that payroll first.');
   db.transaction(() => {

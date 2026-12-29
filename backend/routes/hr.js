@@ -14,11 +14,12 @@ const fs = require('fs');
 const multer = require('multer');
 const { randomUUID, randomBytes } = require('crypto');
 const db = require('../config/database');
-const { auth, requirePagePerm } = require('../middleware/auth');
+const { auth, requirePagePerm, isActiveAdmin } = require('../middleware/auth');
 const syncConfig = require('../config/syncConfig');
 const { businessDate } = require('../config/businessTime');
 const { payroll, approvedLines, latestSubmission, ABSENCE_KIND, monthBounds, ADDITION_KINDS, DEDUCTION_KINDS, r2 } = require('../services/hrPayroll');
-const { postVoucher, cancelVoucher, salaryDescription, remittanceDescription, method } = require('../services/hrCashBook');
+const { shortageDebts, paymentsByKey, debtsFor, paymentsFor, fixedSince } = require('../services/hrDebts');
+const { postReceipt, cancelReceipt, postVoucher, cancelVoucher, salaryDescription, remittanceDescription, method } = require('../services/hrCashBook');
 const flow = require('../services/hrPayrollFlow');
 const attendance = require('../services/hrAttendance');
 const { liveBalanceByMethod } = require('./cashBook');
@@ -523,7 +524,73 @@ router.delete('/adjustments/:sync', wrap((req, res) => {
   if (!a) return fail(res, 404, 'Not found.');
   const lockD = lockedFor(a.staff_sync_id, a.period);
   if (lockD) return fail(res, 409, lockD);
+  if (paidInCash(`adjustment:${a.sync_id}`)) return fail(res, 409, PAID_IN_CASH);
   softDelete('hr_adjustments', a.sync_id);
+  res.json({ ok: true });
+}));
+
+// ── Paying a debt back in cash ──────────────────────────────────────────────
+// Someone brings money for a shortage (also one spread over months), an
+// advance or another deduction. It goes into the Cash Book as a Cash Receipt
+// and pay stops taking what was paid. Part payments are fine: the oldest debt
+// is cleared first, and a plan or an advance gets shorter.
+const paidInCash = (key) => !!db.prepare('SELECT 1 FROM hr_debt_payments WHERE source_key = ? AND deleted_at IS NULL').get(key);
+const PAID_IN_CASH = 'Part of it has been paid back in cash. Cancel that payment first.';
+const owed = (staffSync, period) => {
+  const debts = debtsFor(db, staffSync, period);
+  return { debts, total: r2(debts.reduce((t, d) => t + d.left, 0)), payments: paymentsFor(db, staffSync) };
+};
+router.get('/debts/:staff', wrap((req, res) => {
+  const period = req.query.period || businessDate().slice(0, 7);
+  monthBounds(period);
+  if (!staffBySync(req.params.staff)) return fail(res, 404, 'Not found.');
+  res.json(owed(req.params.staff, period));
+}));
+// Shortages as debts, for the Advances & loans tab.
+router.get('/shortages', wrap((req, res) => {
+  const period = req.query.period || businessDate().slice(0, 7);
+  monthBounds(period);
+  res.json(shortageDebts(db, period));
+}));
+// Body: { staff_sync_id, period, key (one debt; empty = all), amount, paid_into, note }
+router.post('/debt-payments', wrap((req, res) => {
+  const { staff_sync_id, key, amount, paid_into, note } = req.body || {};
+  const person = staffBySync(staff_sync_id);
+  if (!person) return fail(res, 400, 'Pick a person.');
+  const period = req.body.period || businessDate().slice(0, 7);
+  monthBounds(period);
+  const debts = debtsFor(db, staff_sync_id, period).filter((d) => !key || d.key === key);
+  const total = r2(debts.reduce((t, d) => t + d.left, 0));
+  if (!debts.length) return fail(res, 409, `${person.name} has nothing left to pay here.`);
+  const amt = r2(amount);
+  if (!(amt > 0) || amt > total + 0.004) return fail(res, 400, `Pay between K0.01 and K${total.toFixed(2)}.`);
+  const parts = [];
+  let rest = amt;
+  for (const d of debts) {
+    const take = r2(Math.min(rest, d.left));
+    if (take > 0) parts.push({ ...d, take });
+    rest = r2(rest - take);
+  }
+  const date = businessDate();
+  const text = note ? String(note).trim() : '';
+  db.transaction(() => {
+    const cr = postReceipt(db, req, { from: `Staff repayment / ${person.name}`, amount: amt, date, paidInto: paid_into,
+      description: `${person.name} paid back: ${parts.map((p) => `${p.label} K${p.take.toFixed(2)}`).join(', ')}${text ? ` · ${text}` : ''} · HR & Payroll` });
+    for (const p of parts) insert('hr_debt_payments', { ...stamp(req), staff_sync_id, source_key: p.key, plan_sync_id: p.plan_sync_id || null, label: p.label, amount: p.take, date, note: text || null, received_by: who(req), ...cr });
+  })();
+  res.status(201).json(owed(staff_sync_id, period));
+}));
+// A mistake: the receipt leaves the Cash Book and the debt is back.
+router.delete('/debt-payments/:receipt', wrap((req, res) => {
+  if (!isActiveAdmin(req)) return fail(res, 403, 'Only an Administrator can cancel money received.');
+  const rows = db.prepare('SELECT * FROM hr_debt_payments WHERE cr_sync_id = ? AND deleted_at IS NULL').all(req.params.receipt);
+  if (!rows.length) return fail(res, 404, 'Not found.');
+  const since = fixedSince(db, rows[0].staff_sync_id, rows[0].created_at);
+  if (since) return fail(res, 409, `Pay for ${since} was sent or approved after this payment and counts on it. Take that back first.`);
+  db.transaction(() => {
+    cancelReceipt(db, req.params.receipt);
+    for (const r of rows) softDelete('hr_debt_payments', r.sync_id);
+  })();
   res.json({ ok: true });
 }));
 
@@ -540,8 +607,9 @@ router.post('/waivers', wrap((req, res) => {
   const line = p.lines.find((l) => l.staff_sync_id === staff_sync_id);
   const sh = line && line.details.shortages.find((x) => x.source_key === source_key);
   if (!sh) return fail(res, 400, 'That shortage is not on this person this month.');
-  const amt = r2(amount === undefined || amount === '' ? sh.amount : amount);
-  if (!(amt > 0) || amt > r2(sh.amount - sh.waived) + 0.004) return fail(res, 400, `Waive between K0.01 and K${r2(sh.amount - sh.waived).toFixed(2)}.`);
+  const amt = r2(amount === undefined || amount === '' ? r2(sh.amount - (sh.paid || 0)) : amount);
+  const most = r2(sh.amount - sh.waived - (sh.paid || 0));
+  if (!(amt > 0) || amt > most + 0.004) return fail(res, 400, `Waive between K0.01 and K${most.toFixed(2)}.`);
   res.status(201).json(insert('hr_shortage_waivers', { ...stamp(req), staff_sync_id, source_key, period, amount: amt, reason: String(reason).trim(), waived_by: who(req) }));
 }));
 router.delete('/waivers/:sync', wrap((req, res) => {
@@ -607,7 +675,12 @@ router.get('/advances', wrap((req, res) => {
            (SELECT COALESCE(SUM(r.amount), 0) FROM hr_advance_repayments r WHERE r.advance_sync_id = a.sync_id AND r.deleted_at IS NULL) AS repaid
       FROM hr_advances a LEFT JOIN hr_staff s ON s.sync_id = a.staff_sync_id
      WHERE a.deleted_at IS NULL ORDER BY a.date DESC, a.id DESC`).all();
-  res.json(rows.map((a) => ({ ...a, repaid: r2(a.repaid), remaining: r2(a.amount - a.repaid) })));
+  const cash = paymentsByKey(db);
+  res.json(rows.map((a) => {
+    const payments = cash.get(`advance:${a.sync_id}`) || [];
+    const paid_cash = r2(payments.reduce((t, p) => t + p.amount, 0));
+    return { ...a, payments, paid_cash, repaid: r2(a.repaid + paid_cash), remaining: r2(a.amount - a.repaid - paid_cash) };
+  }));
 }));
 router.post('/advances', wrap((req, res) => {
   const { staff_sync_id, date, kind, amount, instalments, start_period, reason, paid_from } = req.body || {};
@@ -646,6 +719,7 @@ router.delete('/advances/:sync', wrap((req, res) => {
   if (!a) return fail(res, 404, 'Not found.');
   const repaid = db.prepare('SELECT COUNT(*) AS n FROM hr_advance_repayments WHERE advance_sync_id = ? AND deleted_at IS NULL').get(a.sync_id).n;
   if (repaid) return fail(res, 409, 'Repayments have already been taken from pay; it cannot be deleted.');
+  if (paidInCash(`advance:${a.sync_id}`)) return fail(res, 409, PAID_IN_CASH);
   if (flow.isBranchBook(req) && ['ToPay', 'Approved'].includes(a.status)) return fail(res, 403, 'HQ approved this. Only HQ can undo it.');
   db.transaction(() => {
     cancelVoucher(db, req, a.pv_sync_id, `HR: ${String(a.kind || 'advance').toLowerCase()} removed`);

@@ -32,7 +32,7 @@ export function payslipRows(line) {
   if (line.paye > 0) rows.push(['PAYE', line.paye, 'less']);
   for (const s of d.shortages || []) {
     if (!(s.deducted > 0)) continue;
-    rows.push([`${s.kind} shortage ${s.date}${s.waived > 0 ? ` (K${Number(s.waived).toFixed(2)} waived)` : ''}`, s.deducted, 'less']);
+    rows.push([`${s.kind} shortage ${s.date}${s.waived > 0 ? ` (K${Number(s.waived).toFixed(2)} waived)` : ''}${s.paid > 0 ? ` (K${Number(s.paid).toFixed(2)} paid back)` : ''}`, s.deducted, 'less']);
   }
   for (const p of d.shortage_plans || []) rows.push([`Shortage plan (month ${(p.elapsed || 0) + 1} of ${p.instalments})`, p.amount, 'less']);
   for (const a of d.advances || []) if (a.instalment > 0) rows.push([`${a.kind} repayment${a.reason ? ` — ${a.reason}` : ''}`, a.instalment, 'less']);
@@ -61,7 +61,7 @@ export function payslipsHtml(lines, { business = 'Kelete', period, final, staff 
     if (l.paye > 0) deductions.push(['PAYE', l.paye]);
     for (const x of d.shortages || []) {
       if (!(x.deducted > 0)) continue;
-      deductions.push([`${x.kind} shortage ${x.date}${x.waived > 0 ? ` (${money(x.waived)} waived)` : ''}`, x.deducted]);
+      deductions.push([`${x.kind} shortage ${x.date}${x.waived > 0 ? ` (${money(x.waived)} waived)` : ''}${x.paid > 0 ? ` (${money(x.paid)} paid back)` : ''}`, x.deducted]);
     }
     for (const p of d.shortage_plans || []) deductions.push([`Shortage plan (month ${(p.elapsed || 0) + 1} of ${p.instalments})`, p.amount]);
     for (const a of d.advances || []) if (a.instalment > 0) deductions.push([`${a.kind} repayment${a.reason ? ` — ${a.reason}` : ''}`, a.instalment]);
@@ -213,6 +213,11 @@ export function payrollState(pay) {
   return { key: 'draft', label: 'Draft, not approved', by: '' };
 }
 
+// Cash someone paid back for this month's shortages. The shortage is shown in
+// full and this against it; the server has already left it out of the pay.
+// (On a plan the payment shortens the plan instead, so it is not counted here.)
+export const paidBack = (l) => Math.round((l.details?.shortages || []).filter((s) => !s.plan).reduce((t, s) => t + (Number(s.paid) || 0), 0) * 100) / 100;
+
 const plain = (v) => (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 // The payroll sheet: one landscape A4 table to look at or print, before
@@ -223,12 +228,13 @@ export function payrollSheetHtml(pay, { business = 'Kelete', period } = {}) {
   const cut = (Number(t.absence) || 0) > 0;
   const other = (l) => (Number(l.advance) || 0) + (Number(l.shortage_plan) || 0) + (Number(l.other_deductions) || 0);
   const lines = pay.lines || [];
+  const back = (n) => (n > 0 ? `<div class="job">+${plain(n)} paid back</div>` : ''), backAll = lines.reduce((x, l) => x + paidBack(l), 0);
   const att = (l, k) => (l.details?.attendance ? l.details.attendance[k] : '–');
   const row = (l) => `<tr><td><b>${esc(l.name)}</b><div class="job">${esc(l.job_title || '')}</div></td>
     <td class="r">${att(l, 'worked')}</td><td class="r">${att(l, 'absent')}</td><td class="r">${att(l, 'leave')}</td>
     <td class="r">${plain(l.basic)}</td><td class="r">${plain(l.additions)}</td>${cut ? `<td class="r">${plain(l.absence)}</td>` : ''}<td class="r"><b>${plain(l.gross)}</b></td>
     <td class="r">${plain(l.napsa)}</td><td class="r">${plain(l.nhima)}</td><td class="r">${plain(l.paye)}</td>
-    <td class="r">${plain(l.shortages)}</td><td class="r">${plain(other(l))}</td><td class="r"><b>${plain(l.net)}</b></td></tr>`;
+    <td class="r">${plain((Number(l.shortages) || 0) + paidBack(l))}</td><td class="r">${plain(other(l))}${back(paidBack(l))}</td><td class="r"><b>${plain(l.net)}</b></td></tr>`;
   const a = t.attendance || {};
   const paidFrom = s.paid_from || lines.find((l) => l.paid)?.paid?.paid_from || '';
   const paidOn = s.pay_date || lines.find((l) => l.paid)?.paid?.pay_date || '';
@@ -256,7 +262,7 @@ export function payrollSheetHtml(pay, { business = 'Kelete', period } = {}) {
   <div class="state ${st.key}">${esc(st.label)}${st.by ? `<small>${esc(st.by)}</small>` : ''}</div></header>
   <table><thead><tr><th>Employee</th><th class="r">Days<br>worked</th><th class="r">Absent</th><th class="r">Leave</th><th class="r">Basic<br>salary</th><th class="r">Allowances,<br>extra pay</th>${cut ? '<th class="r">Absence<br>deducted</th>' : ''}<th class="r">Gross<br>pay</th><th class="r">NAPSA</th><th class="r">NHIMA</th><th class="r">PAYE</th><th class="r">Shortages</th><th class="r">Advances,<br>other</th><th class="r">Net pay</th></tr></thead>
   <tbody>${lines.map(row).join('')}</tbody>
-  <tfoot><tr><td>Total</td><td class="r">${a.worked ?? ''}</td><td class="r">${a.absent ?? ''}</td><td class="r">${a.leave ?? ''}</td><td class="r">${plain(lines.reduce((x, l) => x + l.basic, 0))}</td><td class="r">${plain(lines.reduce((x, l) => x + l.additions, 0))}</td>${cut ? `<td class="r">${plain(t.absence)}</td>` : ''}<td class="r">${plain(t.gross)}</td><td class="r">${plain(t.napsa)}</td><td class="r">${plain(t.nhima)}</td><td class="r">${plain(t.paye)}</td><td class="r">${plain(t.shortages)}</td><td class="r">${plain(lines.reduce((x, l) => x + other(l), 0))}</td><td class="r">${plain(t.net)}</td></tr></tfoot></table>
+  <tfoot><tr><td>Total</td><td class="r">${a.worked ?? ''}</td><td class="r">${a.absent ?? ''}</td><td class="r">${a.leave ?? ''}</td><td class="r">${plain(lines.reduce((x, l) => x + l.basic, 0))}</td><td class="r">${plain(lines.reduce((x, l) => x + l.additions, 0))}</td>${cut ? `<td class="r">${plain(t.absence)}</td>` : ''}<td class="r">${plain(t.gross)}</td><td class="r">${plain(t.napsa)}</td><td class="r">${plain(t.nhima)}</td><td class="r">${plain(t.paye)}</td><td class="r">${plain((Number(t.shortages) || 0) + backAll)}</td><td class="r">${plain(lines.reduce((x, l) => x + other(l), 0))}${back(backAll)}</td><td class="r">${plain(t.net)}</td></tr></tfoot></table>
   ${a.unmarked > 0 && !approved ? `<div class="note">${a.unmarked} ${a.unmarked === 1 ? 'day is' : 'days are'} not marked on the attendance register.</div>` : ''}
   ${s.note ? `<div class="note">Note from branch HR: ${esc(s.note)}</div>` : ''}
   <div class="sign">${sign('Prepared by, HR', s.submitted_by || '', s.submitted_at ? stamp(s.submitted_at) : 'Not sent yet')}${sign('Approved by, Head Office', approved ? (s.decided_by || lines[0]?.paid?.approved_by || '') : '', approved ? stamp(s.decided_at || lines[0]?.paid?.approved_at) : 'Not approved')}${sign('Paid from', paid ? paidFrom : '', paid ? dayLabel(paidOn) : t.paid_people > 0 ? `${t.paid_people} of ${t.people} paid so far` : 'Not paid')}</div>
@@ -353,14 +359,15 @@ export function payWorking(l, rates, extra = {}) {
     if (exemptP) howP = 'Exempt';
     else if (Math.abs(paye - P.tax) < 0.011) howP = P.parts.length ? `Gross − NAPSA = ${amt(base)}. First ${amt(rates.paye_bands[0].upto)} free, then ${P.parts.join(' + ')}` : `Gross − NAPSA = ${amt(base)}. No tax up to ${amt(rates.paye_bands[0].upto)}`;
   }
-  const shortage = c2((l.shortages || 0) + (l.shortage_plan || 0)), other = c2((l.other_deductions || 0) + take);
+  const shortage = c2((l.shortages || 0) + (l.shortage_plan || 0)), other = c2((l.other_deductions || 0) + take), back = paidBack(l);
   const net = live ? c2(gross - napsa - nhima - paye - shortage - (l.advance || 0) - other) : l.net;
   return { gross, net, steps: [
     step('basic', 'Basic salary', l.basic), step('add', 'Additions', additions),
     ...(l.absence > 0 ? [step('absence', 'Absence', -l.absence, 'Approved by HR or HQ')] : []),
     step('gross', 'Gross pay', gross, `Basic + additions${l.absence > 0 ? ' − absence' : ''}`),
     step('napsa', 'NAPSA', -napsa, howN), step('nhima', 'NHIMA', -nhima, howH), step('paye', 'PAYE', -paye, howP),
-    ...(shortage > 0 ? [step('short', 'Shortages', -shortage, 'From cash reports and pump shifts')] : []),
+    ...(shortage + back > 0 ? [step('short', 'Shortages', -c2(shortage + back), 'From cash reports and pump shifts')] : []),
+    ...(back > 0 ? [step('back', 'Paid back in cash', back, 'Clears the shortage; it is not extra pay')] : []),
     ...(l.advance > 0 ? [step('advance', 'Advance', -l.advance, "This month's instalment")] : []),
     ...(other > 0 ? [step('other', 'Other deductions', -other)] : []),
     step('net', 'Net pay', net, 'Gross − everything taken off'),

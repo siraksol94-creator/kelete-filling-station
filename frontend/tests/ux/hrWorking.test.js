@@ -1,7 +1,7 @@
 // 2026-12-28 — the pay shown step by step must be the pay the server works out.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { payWorking, additionBody, overtimePay } from '../../src/ux/hrModel';
+import { payWorking, additionBody, overtimePay, paidBack, payrollSheetHtml } from '../../src/ux/hrModel';
 
 import { statutoryFor } from '../../../backend/services/hrPayroll';
 const rates = { napsa_rate: 0.05, napsa_cap: 1221.8, nhima_rate: 0.01, paye_bands: [{ upto: 5100, rate: 0 }, { upto: 7100, rate: 0.2 }, { upto: 9200, rate: 0.3 }, { upto: null, rate: 0.37 }] };
@@ -16,6 +16,15 @@ test('typing an addition gives the same net as saving it', () => {
 test('each deduction shows its formula', () => {
   const s = Object.fromEntries(payWorking(lineOf(6500, 800), rates).steps.map((x) => [x.key, x]));
   assert.match(s.napsa.how, /5% × gross 7,300\.00/); assert.match(s.paye.how, /20% × 1,835\.00/); assert.equal(s.paye.value, -367);
+});
+test('money paid back is shown against the full shortage and the steps still add up to the net', () => {
+  const l = { ...lineOf(5000), name: 'J', shortages: 700, net: r2(lineOf(5000).net - 700), details: { shortages: [{ amount: 1200, paid: 500, deducted: 700 }, { amount: 90, paid: 90, deducted: 0, plan: {} }] } };
+  assert.equal(paidBack(l), 500, 'a plan is shortened instead');
+  const steps = payWorking(l, rates).steps, by = Object.fromEntries(steps.map((s) => [s.key, s.value]));
+  assert.deepEqual([by.short, by.back], [-1200, 500]);
+  assert.equal(r2(['gross', 'napsa', 'nhima', 'paye', 'short', 'back'].reduce((t, k) => t + by[k], 0)), by.net);
+  const html = payrollSheetHtml({ lines: [l], totals: { shortages: 700 } }, { period: '2026-12' });
+  assert.match(html, /1,200\.00<\/td>/); assert.match(html, /\+500\.00 paid back/);
 });
 test('overtime from hours, or an amount typed over it', () => {
   assert.equal(overtimePay(3500, 6), 151.44);
