@@ -203,14 +203,15 @@ export function dayLabel(ymd) {
 }
 
 // Where a month stands, in the words every screen and print uses.
+// book 'hq' is Head Office's own staff: HR sends their month straight to Accounts.
 export function payrollState(pay) {
-  const s = pay?.submission;
-  if (s?.status === 'ToPay') { const t = pay.totals || {}; return { key: 'accounts', label: t.paid_people > 0 ? `With Accounts, ${t.paid_people} of ${t.people} paid` : 'Approved, now with Accounts', by: `Approved ${stamp(s.decided_at)}, by ${s.decided_by || 'HQ'}` }; }
-  if (s?.status === 'Approved') return { key: 'approved', label: 'Approved and paid by HQ', by: s.paid_at ? `Paid ${stamp(s.paid_at)}, by ${s.paid_by || 'Accounts'}` : `${stamp(s.decided_at)}, by ${s.decided_by || 'HQ'}` };
+  const s = pay?.submission, own = pay?.book === 'hq';
+  if (s?.status === 'ToPay') { const t = pay.totals || {}; return { key: 'accounts', label: t.paid_people > 0 ? `With Accounts, ${t.paid_people} of ${t.people} paid` : own ? 'Sent to Accounts' : 'Approved, now with Accounts', by: `${own ? 'Sent' : 'Approved'} ${stamp(s.decided_at)}, by ${s.decided_by || 'HQ'}` }; }
+  if (s?.status === 'Approved') return { key: 'approved', label: own ? 'Paid by Accounts' : 'Approved and paid by HQ', by: s.paid_at ? `Paid ${stamp(s.paid_at)}, by ${s.paid_by || 'Accounts'}` : `${stamp(s.decided_at)}, by ${s.decided_by || 'HQ'}` };
   if (s?.status === 'Submitted') return { key: 'waiting', label: 'Waiting for HQ approval', by: `Sent ${stamp(s.submitted_at)} by ${s.submitted_by || 'branch HR'}` };
   if (pay?.status === 'final' || pay?.status === 'paid') return { key: 'approved', label: 'Approved and paid', by: '' };
-  if (s?.status === 'Returned') return { key: 'returned', label: 'Returned by HQ', by: `${stamp(s.decided_at)}, by ${s.decided_by || 'HQ'}` };
-  return { key: 'draft', label: 'Draft, not approved', by: '' };
+  if (s?.status === 'Returned') return { key: 'returned', label: own ? 'Payment undone' : 'Returned by HQ', by: `${stamp(s.decided_at)}, by ${s.decided_by || 'HQ'}` };
+  return { key: 'draft', label: own ? 'Draft, not sent' : 'Draft, not approved', by: '' };
 }
 
 // Cash someone paid back for this month's shortages. The shortage is shown in
@@ -391,16 +392,16 @@ export function additionBody(row, basic) {
 // ── Progress ────────────────────────────────────────────────────────────────
 // Four steps, each done, now or next, with who and when.
 export function paySteps(pay) {
-  const s = pay?.submission || {}, t = pay?.totals || {}, key = payrollState(pay).key;
+  const s = pay?.submission || {}, t = pay?.totals || {}, key = payrollState(pay).key, own = pay?.book === 'hq';
   const at = { draft: 0, returned: 0, waiting: 1, accounts: 2, approved: 4 }[key];
   const state = (i) => (i < at ? 'done' : i === at ? 'now' : 'next');
   const by = (when, name) => [when && stamp(when), name].filter(Boolean).join(', ');
   return [
-    { key: 'hr', label: at > 0 ? 'Sent by HR' : 'HR prepares', note: at > 0 ? by(s.submitted_at, s.submitted_by) : key === 'returned' ? 'HQ sent it back to be fixed' : 'Not sent yet' },
+    { key: 'hr', label: at > 0 ? 'Sent by HR' : 'HR prepares', note: at > 0 ? by(s.submitted_at, s.submitted_by) : key === 'returned' ? (own ? 'Undone, to be fixed' : 'HQ sent it back to be fixed') : 'Not sent yet' },
     { key: 'hq', label: at > 1 ? 'HQ approved' : 'HQ approves', note: at > 1 ? by(s.decided_at, s.decided_by) : at === 1 ? 'With HQ now' : '' },
     { key: 'accounts', label: at > 2 ? 'Accounts paid' : 'Accounts pays', note: at > 2 ? by(s.paid_at, s.paid_by) || (s.pay_date ? dayLabel(s.pay_date) : '') : at === 2 ? `With Accounts now, ${t.paid_people || 0} of ${t.people} paid` : '' },
     { key: 'paid', label: 'People paid', note: at > 3 ? `${t.people} ${t.people === 1 ? 'person' : 'people'}, ${kwacha(t.net)}` : t.paid_people > 0 ? `${kwacha(t.paid_net)} so far` : '' },
-  ].map((x, i) => ({ ...x, state: state(i) }));
+  ].map((x, i) => ({ ...x, state: state(i) })).filter((x) => !own || x.key !== 'hq');
 }
 // Days away that pay may be taken off for: absent, and leave without pay.
 export const daysAway = (l) => (l?.details?.attendance?.absent || 0) + (l?.details?.attendance?.unpaid || 0);

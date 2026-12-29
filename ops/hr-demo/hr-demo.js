@@ -36,7 +36,7 @@ function portFree() {
   }
   if (process.argv.includes('--reset')) fs.rmSync(DIR, { recursive: true, force: true });
   // Demo data made by an older version is made again.
-  const DATA_VERSION = 'accounts-1', ready = path.join(DIR, 'ready');
+  const DATA_VERSION = 'accounts-2', ready = path.join(DIR, 'ready');
   const fresh = !fs.existsSync(ready) || fs.readFileSync(ready, 'utf8') !== DATA_VERSION;
   if (fresh) fs.rmSync(DIR, { recursive: true, force: true });   // half-made last time
   fs.mkdirSync(DIR, { recursive: true });
@@ -68,7 +68,8 @@ function portFree() {
     console.log('  1. Branch HR    http://lumumba.localhost:3000   hr@test.local');
     console.log('  2. Head Office  http://localhost:3000           hq@test.local');
     console.log('  3. Accounts     http://localhost:3000           accounts@test.local');
-    console.log(`     Password for all three: ${PASSWORD}\n`);
+    console.log('  4. HQ\'s own HR   http://localhost:3000           hqhr@test.local');
+    console.log(`     Password for all four: ${PASSWORD}\n`);
     console.log('  Close this window to stop the demo.\n');
   });
 })().catch((e) => { console.error(e); process.exit(1); });
@@ -91,6 +92,11 @@ async function seed(hq, branch) {
   const hqUser = setup(hq, 'Kelete Investment HQ', 'demo-hq');
   hqUser('hq@test.local', 'Head Office', 'Administrator', 'Administrator', ['All']);
   hqUser('accounts@test.local', 'Alice', 'Tembo', 'Staff', ['HRPay:View', 'HRPay:Add', 'HRPay:Edit']);
+  const ruth = hqUser('hqhr@test.local', 'Ruth', 'Zimba', 'Staff', ['HR:View', 'HR:Add', 'HR:Edit', 'HR:Delete']);
+  [[ruth, 'Ruth Zimba', 'HR officer', 7000], [null, 'Moses Tembo', 'Driver', 4000]].forEach(([u, name, job, basic], i) => {
+    hq.prepare(`INSERT INTO hr_staff (user_sync_id, employee_code, name, job_title, basic_salary, status, start_date, sync_id, tenant_id, synced, created_at, updated_at)
+      VALUES (?,?,?,?,?,'Active','2026-01-05',?, 'demo-hq', 0, datetime('now'), datetime('now'))`).run(u ? u.sync : null, `EMP000${i + 1}`, name, job, basic, randomUUID());
+  });
   // HQ has money to pay from.
   hq.prepare(`INSERT INTO capital_account (entry_number, date, type, amount, bank_amount, description, sync_id, tenant_id, synced, created_at, updated_at)
     VALUES ('CAP-DEMO-1', ?, 'Injection', 200000, 200000, 'Demo opening money', ?, 'demo-hq', 0, datetime('now'), datetime('now'))`).run(businessDate(), randomUUID());

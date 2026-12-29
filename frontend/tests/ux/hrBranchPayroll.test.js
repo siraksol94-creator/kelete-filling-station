@@ -38,3 +38,11 @@ test('the branch can follow its payroll: HQ, Accounts, paid', () => {
   const sheet = payrollSheetHtml(pay({ status: 'ToPay', decided_by: 'Finance', decided_at: '2026-12-01T08:15:00Z' }), { period: '2026-11' });
   assert.match(sheet, /Finance/); assert.match(sheet, /Not paid/);
 });
+test('Head Office\'s own staff: no approval step, Accounts still pays', () => {
+  const p = (submission) => ({ ...pay(submission), book: 'hq' });
+  const steps = (submission) => paySteps(p(submission)).map((s) => `${s.key}:${s.state}`).join(' ');
+  assert.equal(steps(null), 'hr:now accounts:next paid:next');
+  assert.equal(steps({ status: 'ToPay' }), 'hr:done accounts:now paid:next');
+  assert.equal(steps({ status: 'Approved' }), 'hr:done accounts:done paid:done');
+  assert.equal(payrollState(p({ status: 'ToPay' })).label, 'Sent to Accounts');
+});

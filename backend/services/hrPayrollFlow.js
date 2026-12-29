@@ -7,6 +7,9 @@
 //   Accounts    pays people, together or some at a time → 'Approved' when all are paid
 //   branch HR   sees each step; may take it back before HQ decides → 'Withdrawn'
 //
+// Head Office's own staff skip the approval but not Accounts: HQ's HR sends the
+// month straight to Accounts ('ToPay'), and whoever sent it may not pay it.
+//
 // The money leaves HQ's Cash Book and is HQ's expense: payment vouchers go in
 // HQ's book, the frozen lines in the branch's. The same goes for staff
 // advances a branch asks for and for NAPSA / NHIMA / PAYE.
@@ -14,7 +17,18 @@
 // A payment writes to two databases. The branch's rows are committed inside
 // HQ's open transaction, so a failure in either leaves neither.
 const { randomUUID } = require('crypto');
-const { r2 } = require('./hrPayroll');
+const mainDb = require('../config/database');
+const { isActiveAdmin } = require('../middleware/auth');
+const { r2, safeJson } = require('./hrPayroll');
+
+// Has this person one of these rights? Read from the database, so taking a right away works at once.
+function holds(req, pages, actions = ['', ':Add', ':Edit']) {
+  if (isActiveAdmin(req)) return true;
+  const u = mainDb.prepare('SELECT permissions, status FROM users WHERE id = ? AND deleted_at IS NULL').get(req.user.id);
+  if (!u || (u.status && u.status !== 'Active')) return false;
+  const p = safeJson(u.permissions) || [];
+  return p.includes('All') || p.includes('Full Access') || pages.some((k) => actions.some((x) => p.includes(k + x)));
+}
 
 // Is this request working on a branch's book (its own web address, HQ's View
 // a branch, or a till), rather than HQ's? KELETE_BOOK=branch|hq overrides it
@@ -81,4 +95,4 @@ function remittanceSummary(db, period) {
   return { period, approved_lines: row.lines, kinds };
 }
 
-module.exports = { isBranchBook, branchStamp, insertInto, patch, freezeLine, remittanceSummary, KINDS };
+module.exports = { holds, isBranchBook, branchStamp, insertInto, patch, freezeLine, remittanceSummary, KINDS };

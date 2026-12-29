@@ -1,7 +1,8 @@
 // HR & Payroll at Head Office (2026-12-28). One list: Head Office's own staff
 // and every branch. Click one to open it: its payroll (approve and pay, or
 // return), its workers, attendance and advances. Branch HR prepares; HQ pays
-// from HQ's Cash Book. Head Office's own staff open in the ordinary HR page.
+// from HQ's Cash Book. Head Office's own staff open in the ordinary HR page;
+// HR sends their pay to Accounts, who pay it here like a branch's.
 // The rules are on the server (backend/routes/hqPayroll.js).
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -63,7 +64,7 @@ export default function HqPayroll() {
   const [list, setList] = useState(null);
   // What is open is in the address, so the browser's Back returns to the list.
   const [params, setParams] = useSearchParams();
-  const slug = params.get('branch') || '';
+  const slug = params.get('branch') || '', paying = params.get('pay') === '1', ownBook = slug === 'hq';
   const setSlug = (v) => setParams(v ? { branch: v } : {});
   const [tab, setTab] = useState('payroll');
   const [own, setOwn] = useState(null);             // Head Office's own payroll
@@ -86,12 +87,12 @@ export default function HqPayroll() {
   useEffect(() => { loadList(); }, [loadList, slug]);
   useEffect(() => {
     setWorker(null);
-    if (!slug || slug === 'hq') { setOne(null); return undefined; }
+    if (!slug || (ownBook && seesOwn && !paying)) { setOne(null); return undefined; }
     let live = true;
     setOne(null);
     hqPayrollBranch(slug, period).then((r) => { if (live) setOne(r.data); }).catch((e) => { if (live) setOne({ error: errText(e, 'This branch could not be read.') }); });
     return () => { live = false; };
-  }, [slug, period]);
+  }, [slug, period, ownBook, seesOwn, paying]);
 
   // Runs an action. If HQ's account would go below zero the server says so
   // first; the person can still go ahead. Returns whether it was done.
@@ -130,7 +131,7 @@ export default function HqPayroll() {
     await run(() => hqPayrollApprove(one.branch.slug, period, { submission: one.submission.sync_id, net: one.totals.net }), 'Not approved');
   };
   const payPeople = async () => {
-    if (!(await ui.confirm({ title: `Pay ${count(chosen.length)} at ${one.branch.name}?`, text: `${kwacha(dueNet)} for ${periodLabel(period)}, from HQ ${fromLabel}, dated ${date}. It is recorded in HQ's Cash Book, and the branch sees that they are paid.`, okLabel: `Pay ${kwacha(dueNet)}` }))) return;
+    if (!(await ui.confirm({ title: `Pay ${count(chosen.length)} at ${one.branch.name}?`, text: `${kwacha(dueNet)} for ${periodLabel(period)}, from HQ ${fromLabel}, dated ${date}. It is recorded in HQ's Cash Book, and ${ownBook ? 'HR' : 'the branch'} sees that they are paid.`, okLabel: `Pay ${kwacha(dueNet)}` }))) return;
     await run((force) => hqPayrollPay(one.branch.slug, period, { net: dueNet, staff_sync_ids: picked.length ? chosen.map((l) => l.staff_sync_id) : undefined, paid_from: from, date, force_overdraw: force }), 'Not paid');
   };
   const sendBack = async () => {
@@ -138,7 +139,7 @@ export default function HqPayroll() {
     if (reason) await run(() => hqPayrollReturn(one.branch.slug, period, reason), 'Not returned');
   };
   const undo = async () => {
-    const reason = await ui.prompt({ title: `Undo ${one.branch.name}'s approval?`, text: "The payroll goes back to the branch. Anything already paid is cancelled in HQ's Cash Book.", label: 'Reason', minLength: 3 });
+    const reason = await ui.prompt({ title: `Undo ${one.branch.name}'s approval?`, text: `The payroll goes back to ${ownBook ? 'HR' : 'the branch'}. Anything already paid is cancelled in HQ's Cash Book.`, label: 'Reason', minLength: 3 });
     if (reason) await run(() => hqPayrollUndo(one.branch.slug, period, reason), 'Not undone');
   };
   const absence = async (l) => {
@@ -179,8 +180,8 @@ export default function HqPayroll() {
   const business = one?.branch?.name;
 
   // Head Office's own staff: the ordinary HR page.
-  if (slug === 'hq' && seesOwn) {
-    return <HR title="HR & Payroll · Head Office" onBack={() => setSlug('')} />;
+  if (ownBook && seesOwn && !paying) {
+    return <HR title="HR & Payroll · Head Office" onBack={() => setSlug('')} onPay={(p) => { setPeriod(p); setTab('payroll'); setParams({ branch: 'hq', pay: '1' }); }} />;
   }
 
   const month = (
@@ -199,7 +200,7 @@ export default function HqPayroll() {
 
   // ── The list ──────────────────────────────────────────────────────────────
   if (!slug) {
-    const ownState = own && (own.status === 'final' || own.status === 'paid' ? ['Paid', 'is-final'] : own.status === 'part' ? [`${own.totals.paid_people} of ${own.lines.length} paid`, 'is-draft'] : ['Not paid yet', 'is-draft']);
+    const ownState = own && (own.status === 'final' || own.status === 'paid' ? ['Paid', 'is-final'] : own.totals.paid_people > 0 ? [`${own.totals.paid_people} of ${own.lines.length} paid`, 'is-draft'] : own.status === 'to_pay' ? STATE.accounts : STATE.not_sent);
     const open = (key) => { setTab('payroll'); setSlug(key); };
     const row = (key, name, sub, badge, people, sent, gross, net, advances) => (
       <tr key={key} className="k-hr-open" onClick={() => open(key)}>
@@ -221,12 +222,12 @@ export default function HqPayroll() {
             <table className="data-table k-hr-table">
               <thead><tr><th>Branch</th><th>Payroll</th><th className="r">Workers</th><th>Sent to HQ</th><th className="r">Gross pay</th><th className="r">Net pay</th><th className="r">Advances<br />waiting</th><th aria-label="Open" /></tr></thead>
               <tbody>
-                {(list.branches || []).map((b) => {
+                {(list.branches || []).filter((b) => b.slug !== 'hq' || !(seesOwn && own)).map((b) => {
                   const sent = ['waiting', 'accounts', 'approved'].includes(b.state), t = b.totals || {}, adv = (list.advances || []).filter((a) => a.branch_slug === b.slug).length;
-                  return row(b.slug, b.name, b.error || 'Branch', <Badge state={b.state} />, t.people ?? '—',
+                  return row(b.slug, b.name, b.error || (b.slug === 'hq' ? "HQ's own staff" : 'Branch'), <Badge state={b.state} />, t.people ?? '—',
                     sent && b.submission ? `${stamp(b.submission.submitted_at)} by ${b.submission.submitted_by}` : '—', sent ? kwacha(t.gross) : '—', sent ? kwacha(t.net) : '—', adv || '—');
                 })}
-                {seesOwn && own && row('hq', 'Head Office', "HQ's own staff, paid here directly", <span className={`k-hr-badge ${ownState[1]}`}>{ownState[0]}</span>, own.totals.people, '—', kwacha(own.totals.gross), kwacha(own.totals.net), '—')}
+                {seesOwn && own && row('hq', 'Head Office', "HQ's own staff", <span className={`k-hr-badge ${ownState[1]}`}>{ownState[0]}</span>, own.totals.people, '—', kwacha(own.totals.gross), kwacha(own.totals.net), '—')}
               </tbody>
             </table>
           </div>
@@ -273,13 +274,13 @@ export default function HqPayroll() {
                 {one.state === 'waiting' && mayDecide && <button type="button" className="btn" disabled={busy} onClick={sendBack}><FiCornerUpLeft /> Return to branch</button>}
                 {one.state === 'waiting' && mayDecide && <button type="button" className="btn btn-primary" disabled={busy} onClick={approve}><FiCheckCircle /> Approve and send to Accounts</button>}
                 {one.state === 'accounts' && mayPay && <button type="button" className="btn btn-primary" disabled={busy} onClick={payPeople}><FiCheckCircle /> {picked.length ? `Pay ${picked.length} ${picked.length === 1 ? 'person' : 'people'}` : 'Pay everyone'} {kwacha(dueNet)}</button>}
-                {((one.submission?.status === 'Approved' && isAdmin) || (one.state === 'accounts' && (isAdmin || (mayDecide && !one.totals.paid_people)))) && <button type="button" className="btn" disabled={busy} onClick={undo}><FiRotateCcw /> Undo approval</button>}
+                {((one.submission?.status === 'Approved' && isAdmin) || (one.state === 'accounts' && (isAdmin || (mayDecide && !ownBook && !one.totals.paid_people)))) && <button type="button" className="btn" disabled={busy} onClick={undo}><FiRotateCcw /> {ownBook ? 'Send back to HR' : 'Undo approval'}</button>}
               </div>
               <PayProgress pay={one} />
-              {one.state === 'accounts' && !mayPay && <p className="k-hr-note">Approved. Accounts pays it next.</p>}
+              {one.state === 'accounts' && !mayPay && !ownBook && <p className="k-hr-note">Approved. Accounts pays it next.</p>}
               {one.state === 'waiting' && !mayDecide && <p className="k-hr-note">HQ has not approved this yet. You can pay it once it is approved.</p>}
-              {['not_sent', 'returned'].includes(one.state) && <p className="k-hr-note">{one.state === 'returned' ? <><b>Returned:</b> {one.submission.decision_note} </> : null}The branch has not sent this month. These are its figures so far, and they can still change.</p>}
-              {one.submission?.note && <p className="k-hr-note"><b>Note from branch HR:</b> {one.submission.note}</p>}
+              {['not_sent', 'returned'].includes(one.state) && <p className="k-hr-note">{one.state === 'returned' ? <><b>Returned:</b> {one.submission.decision_note} </> : null}{ownBook ? 'HR has not sent this month to Accounts.' : 'The branch has not sent this month.'} These are its figures so far, and they can still change.</p>}
+              {one.submission?.note && <p className="k-hr-note"><b>Note from HR:</b> {one.submission.note}</p>}
               {one.lines.length === 0 ? <div className="k-sup-empty">No staff on this payroll yet.</div> : (
                 <>
                   <PayrollTotals pay={one} />
@@ -311,7 +312,7 @@ export default function HqPayroll() {
             </>
           )}
 
-          {tab === 'workers' && (workers.length === 0 ? <div className="k-sup-empty">No workers yet. The branch HR adds them.</div> : (
+          {tab === 'workers' && (workers.length === 0 ? <div className="k-sup-empty">No workers yet. HR adds them.</div> : (
             <div className="table-container k-hr-sheet">
               <table className="data-table k-hr-table">
                 <thead><tr><th>Worker</th><th>Employee ID</th><th>Phone</th><th>Status</th><th className="r">Days<br />worked</th><th className="r">Absent</th><th className="r">Leave</th><th className="r">Basic<br />salary</th><th className="r">Net pay,<br />{periodLabel(period)}</th><th aria-label="Open" /></tr></thead>
@@ -334,8 +335,8 @@ export default function HqPayroll() {
 
           {tab === 'advances' && (
             <>
-              <h3 style={{ margin: '0 0 10px' }}>Waiting for approval</h3>
-              {askedHere.length === 0 ? <div className="k-sup-empty">No advances are waiting.</div> : (
+              {(!ownBook || advToPay.length === 0) && <h3 style={{ margin: '0 0 10px' }}>Waiting for {ownBook ? 'payment' : 'approval'}</h3>}
+              {askedHere.length === 0 ? (!ownBook || advToPay.length === 0) && <div className="k-sup-empty">No advances are waiting.</div> : (
                 <div className="table-container k-hr-sheet"><table className="data-table k-hr-table">
                   <thead><tr><th>Person</th><th>What for</th><th className="r">Basic salary</th><th className="r">Amount</th><th>Paid back</th><th>Asked by</th><th className="r">Actions</th></tr></thead>
                   <tbody>{askedHere.map((a) => (
@@ -348,13 +349,13 @@ export default function HqPayroll() {
               )}
               {advToPay.length > 0 && (
                 <>
-                  <h3 style={{ margin: '16px 0 10px' }}>Approved, for Accounts to pay</h3>
+                  <h3 style={{ margin: '16px 0 10px' }}>{ownBook ? 'For Accounts to pay' : 'Approved, for Accounts to pay'}</h3>
                   <div className="table-container k-hr-sheet"><table className="data-table k-hr-table">
-                    <thead><tr><th>Person</th><th>What for</th><th className="r">Amount</th><th>Approved by</th><th className="r">Actions</th></tr></thead>
+                    <thead><tr><th>Person</th><th>What for</th><th className="r">Amount</th><th>{ownBook ? 'Entered by' : 'Approved by'}</th><th className="r">Actions</th></tr></thead>
                     <tbody>{advToPay.map((a) => (
                       <tr key={a.sync_id}><td><b>{a.name}</b><div className="k-hr-job">{a.job_title}</div></td><td>{a.kind}: {a.reason}</td><td className="r k-num"><b>{kwacha(a.amount)}</b></td>
                         <td className="k-sup-sub">{a.decided_by}, {stamp(a.decided_at)}</td>
-                        <td className="r"><div className="k-sup-actions">{mayPay && <button type="button" className="k-hr-approve" disabled={busy} onClick={() => payAdvance(a)}><FiCheckCircle /> Pay</button>}{mayDecide && <button type="button" disabled={busy} onClick={() => declineAdvance(a)}>Decline</button>}</div></td></tr>
+                        <td className="r"><div className="k-sup-actions">{mayPay && <button type="button" className="k-hr-approve" disabled={busy} onClick={() => payAdvance(a)}><FiCheckCircle /> Pay</button>}{mayDecide && !ownBook && <button type="button" disabled={busy} onClick={() => declineAdvance(a)}>Decline</button>}</div></td></tr>
                     ))}</tbody>
                   </table></div>
                 </>

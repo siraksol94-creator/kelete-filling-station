@@ -109,7 +109,10 @@ const vouchers = (cat) => app.db.prepare("SELECT * FROM payment_vouchers WHERE c
 
 test('an advance leaves the Cash Book when it is given and comes back from pay in instalments', async () => {
   const g = (ok(await hr('GET', '/staff'), 'staff')).find((s) => s.name === 'Joseph Banda');
-  const adv = ok(await hr('POST', '/advances', { staff_sync_id: g.sync_id, amount: 1000, instalments: 2, start_period: PERIOD, reason: 'School fees', paid_from: 'Cash' }), 'advance');
+  const asked = ok(await hr('POST', '/advances', { staff_sync_id: g.sync_id, amount: 1000, instalments: 2, start_period: PERIOD, reason: 'School fees' }), 'advance');
+  assert.equal(vouchers('Staff advances').length, 0, 'no money moves until Accounts pays it');
+  ok(await app.request('POST', `/api/hq/payroll/advances/hq/${asked.sync_id}/pay`, { token: staff.tokens.owner, body: { paid_from: 'Cash', force_overdraw: true } }), 'pay');
+  const adv = ok(await hr('GET', '/advances'), 'advances').find((x) => x.sync_id === asked.sync_id);
   assert.ok(adv.pv_number, 'the advance has a payment voucher');
   const pv = vouchers('Staff advances').find((v) => v.sync_id === adv.pv_sync_id);
   assert.equal(pv.amount, 1000);

@@ -958,7 +958,6 @@ export const hrPayroll = (period) => api.get(`/hr/payroll/${period}`);
 export const hrFinalise = (period) => api.post(`/hr/payroll/${period}/finalise`);
 export const hrReopen = (period) => api.post(`/hr/payroll/${period}/reopen`);
 // Approve pay (one person, some, or all) — paid through the Cash Book.
-export const hrApprove = (period, data) => api.post(`/hr/payroll/${period}/approve`, data);
 export const hrUndoApproval = (period, staffSyncId) => api.post(`/hr/payroll/${period}/undo/${encodeURIComponent(staffSyncId)}`);
 // 2026-12-28 — branch HR sends the month to HQ; HQ approves and pays (hqPayroll…).
 export const hrSubmitPayroll = (period, data) => api.post(`/hr/payroll/${period}/submit`, data || {});
