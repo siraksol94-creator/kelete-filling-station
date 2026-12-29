@@ -109,7 +109,10 @@ const vouchers = (cat) => app.db.prepare("SELECT * FROM payment_vouchers WHERE c
 
 test('an advance leaves the Cash Book when it is given and comes back from pay in instalments', async () => {
   const g = (ok(await hr('GET', '/staff'), 'staff')).find((s) => s.name === 'Joseph Banda');
-  const adv = ok(await hr('POST', '/advances', { staff_sync_id: g.sync_id, amount: 1000, instalments: 2, start_period: PERIOD, reason: 'School fees', paid_from: 'Cash' }), 'advance');
+  const asked = ok(await hr('POST', '/advances', { staff_sync_id: g.sync_id, amount: 1000, instalments: 2, start_period: PERIOD, reason: 'School fees' }), 'advance');
+  assert.equal(vouchers('Staff advances').length, 0, 'no money moves until Accounts pays it');
+  ok(await app.request('POST', `/api/hq/payroll/advances/hq/${asked.sync_id}/pay`, { token: staff.tokens.owner, body: { paid_from: 'Cash', force_overdraw: true } }), 'pay');
+  const adv = ok(await hr('GET', '/advances'), 'advances').find((x) => x.sync_id === asked.sync_id);
   assert.ok(adv.pv_number, 'the advance has a payment voucher');
   const pv = vouchers('Staff advances').find((v) => v.sync_id === adv.pv_sync_id);
   assert.equal(pv.amount, 1000);
@@ -163,6 +166,23 @@ test('undoing an approval (Administrators only) cancels its Cash Book payment an
   assert.match(cancelled.delete_reason, /undone/);
   const a = ok(await hr('GET', '/advances'), 'advances').find((x) => x.reason === 'School fees');
   assert.equal(a.repaid, 0);
+});
+
+test('leave: one person cannot have two leaves on the same day', async () => {
+  const p = ok(await hr('POST', '/staff', { name: 'Leave Overlap', basic_salary: 1000 }), 'person');
+  const q = ok(await hr('POST', '/staff', { name: 'Leave Other', basic_salary: 1000 }), 'other person');
+  const add = (who, from, to, kind = 'Annual') => hr('POST', '/leave', { staff_sync_id: who.sync_id, kind, from_date: `${PERIOD}-${from}`, to_date: `${PERIOD}-${to}` });
+  const first = ok(await add(p, '10', '12'), 'first leave');
+  for (const [from, to, kind] of [['10', '12'], ['12', '14'], ['08', '10'], ['11', '11', 'Sick'], ['09', '13']]) {
+    const r = await add(p, from, to, kind);
+    assert.equal(r.status, 409, `${from} to ${to} overlaps`);
+    assert.match(r.text, /already has Annual leave/);
+  }
+  assert.equal((ok(await hr('GET', '/staff'), 'staff')).find((s) => s.sync_id === p.sync_id).annual_taken, 3, 'counted once');
+  ok(await add(p, '13', '14'), 'the day after is free');
+  ok(await add(q, '10', '12'), 'someone else, same dates');
+  ok(await hr('DELETE', `/leave/${first.sync_id}`), 'remove');
+  ok(await add(p, '10', '12'), 'free again once removed');
 });
 
 test('leave: days taken come off the year\'s annual leave', async () => {

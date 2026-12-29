@@ -75,6 +75,27 @@ function cancelVoucher(db, req, pvSyncId, reason) {
   return true;
 }
 
+// Money a person pays back: one Cash Receipt, the same row the Cash Receipts
+// screen writes on a Kwacha book. The shortage itself was never in the Cash
+// Book (it holds the money counted), so this is new money in, not a repeat.
+const RECEIPT_METHODS = { Cash: 'Cash', Bank: 'Bank Transfer', 'Mobile money': 'Mobile Money' };
+function postReceipt(db, req, { from, description, amount, date, paidInto }) {
+  const m = method(paidInto);
+  const amt = r2(amount);
+  const cash = m === 'Cash' ? amt : 0, bank = m === 'Bank' ? amt : 0, momo = m === 'Mobile money' ? amt : 0;
+  const number = syncConfig.generateNumber('CR', 'cash_receipts');
+  const { branchId, deviceId } = syncConfig.getConfig();
+  const syncId = randomUUID();
+  db.prepare(`INSERT INTO cash_receipts (receipt_number, received_from, description, payment_method, amount,
+      cash_amount, bank_amount, momo_amount, usd_amount, fra_amount, k_amount,
+      date, created_by, sync_id, tenant_id, branch_id, device_id, synced, created_at, updated_at)
+    VALUES (?,?,?,?,?, ?,?,?, ?,?,?, ?,?,?,?,?,?, 0, datetime('now'), datetime('now'))`)
+    .run(number, from, description, RECEIPT_METHODS[m], amt, cash, bank, momo, cash, momo, bank,
+      date, req.user.id, syncId, syncConfig.getTenantId(req), branchId || null, deviceId || null);
+  return { cr_sync_id: syncId, cr_number: number, paid_into: m };
+}
+const cancelReceipt = (db, syncId) => db.prepare("UPDATE cash_receipts SET deleted_at = datetime('now'), updated_at = datetime('now'), synced = 0 WHERE sync_id = ? AND deleted_at IS NULL").run(syncId).changes;
+
 // "Salary December 2026 — Test Cashier (Cashier): basic K3,500.00 − shortages
 // K190.00 = net K3,310.00" — only the parts that are not zero.
 function salaryDescription(line, monthLabel, branch = '') {
@@ -101,4 +122,4 @@ function remittanceDescription(kind, monthLabel, employee, employer, reference, 
   return `${kind} remittance ${monthLabel}${branch ? ` · ${branch}` : ''} — ${parts.join(' ')} = ${K(total)}${ref} · HR & Payroll`;
 }
 
-module.exports = { postVoucher, cancelVoucher, salaryDescription, remittanceDescription, METHODS, method, K };
+module.exports = { postReceipt, cancelReceipt, postVoucher, cancelVoucher, salaryDescription, remittanceDescription, METHODS, method, K };

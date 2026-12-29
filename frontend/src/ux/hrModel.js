@@ -32,7 +32,7 @@ export function payslipRows(line) {
   if (line.paye > 0) rows.push(['PAYE', line.paye, 'less']);
   for (const s of d.shortages || []) {
     if (!(s.deducted > 0)) continue;
-    rows.push([`${s.kind} shortage ${s.date}${s.waived > 0 ? ` (K${Number(s.waived).toFixed(2)} waived)` : ''}`, s.deducted, 'less']);
+    rows.push([`${s.kind} shortage ${s.date}${s.waived > 0 ? ` (K${Number(s.waived).toFixed(2)} waived)` : ''}${s.paid > 0 ? ` (K${Number(s.paid).toFixed(2)} paid back)` : ''}`, s.deducted, 'less']);
   }
   for (const p of d.shortage_plans || []) rows.push([`Shortage plan (month ${(p.elapsed || 0) + 1} of ${p.instalments})`, p.amount, 'less']);
   for (const a of d.advances || []) if (a.instalment > 0) rows.push([`${a.kind} repayment${a.reason ? ` — ${a.reason}` : ''}`, a.instalment, 'less']);
@@ -61,7 +61,7 @@ export function payslipsHtml(lines, { business = 'Kelete', period, final, staff 
     if (l.paye > 0) deductions.push(['PAYE', l.paye]);
     for (const x of d.shortages || []) {
       if (!(x.deducted > 0)) continue;
-      deductions.push([`${x.kind} shortage ${x.date}${x.waived > 0 ? ` (${money(x.waived)} waived)` : ''}`, x.deducted]);
+      deductions.push([`${x.kind} shortage ${x.date}${x.waived > 0 ? ` (${money(x.waived)} waived)` : ''}${x.paid > 0 ? ` (${money(x.paid)} paid back)` : ''}`, x.deducted]);
     }
     for (const p of d.shortage_plans || []) deductions.push([`Shortage plan (month ${(p.elapsed || 0) + 1} of ${p.instalments})`, p.amount]);
     for (const a of d.advances || []) if (a.instalment > 0) deductions.push([`${a.kind} repayment${a.reason ? ` — ${a.reason}` : ''}`, a.instalment]);
@@ -203,14 +203,21 @@ export function dayLabel(ymd) {
 }
 
 // Where a month stands, in the words every screen and print uses.
+// book 'hq' is Head Office's own staff: HR sends their month straight to Accounts.
 export function payrollState(pay) {
-  const s = pay?.submission;
-  if (s?.status === 'Approved') return { key: 'approved', label: 'Approved and paid by HQ', by: `${stamp(s.decided_at)}, by ${s.decided_by || 'HQ'}` };
+  const s = pay?.submission, own = pay?.book === 'hq';
+  if (s?.status === 'ToPay') { const t = pay.totals || {}; return { key: 'accounts', label: t.paid_people > 0 ? `With Accounts, ${t.paid_people} of ${t.people} paid` : own ? 'Sent to Accounts' : 'Approved, now with Accounts', by: `${own ? 'Sent' : 'Approved'} ${stamp(s.decided_at)}, by ${s.decided_by || 'HQ'}` }; }
+  if (s?.status === 'Approved') return { key: 'approved', label: own ? 'Paid by Accounts' : 'Approved and paid by HQ', by: s.paid_at ? `Paid ${stamp(s.paid_at)}, by ${s.paid_by || 'Accounts'}` : `${stamp(s.decided_at)}, by ${s.decided_by || 'HQ'}` };
   if (s?.status === 'Submitted') return { key: 'waiting', label: 'Waiting for HQ approval', by: `Sent ${stamp(s.submitted_at)} by ${s.submitted_by || 'branch HR'}` };
   if (pay?.status === 'final' || pay?.status === 'paid') return { key: 'approved', label: 'Approved and paid', by: '' };
-  if (s?.status === 'Returned') return { key: 'returned', label: 'Returned by HQ', by: `${stamp(s.decided_at)}, by ${s.decided_by || 'HQ'}` };
-  return { key: 'draft', label: 'Draft, not approved', by: '' };
+  if (s?.status === 'Returned') return { key: 'returned', label: own ? 'Payment undone' : 'Returned by HQ', by: `${stamp(s.decided_at)}, by ${s.decided_by || 'HQ'}` };
+  return { key: 'draft', label: own ? 'Draft, not sent' : 'Draft, not approved', by: '' };
 }
+
+// Cash someone paid back for this month's shortages. The shortage is shown in
+// full and this against it; the server has already left it out of the pay.
+// (On a plan the payment shortens the plan instead, so it is not counted here.)
+export const paidBack = (l) => Math.round((l.details?.shortages || []).filter((s) => !s.plan).reduce((t, s) => t + (Number(s.paid) || 0), 0) * 100) / 100;
 
 const plain = (v) => (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -218,16 +225,17 @@ const plain = (v) => (Number(v) || 0).toLocaleString('en-US', { minimumFractionD
 // approval (marked Draft) and after it (marked Approved, with who and when).
 export function payrollSheetHtml(pay, { business = 'Kelete', period } = {}) {
   const st = payrollState(pay), s = pay.submission || {}, t = pay.totals || {};
-  const approved = st.key === 'approved';
+  const paid = st.key === 'approved', approved = paid || st.key === 'accounts';
   const cut = (Number(t.absence) || 0) > 0;
   const other = (l) => (Number(l.advance) || 0) + (Number(l.shortage_plan) || 0) + (Number(l.other_deductions) || 0);
   const lines = pay.lines || [];
+  const back = (n) => (n > 0 ? `<div class="job">+${plain(n)} paid back</div>` : ''), backAll = lines.reduce((x, l) => x + paidBack(l), 0);
   const att = (l, k) => (l.details?.attendance ? l.details.attendance[k] : '–');
   const row = (l) => `<tr><td><b>${esc(l.name)}</b><div class="job">${esc(l.job_title || '')}</div></td>
     <td class="r">${att(l, 'worked')}</td><td class="r">${att(l, 'absent')}</td><td class="r">${att(l, 'leave')}</td>
     <td class="r">${plain(l.basic)}</td><td class="r">${plain(l.additions)}</td>${cut ? `<td class="r">${plain(l.absence)}</td>` : ''}<td class="r"><b>${plain(l.gross)}</b></td>
     <td class="r">${plain(l.napsa)}</td><td class="r">${plain(l.nhima)}</td><td class="r">${plain(l.paye)}</td>
-    <td class="r">${plain(l.shortages)}</td><td class="r">${plain(other(l))}</td><td class="r"><b>${plain(l.net)}</b></td></tr>`;
+    <td class="r">${plain((Number(l.shortages) || 0) + paidBack(l))}</td><td class="r">${plain(other(l))}${back(paidBack(l))}</td><td class="r"><b>${plain(l.net)}</b></td></tr>`;
   const a = t.attendance || {};
   const paidFrom = s.paid_from || lines.find((l) => l.paid)?.paid?.paid_from || '';
   const paidOn = s.pay_date || lines.find((l) => l.paid)?.paid?.pay_date || '';
@@ -239,7 +247,7 @@ export function payrollSheetHtml(pay, { business = 'Kelete', period } = {}) {
     header{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin-bottom:14px}
     h1{font-size:21px;margin:3px 0} .lab{color:#475569;font-size:12px}
     .state{border:2px solid;border-radius:6px;padding:8px 14px;font-size:14px;font-weight:700;text-align:center}
-    .state.approved{color:#166534;border-color:#86efac;background:#f0fdf4}
+    .state.approved,.state.accounts{color:#166534;border-color:#86efac;background:#f0fdf4}
     .state.draft,.state.waiting{color:#78350f;border-color:#fcd34d;background:#fffbeb}
     .state.returned{color:#991b1b;border-color:#fecaca;background:#fef2f2}
     .state small{display:block;font-weight:400;font-size:11px;margin-top:2px}
@@ -255,10 +263,10 @@ export function payrollSheetHtml(pay, { business = 'Kelete', period } = {}) {
   <div class="state ${st.key}">${esc(st.label)}${st.by ? `<small>${esc(st.by)}</small>` : ''}</div></header>
   <table><thead><tr><th>Employee</th><th class="r">Days<br>worked</th><th class="r">Absent</th><th class="r">Leave</th><th class="r">Basic<br>salary</th><th class="r">Allowances,<br>extra pay</th>${cut ? '<th class="r">Absence<br>deducted</th>' : ''}<th class="r">Gross<br>pay</th><th class="r">NAPSA</th><th class="r">NHIMA</th><th class="r">PAYE</th><th class="r">Shortages</th><th class="r">Advances,<br>other</th><th class="r">Net pay</th></tr></thead>
   <tbody>${lines.map(row).join('')}</tbody>
-  <tfoot><tr><td>Total</td><td class="r">${a.worked ?? ''}</td><td class="r">${a.absent ?? ''}</td><td class="r">${a.leave ?? ''}</td><td class="r">${plain(lines.reduce((x, l) => x + l.basic, 0))}</td><td class="r">${plain(lines.reduce((x, l) => x + l.additions, 0))}</td>${cut ? `<td class="r">${plain(t.absence)}</td>` : ''}<td class="r">${plain(t.gross)}</td><td class="r">${plain(t.napsa)}</td><td class="r">${plain(t.nhima)}</td><td class="r">${plain(t.paye)}</td><td class="r">${plain(t.shortages)}</td><td class="r">${plain(lines.reduce((x, l) => x + other(l), 0))}</td><td class="r">${plain(t.net)}</td></tr></tfoot></table>
+  <tfoot><tr><td>Total</td><td class="r">${a.worked ?? ''}</td><td class="r">${a.absent ?? ''}</td><td class="r">${a.leave ?? ''}</td><td class="r">${plain(lines.reduce((x, l) => x + l.basic, 0))}</td><td class="r">${plain(lines.reduce((x, l) => x + l.additions, 0))}</td>${cut ? `<td class="r">${plain(t.absence)}</td>` : ''}<td class="r">${plain(t.gross)}</td><td class="r">${plain(t.napsa)}</td><td class="r">${plain(t.nhima)}</td><td class="r">${plain(t.paye)}</td><td class="r">${plain((Number(t.shortages) || 0) + backAll)}</td><td class="r">${plain(lines.reduce((x, l) => x + other(l), 0))}${back(backAll)}</td><td class="r">${plain(t.net)}</td></tr></tfoot></table>
   ${a.unmarked > 0 && !approved ? `<div class="note">${a.unmarked} ${a.unmarked === 1 ? 'day is' : 'days are'} not marked on the attendance register.</div>` : ''}
   ${s.note ? `<div class="note">Note from branch HR: ${esc(s.note)}</div>` : ''}
-  <div class="sign">${sign('Prepared by, HR', s.submitted_by || '', s.submitted_at ? stamp(s.submitted_at) : 'Not sent yet')}${sign('Approved by, Head Office', approved ? (s.decided_by || lines[0]?.paid?.approved_by || '') : '', approved ? stamp(s.decided_at || lines[0]?.paid?.approved_at) : 'Not approved')}${sign('Paid from', approved ? paidFrom : '', approved ? dayLabel(paidOn) : 'Not paid')}</div>
+  <div class="sign">${sign('Prepared by, HR', s.submitted_by || '', s.submitted_at ? stamp(s.submitted_at) : 'Not sent yet')}${sign('Approved by, Head Office', approved ? (s.decided_by || lines[0]?.paid?.approved_by || '') : '', approved ? stamp(s.decided_at || lines[0]?.paid?.approved_at) : 'Not approved')}${sign('Paid from', paid ? paidFrom : '', paid ? dayLabel(paidOn) : t.paid_people > 0 ? `${t.paid_people} of ${t.people} paid so far` : 'Not paid')}</div>
   </body></html>`;
 }
 
@@ -292,3 +300,108 @@ export function attendanceHtml(att, { business = 'Kelete' } = {}) {
   <tbody>${att.rows.map((r) => `<tr><td><b>${esc(r.name)}</b></td>${r.cells.map(cell).join('')}<td><b>${r.totals.worked}</b></td><td><b>${r.totals.absent}</b></td><td><b>${r.totals.leave}</b></td></tr>`).join('')}</tbody></table>
   <p>${Object.entries(ATTENDANCE).map(([k, v]) => `${k} ${v.label}`).join(' · ')} · ? Not marked</p></body></html>`;
 }
+
+// ── Details a payslip prints ────────────────────────────────────────────────
+export const CASH = 'Cash';
+export const DETAIL_KEYS = ['nrc', 'napsa_no', 'tpin', 'bank_name', 'bank_account'];
+// Which of them this person still needs. Nobody exempt is asked for a number.
+export function missingDetails(s) {
+  return DETAIL_KEYS.filter((k) => !String(s[k] || '').trim()
+    && !(k === 'napsa_no' && s.napsa_exempt) && !(k === 'tpin' && s.paye_exempt) && !(k === 'bank_account' && s.bank_name === CASH));
+}
+// What is wrong with one box, or null. `stop` keeps it from being saved; the
+// rest is a warning, since two people can share an account.
+export function detailProblem(key, person, everyone = []) {
+  const v = String(person[key] || '').replace(/\s/g, '');
+  if (!v || key === 'bank_name') return null;
+  if (key === 'nrc' && v.replace(/[/-]/g, '').length !== 9) return { stop: true, text: 'An NRC has 9 digits.' };
+  if (key === 'tpin' && !/^\d{10}$/.test(v)) return { stop: true, text: 'A TPIN has 10 digits.' };
+  const same = everyone.find((o) => o.sync_id !== person.sync_id && String(o[key] || '').replace(/\s/g, '') === v
+    && (key !== 'bank_account' || o.bank_name === person.bank_name));
+  return same ? { stop: key !== 'bank_account', text: `Same as ${same.name}.` } : null;
+}
+export const nrcFormat = (raw) => {
+  const d = String(raw || '').replace(/\D/g, '').slice(0, 9);
+  return d.length > 8 ? `${d.slice(0, 6)}/${d.slice(6, 8)}/${d.slice(8)}` : d.length > 6 ? `${d.slice(0, 6)}/${d.slice(6)}` : d;
+};
+
+// ── How pay is worked out ───────────────────────────────────────────────────
+// The rates come from the server (services/hrPayroll.js), which does the real
+// sum; this shows it step by step, and what it becomes while HR adds things.
+const c2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const amt = (n) => c2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pct = (r) => `${c2(r * 100)}%`;
+function payeSteps(taxable, bands) {
+  let prev = 0, tax = 0; const parts = [];
+  for (const b of bands) {
+    const top = b.upto ?? Infinity, slice = Math.min(taxable, top) - prev;
+    if (slice <= 0) break;
+    tax += slice * b.rate; if (b.rate > 0) parts.push(`${pct(b.rate)} × ${amt(slice)}`);
+    prev = top;
+  }
+  return { tax: c2(tax), parts };
+}
+// `extra`: { add, take } being typed, not saved yet. A line that is frozen or
+// was worked out at other rates keeps its own amounts, without a formula.
+export function payWorking(l, rates, extra = {}) {
+  const add = Number(extra.add) || 0, take = Number(extra.take) || 0, live = add > 0 || take > 0;
+  const additions = c2(l.additions + add), gross = c2(Math.max(0, l.basic + additions - (l.absence || 0)));
+  const step = (key, label, value, how) => ({ key, label, value, how });
+  let napsa = l.napsa, nhima = l.nhima, paye = l.paye, howN = '', howH = '', howP = '';
+  if (rates) {
+    const off = { napsa: l.gross > 0 && !l.napsa, nhima: l.gross > 0 && !l.nhima };
+    const cap = gross * rates.napsa_rate > rates.napsa_cap;
+    const N = off.napsa ? 0 : c2(Math.min(gross * rates.napsa_rate, rates.napsa_cap)), H = off.nhima ? 0 : c2(gross * rates.nhima_rate);
+    const base = c2(Math.max(0, gross - N)), P = payeSteps(base, rates.paye_bands), was = payeSteps(c2(Math.max(0, l.gross - l.napsa)), rates.paye_bands).tax;
+    const exemptP = was > 0 && !l.paye;
+    if (live) { napsa = N; nhima = H; paye = exemptP ? 0 : P.tax; }
+    if (Math.abs(napsa - N) < 0.011) howN = off.napsa ? 'Exempt' : cap ? `${pct(rates.napsa_rate)} of gross, but never more than ${amt(rates.napsa_cap)}` : `${pct(rates.napsa_rate)} × gross ${amt(gross)}`;
+    if (Math.abs(nhima - H) < 0.011) howH = off.nhima ? 'Exempt' : `${pct(rates.nhima_rate)} × gross ${amt(gross)}`;
+    if (exemptP) howP = 'Exempt';
+    else if (Math.abs(paye - P.tax) < 0.011) howP = P.parts.length ? `Gross − NAPSA = ${amt(base)}. First ${amt(rates.paye_bands[0].upto)} free, then ${P.parts.join(' + ')}` : `Gross − NAPSA = ${amt(base)}. No tax up to ${amt(rates.paye_bands[0].upto)}`;
+  }
+  const shortage = c2((l.shortages || 0) + (l.shortage_plan || 0)), other = c2((l.other_deductions || 0) + take), back = paidBack(l);
+  const net = live ? c2(gross - napsa - nhima - paye - shortage - (l.advance || 0) - other) : l.net;
+  return { gross, net, steps: [
+    step('basic', 'Basic salary', l.basic), step('add', 'Additions', additions),
+    ...(l.absence > 0 ? [step('absence', 'Absence', -l.absence, 'Approved by HR or HQ')] : []),
+    step('gross', 'Gross pay', gross, `Basic + additions${l.absence > 0 ? ' − absence' : ''}`),
+    step('napsa', 'NAPSA', -napsa, howN), step('nhima', 'NHIMA', -nhima, howH), step('paye', 'PAYE', -paye, howP),
+    ...(shortage + back > 0 ? [step('short', 'Shortages', -c2(shortage + back), 'From cash reports and pump shifts')] : []),
+    ...(back > 0 ? [step('back', 'Paid back in cash', back, 'Clears the shortage; it is not extra pay')] : []),
+    ...(l.advance > 0 ? [step('advance', 'Advance', -l.advance, "This month's instalment")] : []),
+    ...(other > 0 ? [step('other', 'Other deductions', -other)] : []),
+    step('net', 'Net pay', net, 'Gross − everything taken off'),
+  ] };
+}
+
+// What HR can add. Each is stored as one of the kinds the server knows.
+export const ADDITIONS = [
+  ['Housing allowance', 'Allowance'], ['Transport allowance', 'Allowance'], ['Lunch allowance', 'Allowance'], ['Other allowance', 'Allowance'],
+  ['Overtime', 'Overtime'], ['Bonus', 'Bonus'], ['Deduction', 'Deduction'],
+];
+// One hour of overtime: basic ÷ 208 hours (a 48-hour week) × 1.5.
+export const overtimePay = (basic, hours) => c2(((Number(basic) || 0) / 208) * 1.5 * (Number(hours) || 0));
+export function additionBody(row, basic) {
+  const [name, kind] = ADDITIONS.find((x) => x[0] === row.what) || ADDITIONS[3];
+  const note = String(row.note || '').trim();
+  const label = kind === 'Allowance' && name !== 'Other allowance' ? name.replace(' allowance', '') : kind === 'Overtime' && Number(row.hours) > 0 ? `${Number(row.hours)} hours` : '';
+  return { kind, amount: row.amount === '' && kind === 'Overtime' ? overtimePay(basic, row.hours) : Number(row.amount) || 0, note: [label, note].filter(Boolean).join(', ') };
+}
+
+// ── Progress ────────────────────────────────────────────────────────────────
+// Four steps, each done, now or next, with who and when.
+export function paySteps(pay) {
+  const s = pay?.submission || {}, t = pay?.totals || {}, key = payrollState(pay).key, own = pay?.book === 'hq';
+  const at = { draft: 0, returned: 0, waiting: 1, accounts: 2, approved: 4 }[key];
+  const state = (i) => (i < at ? 'done' : i === at ? 'now' : 'next');
+  const by = (when, name) => [when && stamp(when), name].filter(Boolean).join(', ');
+  return [
+    { key: 'hr', label: at > 0 ? 'Sent by HR' : 'HR prepares', note: at > 0 ? by(s.submitted_at, s.submitted_by) : key === 'returned' ? (own ? 'Undone, to be fixed' : 'HQ sent it back to be fixed') : 'Not sent yet' },
+    { key: 'hq', label: at > 1 ? 'HQ approved' : 'HQ approves', note: at > 1 ? by(s.decided_at, s.decided_by) : at === 1 ? 'With HQ now' : '' },
+    { key: 'accounts', label: at > 2 ? 'Accounts paid' : 'Accounts pays', note: at > 2 ? by(s.paid_at, s.paid_by) || (s.pay_date ? dayLabel(s.pay_date) : '') : at === 2 ? `With Accounts now, ${t.paid_people || 0} of ${t.people} paid` : '' },
+    { key: 'paid', label: 'People paid', note: at > 3 ? `${t.people} ${t.people === 1 ? 'person' : 'people'}, ${kwacha(t.net)}` : t.paid_people > 0 ? `${kwacha(t.paid_net)} so far` : '' },
+  ].map((x, i) => ({ ...x, state: state(i) })).filter((x) => !own || x.key !== 'hq');
+}
+// Days away that pay may be taken off for: absent, and leave without pay.
+export const daysAway = (l) => (l?.details?.attendance?.absent || 0) + (l?.details?.attendance?.unpaid || 0);

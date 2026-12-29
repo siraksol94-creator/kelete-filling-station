@@ -43,7 +43,9 @@ start "" http://lumumba.localhost:3000/hr
 echo.
 echo  Branch HR:    http://lumumba.localhost:3000   hr@test.local
 echo  Head Office:  http://localhost:3000           hq@test.local
-echo  Password for both: Test1234!
+echo  Accounts:     http://localhost:3000           accounts@test.local
+echo  HQ's own HR:  http://localhost:3000           hqhr@test.local
+echo  Password for all four: Test1234!
 echo.
 echo  To start the demo data over: node ops\hr-demo\hr-demo.js --reset
 echo.

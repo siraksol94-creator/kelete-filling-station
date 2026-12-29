@@ -7,7 +7,8 @@ import { getSettings } from '../services/api';
 import keleteLogo from '../assets/kelete-logo.png';
 import { useAuth } from '../context/AuthContext';
 import { S, shade } from './fuelStyles';
-import { businessToday, stationTime } from '../utils/businessDate';
+import { businessToday } from '../utils/businessDate';
+import { fmtWhen } from '../ux/forecourt';
 import { useHotkeys } from '../ux/useHotkeys';
 import { dayProgress, shiftSteps } from '../ux/fuelProgress';
 import { StepTrail, ShortcutHelp, ShortcutHint } from '../ux/components';
@@ -306,7 +307,8 @@ export default function FuelCashReport() {
                           <AttendantAvatar profile={profileOf(s)} size={38} showName />
                           <div className="k-cr-meta">
                             <span>Shift #{s.id}</span>
-                            <span>opened {stationTime(s.opened_at)?.hm || '—'}</span>
+                            <span>Opened {fmtWhen(s.opened_at)}</span>
+                            {s.closed_at && <span>Closed {fmtWhen(s.closed_at)}</span>}
                             <span style={S.pill(closed ? '#64748b' : '#16a34a')}>{s.status}</span>
                             {locked && <span className="k-cr-lock"><FiLock aria-hidden="true" /> Locked</span>}
                           </div>

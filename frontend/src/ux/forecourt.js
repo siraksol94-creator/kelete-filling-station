@@ -1,5 +1,6 @@
 // UX-7 — the Forecourt kit's pure helpers (tested in CI): how money, litres
 // and dates read on every fuel screen, and the dip variance band.
+import { stationTime } from '../utils/businessDate';
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 
 // K 12,345.00 — always two decimals, thousands separated, minus sign kept.
@@ -20,6 +21,12 @@ export function fmtDay(ymd, thisYear = new Date().getFullYear()) {
   const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12));
   const day = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   return +m[1] === thisYear ? day : `${day} ${m[1]}`;
+}
+
+// A time the server saved (UTC) as the station's date and time: "Mon 28 Dec · 06:02".
+export function fmtWhen(stamp) {
+  const t = stationTime(stamp);
+  return t ? `${fmtDay(t.day)} · ${t.hm}` : '—';
 }
 
 // "today" / "yesterday" / "3 days ago" / "in 2 days" between two YYYY-MM-DD.

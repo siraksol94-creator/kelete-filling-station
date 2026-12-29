@@ -1,7 +1,7 @@
 // UX-7 — Forecourt kit: numbers, dates and the dip band read the same everywhere.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fmtK, fmtL, fmtSignedL, fmtDay, daysAgo, dipBand, spaceLeft } from '../../src/ux/forecourt';
+import { fmtK, fmtL, fmtSignedL, fmtDay, fmtWhen, daysAgo, dipBand, spaceLeft } from '../../src/ux/forecourt';
 
 test('money and litres', () => {
   assert.equal(fmtK(12345), 'K12,345.00');
@@ -18,6 +18,10 @@ test('dates', () => {
   assert.equal(fmtDay('2026-11-19', 2026), 'Thu 19 Nov');
   assert.equal(fmtDay('2025-11-19', 2026), 'Wed 19 Nov 2025');
   assert.equal(fmtDay(''), '—');
+  const y = new Date().getFullYear();
+  assert.equal(fmtWhen(`${y}-12-28 04:00:00`), `${fmtDay(`${y}-12-28`)} · 06:00`, 'saved in UTC, read on the station clock');
+  assert.equal(fmtWhen(`${y}-12-27 22:30:00`), `${fmtDay(`${y}-12-28`)} · 00:30`, 'after midnight is the next day');
+  assert.equal(fmtWhen(null), '—');
   assert.equal(daysAgo('2026-11-19', '2026-11-19'), 'today');
   assert.equal(daysAgo('2026-11-18', '2026-11-19'), 'yesterday');
   assert.equal(daysAgo('2026-11-12', '2026-11-19'), '7 days ago');

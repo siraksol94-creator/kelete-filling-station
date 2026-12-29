@@ -10,7 +10,7 @@ import keleteLogo from '../assets/kelete-logo.png';
 import { businessToday } from '../utils/businessDate';
 // UX-9 — Forecourt kit: summary, live calculator, credit limit, in-app dialogs.
 import { PageHero, EmptyState, useDialog } from '../ux/ForecourtKit';
-import { fmtK, fmtL, fmtDay, creditUse, ticketSummary } from '../ux/forecourt';
+import { fmtK, fmtL, fmtDay, fmtWhen, creditUse, ticketSummary } from '../ux/forecourt';
 
 const today = () => businessToday(); // station's day, not the UTC date
 
@@ -259,7 +259,7 @@ export function TicketsPage({ method }) {
                 <label style={{ ...S.lbl, gridColumn: '1 / -1' }}>Attendant / Shift *
                   <select value={form.shift_id} onChange={e => setForm({ ...form, shift_id: e.target.value })} required style={S.input}>
                     <option value="">-- pick an open shift --</option>
-                    {openShifts.map(s => <option key={s.id} value={s.id}>{s.attendant_name} (shift #{s.id}, opened {s.opened_at})</option>)}
+                    {openShifts.map(s => <option key={s.id} value={s.id}>{s.attendant_name} (shift #{s.id}, opened {fmtWhen(s.opened_at)})</option>)}
                     {openShifts.length === 0 && <option disabled>No open shifts — open one from Attendant Shifts first</option>}
                   </select>
                 </label>

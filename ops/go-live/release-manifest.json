@@ -711,7 +711,8 @@
    "covers": "HR & Payroll",
    "what": "Migration 30 hr_branch_payroll_hq_approval (attendance register, payroll submissions, advance requests); HR & Payroll at HQ lists every branch; payroll sheet and payslips previewed before and after approval",
    "migrations": [
-    30
+    30,
+    31
    ]
   }
  ],
@@ -827,6 +828,10 @@
   {
    "version": 30,
    "name": "hr_branch_payroll_hq_approval"
+  },
+  {
+   "version": 31,
+   "name": "hr_accounts_pays"
   }
  ],
  "tag_patterns_that_trigger_old_workflows": [

@@ -218,6 +218,7 @@ const HQ_PRIORITY = [
   { page: 'HQConfirmDamages',  path: '/hq/confirm-damages' },
   { page: 'HQSuppliers',       path: '/hq/suppliers' },
   { page: 'HRApprove',         path: '/hr' },
+  { page: 'HRPay',             path: '/hr' },
 ];
 
 const DefaultRedirect = () => {
@@ -365,8 +366,8 @@ function AppRoutes() {
         {/* 2026-09-14 — Messages: every signed-in user, HQ and depots. */}
         <Route path="messages" element={<Messages />} />
         {/* HR & Payroll: only with the HR permission (Administrators have it). At
-            HQ also for whoever approves the branches' payrolls (HRApprove). */}
-        <Route path="hr" element={<PermRoute perms={['HR','HR:View','HR:Add','HR:Edit','HR:Delete','HRApprove','HRApprove:View','HRApprove:Add','HRApprove:Edit','HRApprove:Delete']}><HrHome /></PermRoute>} />
+            HQ also for whoever approves the branches' payrolls (HRApprove) or pays them (HRPay). */}
+        <Route path="hr" element={<PermRoute perms={['HR','HR:View','HR:Add','HR:Edit','HR:Delete','HRApprove','HRApprove:View','HRApprove:Add','HRApprove:Edit','HRApprove:Delete','HRPay','HRPay:View','HRPay:Add','HRPay:Edit','HRPay:Delete']}><HrHome /></PermRoute>} />
         <Route path="pos" element={<PermRoute perms={['POS','Sales','POS:View','POS:Add','POS:Edit','POS:Delete']}><POS /></PermRoute>} />
         <Route path="pos/cashier"  element={<PermRoute perms={['Cashier','Cashier:View','Cashier:Add','Cashier:Edit','Cashier:Delete']}><Cashier /></PermRoute>} />
         <Route path="pos/dispatch" element={<PermRoute perms={['Dispatch','Dispatch:View','Dispatch:Add','Dispatch:Edit','Dispatch:Delete']}><Dispatch /></PermRoute>} />

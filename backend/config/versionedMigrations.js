@@ -675,5 +675,42 @@ module.exports = [
       add('hr_remittances', [['paid_book', 'TEXT']]);
     },
   },
+  {
+    version: 31,
+    name: 'hr_accounts_pays',
+    // 2026-12-28 — HQ approves, then Accounts pays: hr_payroll_submissions.status
+    // is 'ToPay' in between and 'Approved' once everybody is paid.
+    up(db) {
+      const add = (table, cols) => {
+        const have = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+        if (!have.length) return;
+        for (const [name, type] of cols) if (!have.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+      };
+      add('hr_payroll_submissions', [['paid_by', 'TEXT'], ['paid_at', 'TEXT']]);
+      add('hr_advances', [['paid_by', 'TEXT']]);
+    },
+  },
+  {
+    version: 32,
+    name: 'hr_debt_payments',
+    // 2026-12-28 — a person pays what they owe in cash instead of from pay.
+    // One row per debt; one Cash Receipt (cr_sync_id) may cover several.
+    //   source_key     cash_report:… / shift:… (a shortage), advance:…,
+    //                  adjustment:… (another deduction)
+    //   plan_sync_id   set when the shortage was on a plan at the time
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS hr_debt_payments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          staff_sync_id TEXT NOT NULL, source_key TEXT NOT NULL, plan_sync_id TEXT, label TEXT,
+          amount REAL NOT NULL, date TEXT NOT NULL, paid_into TEXT, note TEXT, received_by TEXT,
+          cr_sync_id TEXT NOT NULL, cr_number TEXT,
+          sync_id TEXT, tenant_id TEXT, branch_id TEXT, device_id TEXT, synced INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')), deleted_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_hr_debt_payments_staff ON hr_debt_payments (staff_sync_id);
+        CREATE INDEX IF NOT EXISTS idx_hr_debt_payments_receipt ON hr_debt_payments (cr_sync_id);
+        CREATE INDEX IF NOT EXISTS idx_hr_debt_payments_sync_id ON hr_debt_payments (sync_id);
+      `);
+    },
+  },
 ];
-

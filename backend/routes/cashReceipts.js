@@ -156,10 +156,16 @@ router.post('/', auth, (req, res) => {
   }
 });
 
+// A receipt for a staff debt belongs to HR: changing it here would leave the
+// person's debt and the Cash Book disagreeing.
+const staffDebtReceipt = (id) => !!db.prepare('SELECT 1 FROM cash_receipts c JOIN hr_debt_payments p ON p.cr_sync_id = c.sync_id AND p.deleted_at IS NULL WHERE c.id = ?').get(id);
+const STAFF_DEBT = 'This is a staff repayment. An Administrator can cancel it in HR & Payroll → Pay back.';
+
 router.delete('/:id', auth, (req, res) => {
   try {
     const row = db.prepare('SELECT * FROM cash_receipts WHERE id = ? AND deleted_at IS NULL AND tenant_id = ?').get(req.params.id, req.user.tenantId);
     if (!row) return res.status(404).json({ error: 'Receipt not found' });
+    if (staffDebtReceipt(row.id)) return res.status(409).json({ error: STAFF_DEBT });
     db.prepare("UPDATE cash_receipts SET deleted_at=datetime('now'), updated_at=datetime('now'), synced=0 WHERE id=?").run(req.params.id);
     res.json({ message: 'Receipt deleted.' });
   } catch (error) {
@@ -169,6 +175,7 @@ router.delete('/:id', auth, (req, res) => {
 
 router.put('/:id', auth, (req, res) => {
   try {
+    if (staffDebtReceipt(req.params.id)) return res.status(409).json({ error: STAFF_DEBT });
     const { received_from, description, payment_method, amount, date,
             cash_amount, bank_amount, momo_amount,
             usd_amount, fra_amount, k_amount } = req.body;
