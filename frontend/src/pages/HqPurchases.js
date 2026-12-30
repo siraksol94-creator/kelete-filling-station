@@ -19,6 +19,7 @@ import { usePurchaseTrace, TraceSearchBox, TracePanel, TrackButton } from '../co
 import { businessToday } from '../utils/businessDate';
 import { purchaseKind, purchaseLineProblem, destinationsFor, soldAtBadge, purchasableFor, initialBuyFor } from '../ux/itemRules';
 import { kindOfBranch } from '../ux/branchType';
+import { branchesForSupplier } from '../ux/supplierRules';
 
 // 2026-12-09 — money in the supplier list is in Kwacha (it said $).
 const supMoney = (n) => `K${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -564,7 +565,14 @@ function CreatePurchaseModal({ branches, draft, onClose, onCreated, onError }) {
     if (!buyFor) { const k = initialBuyFor(destKind, lineKind); if (k) setBuyFor(k); }
   }, [destKind, lineKind]);   // (once branches/items load for a saved draft)
   const buyKind = buyFor || lineKind;
-  const allowedDest = buyFor ? destinationsFor(branches, buyFor, kindOfBranch).filter(b => kindOfBranch(b) === buyFor) : [];
+  // 2026-12-30 — and once a supplier is picked, only the branches it supplies.
+  const supplier = suppliers.find(s => String(s.id) === String(supplierId)) || null;
+  const allowedDest = buyFor ? branchesForSupplier(destinationsFor(branches, buyFor, kindOfBranch).filter(b => kindOfBranch(b) === buyFor), supplier) : [];
+  const pickSupplier = (id) => {
+    setSupplierId(id);
+    const s = suppliers.find(x => String(x.id) === String(id));
+    if (destinationSlug && !branchesForSupplier(branches, s).some(b => b.slug === destinationSlug)) setDestinationSlug('');
+  };
   const pickable = purchasableFor(hqProducts, buyFor);
   const hasLines = items.some(it => it.product_sync_id);
   const chooseBuyFor = (k) => {
@@ -587,7 +595,7 @@ function CreatePurchaseModal({ branches, draft, onClose, onCreated, onError }) {
   // Only one branch of that kind: it is the destination.
   useEffect(() => {
     if (buyFor && !destinationSlug && allowedDest.length === 1) setDestinationSlug(allowedDest[0].slug);
-  }, [buyFor, allowedDest.length]);
+  }, [buyFor, allowedDest.length, supplierId]);
   const lineProblems = lineFacts.map(l => (hqProducts.length ? purchaseLineProblem(l, buyKind, destKind) : null));
 
   function newItem() {
@@ -785,7 +793,7 @@ function CreatePurchaseModal({ branches, draft, onClose, onCreated, onError }) {
     setAddingSupplier(true);
     setAddSupplierError('');
     try {
-      const res = await createHqSupplier({ name, phone: newSupPhone.trim() || null, supplies: buyFor || null });
+      const res = await createHqSupplier({ name, phone: newSupPhone.trim() || null, supplies: buyFor || null, ...(destinationSlug ? { branches: [destinationSlug] } : {}) });
       const created = res.data?.supplier || res.data || null;
       // Refetch full list so the new supplier shows in dropdown ordering
       const list = await getHqSuppliers();
@@ -935,7 +943,7 @@ function CreatePurchaseModal({ branches, draft, onClose, onCreated, onError }) {
               <div style={{ display: 'flex', gap: 6 }}>
                 <select
                   value={supplierId}
-                  onChange={e => setSupplierId(e.target.value)}
+                  onChange={e => pickSupplier(e.target.value)}
                   style={{ ...inp, flex: 1 }}>
                   <option value="">{buyFor ? `— supplier for ${buyFor === 'fuel' ? 'fuel stations' : 'shops'} —` : '— select supplier —'}</option>
                   {supFits.map(s => (
@@ -997,7 +1005,7 @@ function CreatePurchaseModal({ branches, draft, onClose, onCreated, onError }) {
               </select>
               {buyFor && (
                 <div style={{ marginTop: 4, fontSize: 11.5, color: '#475569' }}>
-                  <span className={`k-kind k-kind-${buyFor}`}>{buyFor === 'fuel' ? 'Fuel stations' : 'Shops'} only</span>
+                  <span className={`k-kind k-kind-${buyFor}`}>{supplier?.branches?.length ? `Only the ${buyFor === 'fuel' ? 'stations' : 'shops'} ${supplier.name} supplies` : `${buyFor === 'fuel' ? 'Fuel stations' : 'Shops'} only`}</span>
                 </div>
               )}
             </div>

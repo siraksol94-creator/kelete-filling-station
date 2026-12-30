@@ -2951,6 +2951,7 @@
     "hq/purchases",
     "hq/route-sales",
     "hq/sales-report",
+    "hq/suppliers",
     "hq/zra-imports",
     "hq/zra-purchases",
     "settings/system",

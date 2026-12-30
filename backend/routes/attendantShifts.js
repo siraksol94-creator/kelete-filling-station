@@ -125,12 +125,12 @@ router.get('/all-tickets', auth, (req, res) => {
       SELECT cs.*,
              s.attendant_user_id, u.first_name || ' ' || u.last_name AS attendant_name, s.status AS shift_status, s.opened_at,
              fg.name AS grade_name, fg.color AS grade_color,
-             sup.name AS supplier_name
+             COALESCE(sup.name, (SELECT ap.supplier_name FROM ap_payments ap WHERE ap.sync_id = cs.linked_ap_payment_sync_id)) AS supplier_name
         FROM shift_credit_sales cs
         LEFT JOIN attendant_shifts s ON s.id = cs.shift_id
         LEFT JOIN users u ON u.id = s.attendant_user_id
         LEFT JOIN fuel_grades fg ON fg.id = cs.fuel_grade_id
-        LEFT JOIN suppliers sup ON sup.id = cs.supplier_id
+        LEFT JOIN suppliers sup ON (cs.supplier_sync_id IS NOT NULL AND sup.sync_id = cs.supplier_sync_id) OR (cs.supplier_sync_id IS NULL AND sup.id = cs.supplier_id)
        ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
        ORDER BY cs.created_at DESC
        LIMIT 1000
@@ -630,7 +630,12 @@ router.post('/:id/credit-sales', auth, (req, res) => {
       if (!supplier_id) {
         throw Object.assign(new Error('A 1Card ticket must be linked to a supplier. Pick the fuel-card supplier from the list.'), { status: 400 });
       }
-      supplier = db.prepare('SELECT id, sync_id, name FROM suppliers WHERE id = ? AND deleted_at IS NULL').get(supplier_id);
+      // 2026-12-30 — by sync_id when the screen sends it: this station's supplier
+      // no. 1 is not HQ's supplier no. 1.
+      const supSync = req.body.supplier_sync_id || null;
+      supplier = supSync
+        ? db.prepare('SELECT id, sync_id, name FROM suppliers WHERE sync_id = ? AND deleted_at IS NULL').get(supSync)
+        : db.prepare('SELECT id, sync_id, name FROM suppliers WHERE id = ? AND deleted_at IS NULL').get(supplier_id);
       // 2026-12-26 — the picker unions local + HQ suppliers, so an id that
       // misses locally may belong to an HQ-pool supplier. Look it up there
       // before giving up. We keep the HQ id in supplier_id and carry sync_id
@@ -642,13 +647,20 @@ router.post('/:id/credit-sales', auth, (req, res) => {
           const mySlug = slugFromTenantId(req.user.tenantId);
           const myKind = mySlug ? branchKindBySlug(mySlug) : null;
           if (myKind) {
-            const hq = listHqSuppliersForKind(myKind).find((s) => Number(s.id) === Number(supplier_id));
+            const hq = listHqSuppliersForKind(myKind).find((s) => (supSync ? s.sync_id === supSync : Number(s.id) === Number(supplier_id)));
             if (hq) supplier = { id: hq.id, sync_id: hq.sync_id, name: hq.name };
           }
         } catch (_) { /* fall through to the error below */ }
       }
       if (!supplier) {
         throw Object.assign(new Error('That supplier account no longer exists. Pick another supplier.'), { status: 400 });
+      }
+      // 2026-12-30 — only a supplier HQ ticked for this station.
+      const { suppliesBranch, suppliersOfBranch } = require('../services/supplierPool');
+      const { slugFromTenantId } = require('../services/customerPool');
+      const station = slugFromTenantId(req.user.tenantId);
+      if (!suppliesBranch(station, supplier)) {
+        throw Object.assign(new Error(`${supplier.name} does not supply this station. Pick ${suppliersOfBranch(station).map((s) => s.name).join(' or ')}, or change it in HQ Suppliers.`), { status: 400 });
       }
     }
 
@@ -715,6 +727,17 @@ router.post('/:id/credit-sales', auth, (req, res) => {
         : 'Fuel';
       const cardLabel = card_number ? ` · ${String(card_number).trim()}` : '';
       const desc = `1Card Sale — ${customer_name.trim()}${cardLabel} — ${qty.toFixed(2)}L ${gradeName}`;
+      // 2026-12-29 — when the picker returned an HQ-pool supplier, supplier.id
+      // is an id from HQ's own DB and does not exist in this branch's
+      // `suppliers` table. ap_payments.supplier_id has a real FK against local
+      // suppliers → INSERT died with "FOREIGN KEY constraint failed". Resolve
+      // to the LOCAL id (by sync_id) if we have a mirror row; otherwise write
+      // NULL + keep supplier_sync_id/name, which is how HQ-only suppliers are
+      // tracked elsewhere.
+      const localSup = supplier.sync_id
+        ? db.prepare('SELECT id FROM suppliers WHERE sync_id = ? AND deleted_at IS NULL').get(supplier.sync_id)
+        : null;
+      const apSupplierId = localSup ? localSup.id : null;
       const apInfo = db.prepare(`
         INSERT INTO ap_payments (payment_number, supplier_id, supplier_sync_id, supplier_name,
                                   amount, cash_amount, bank_amount, momo_amount,
@@ -722,7 +745,7 @@ router.post('/:id/credit-sales', auth, (req, res) => {
                                   description, date, paid_from, created_by,
                                   sync_id, tenant_id, branch_id, device_id, synced, created_at, updated_at)
         VALUES (?,?,?,?,?,0,0,0,0,0,0,?,?,?,?,?,?,?,?,0,datetime('now'),datetime('now'))
-      `).run(paymentNum, supplier.id, supplier.sync_id, supplier.name,
+      `).run(paymentNum, apSupplierId, supplier.sync_id, supplier.name,
              amt,
              desc, date || businessTime.businessDate(),
              '1Card', req.user.id,
@@ -745,7 +768,12 @@ router.post('/:id/credit-sales', auth, (req, res) => {
            card_number, vehicle_registration, fuel_grade_id,
            qty, ppl, amt, receipt_number, notes,
            linkedOrderId, linkedOrderSyncId,
-           supplier?.id || null, supplier?.sync_id || null,
+           // supplier?.id can be an HQ-pool id with no local row; carry
+           // sync_id + name regardless so AP aggregates still match.
+           (supplier && supplier.sync_id)
+             ? (db.prepare('SELECT id FROM suppliers WHERE sync_id = ? AND deleted_at IS NULL').get(supplier.sync_id)?.id ?? null)
+             : (supplier?.id ?? null),
+           supplier?.sync_id || null,
            linkedApPaymentId, linkedApPaymentSyncId,
            date || businessTime.businessDate());
 

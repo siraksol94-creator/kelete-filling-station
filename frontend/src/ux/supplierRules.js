@@ -13,11 +13,20 @@ export const isActive = (s) => String((s && s.status) || 'Active') !== 'Inactive
 
 // 1Card tickets and fuel deliveries: fuel suppliers only (not shop-only, not
 // inactive). Fuel-only suppliers are listed first, then the rest A to Z.
-export function fuelSuppliers(list) {
+// 2026-12-30 — and only those HQ ticked for this station (supplies_here from
+// the server), unless anyStation: a delivery can still come from another one.
+export function fuelSuppliers(list, { anyStation = false } = {}) {
   return (list || [])
-    .filter((s) => isActive(s) && suppliesOf(s) !== 'shop')
+    .filter((s) => isActive(s) && suppliesOf(s) !== 'shop' && (anyStation || s.supplies_here !== false))
     .sort((a, b) => (suppliesOf(a) === 'fuel' ? 0 : 1) - (suppliesOf(b) === 'fuel' ? 0 : 1)
       || String(a.name || '').localeCompare(String(b.name || '')));
+}
+
+// HQ Suppliers and New HQ Purchase: the branches a supplier supplies. One with
+// none ticked yet fits every branch, as before.
+export function branchesForSupplier(branches, supplier) {
+  const ticked = (supplier && supplier.branches) || [];
+  return ticked.length ? (branches || []).filter((b) => ticked.includes(b.slug)) : (branches || []);
 }
 
 // Suppliers screen filters.

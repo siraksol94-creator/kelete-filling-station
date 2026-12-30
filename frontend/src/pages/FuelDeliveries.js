@@ -43,7 +43,7 @@ export default function FuelDeliveries() {
   const load = async () => {
     try {
       const [d, t, s] = await Promise.all([getFuelDeliveries(), getTanks(), getSuppliers()]);
-      setRows(d.data || []); setTanks(t.data || []); setSuppliers(fuelSuppliers(s.data)); /* fuel suppliers only (2026-11-28) */
+      setRows(d.data || []); setTanks(t.data || []); setSuppliers(fuelSuppliers(s.data, { anyStation: true })); /* fuel suppliers only (2026-11-28) */
     } catch (e) {}
     // the grades' average cost, for the cost-per-litre suggestion (extra, never required)
     getFuelGrades().then((g) => setGrades(g.data || [])).catch(() => {});

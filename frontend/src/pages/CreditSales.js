@@ -93,6 +93,9 @@ export function TicketsPage({ method }) {
 
   const grades = useMemo(() => Array.from(new Map(nozzles.map(n => [n.grade_id, n])).values()).filter(n => n.grade_id), [nozzles]);
 
+  // 2026-12-30 — picked by sync_id: a station's supplier and HQ's can share a number.
+  const supplierKey = (s) => s.sync_id || String(s.id);
+  const pickedSupplier = isCard ? suppliers.find(s => supplierKey(s) === form.supplier_id) || null : null;
   const submit = async (e) => {
     e.preventDefault(); setErr(''); setSaving(true);
     try {
@@ -115,7 +118,8 @@ export function TicketsPage({ method }) {
         customer_name: form.customer_name.trim(),
         customer_id: !isCard ? (resolvedCustomerId || null) : null,
         customer_sync_id: !isCard ? (resolvedCustomerSync || null) : null,
-        supplier_id: isCard ? (form.supplier_id || null) : null,
+        supplier_id: pickedSupplier?.id || null,
+        supplier_sync_id: pickedSupplier?.sync_id || null,
         card_number: isCard ? form.card_number : '',
         vehicle_registration: form.vehicle_registration,
         fuel_grade_id: form.fuel_grade_id || null,
@@ -127,7 +131,7 @@ export function TicketsPage({ method }) {
       // state so the receipt reads properly without a round-trip
       const sh = openShifts.find(s => Number(s.id) === Number(form.shift_id));
       const g  = grades.find(x => Number(x.grade_id) === Number(form.fuel_grade_id));
-      const sp = isCard ? suppliers.find(x => Number(x.id) === Number(form.supplier_id)) : null;
+      const sp = pickedSupplier;
       const saved = { ...(res.data || {}),
         attendant_name: sh?.attendant_name || '',
         grade_name: g?.grade_name || '',
@@ -268,7 +272,7 @@ export function TicketsPage({ method }) {
                     <label style={{ ...S.lbl, gridColumn: '1 / -1' }}>Supplier *
                       <select value={form.supplier_id} onChange={e => setForm({ ...form, supplier_id: e.target.value })} required style={S.input}>
                         <option value="">-- pick the fuel-card supplier --</option>
-                        {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                        {suppliers.map(s => <option key={supplierKey(s)} value={supplierKey(s)}>{s.name}</option>)}
                         {suppliers.length === 0 && <option disabled>No suppliers — add one under Suppliers &amp; Customers first</option>}
                       </select>
                     </label>

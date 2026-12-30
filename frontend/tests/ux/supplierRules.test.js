@@ -1,7 +1,7 @@
 // Suppliers rebuild (decision 2026-11-28).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { suppliesOf, fuelSuppliers, supplierFilter, balanceWords, supplierKinds, contactLine, tpinTerms, dueTotals, dueLine } from '../../src/ux/supplierRules';
+import { suppliesOf, fuelSuppliers, supplierFilter, balanceWords, supplierKinds, contactLine, tpinTerms, dueTotals, dueLine, branchesForSupplier } from '../../src/ux/supplierRules';
 
 const list = [
   { id: 1, name: 'Puma Energy', supplies: 'fuel', outstanding: 0 },
@@ -73,4 +73,17 @@ test('due: the line under the balance', () => {
   assert.deepEqual(dueLine({ outstanding: 120, no_terms: 120 }, money, day), { text: 'No payment terms set', tone: 'none' });
   assert.deepEqual(dueLine({ outstanding: 50, later: 50, next_due_date: '2027-01-05' }, money, day), { text: 'Next due 2027-01-05', tone: 'ok' });
   assert.equal(dueLine({ outstanding: 0 }, money, day), null);
+});
+
+test('1Card offers only the suppliers ticked for the station; a delivery any fuel supplier', () => {
+  const list = [{ name: 'ENGEN', supplies: 'fuel', supplies_here: true }, { name: 'TOTAL', supplies: 'fuel', supplies_here: false }, { name: 'OLD', supplies: 'fuel' }];
+  assert.deepEqual(fuelSuppliers(list).map((s) => s.name), ['ENGEN', 'OLD'], 'OLD: an older server sends no mark');
+  assert.deepEqual(fuelSuppliers(list, { anyStation: true }).map((s) => s.name), ['ENGEN', 'OLD', 'TOTAL']);
+});
+
+test('a supplier\'s branches: the ticked ones, or all while none is ticked', () => {
+  const all = [{ slug: 'lumumba' }, { slug: 'manda' }];
+  assert.deepEqual(branchesForSupplier(all, { branches: ['manda'] }), [{ slug: 'manda' }]);
+  assert.deepEqual(branchesForSupplier(all, { branches: [] }), all);
+  assert.deepEqual(branchesForSupplier(all, null), all);
 });

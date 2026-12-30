@@ -2170,6 +2170,9 @@ function initTenantDb(db) {
   // so HQ-mirrored suppliers can be filtered by the 1Card and fuel-delivery
   // dropdowns the same way they are at HQ.
   addCol('suppliers', 'supplies',          "TEXT NOT NULL DEFAULT 'both'");
+  // 2026-12-30 — the branches an HQ supplier supplies: a JSON list of slugs.
+  // Empty = not chosen yet (services/supplierPool.js).
+  addCol('suppliers', 'branch_slugs',      'TEXT');
   // v1.13.101 — snapshot the customer's address at sale time so the
   // ZRA tax invoice can print it (Part B Q4(vi) requires "customer's
   // name and address"). Walk-in sales (no customer_id) leave this
