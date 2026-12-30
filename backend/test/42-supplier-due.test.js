@@ -76,6 +76,8 @@ test('the Suppliers list says what is overdue, due soon and due later — and it
   await deliver(45, 1000, 'A');   // K20,000, due 15 days ago
   await deliver(28, 500, 'B');    // K10,000, due in 2 days
   await deliver(3, 250, 'C');     // K5,000, due in 27 days
+  // Money must be in the bank before it can be paid out.
+  ok(await req('POST', '/api/cash-book/opening-balance', { bank: 20000, password: require('./helpers/fixtures').PASSWORD }), 'money in the bank');
   ok(await req('POST', '/api/ap-payments', { supplier_id: sup.id, supplier_name: sup.name, bank_amount: 15000, date: TODAY }), 'payment');
 
   const row = ok(await req('GET', '/api/suppliers'), 'list').find((s) => s.id === sup.id);

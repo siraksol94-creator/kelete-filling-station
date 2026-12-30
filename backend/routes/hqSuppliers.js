@@ -23,6 +23,7 @@ const { randomUUID } = require('crypto');
 const { masterDb } = require('../config/masterDb');
 const db = require('../config/database');
 const { branchesOf } = require('../services/supplierPool');
+const { stationOffsets } = require('../services/hqSupplierLedger');
 
 // v1.10.76 — On this deploy HQ runs as the single-tenant "bare host"
 // (keletezm.com, no subdomain), which means the tenant middleware
@@ -153,7 +154,7 @@ function nextPaymentNumber() {
 // HQ tenant DB. Master.hq_* tables kept as a frozen audit trail; no
 // code path reads them here anymore. Aligns with the memoised
 // architecture: Suppliers/AP is HQ-only, HQ IS a tenant.
-function getBalances(supplierId, supplierName) {
+function getBalances(supplierId, supplierName, offsets = stationOffsets()) {
   const hqDb = getHqDb();
   if (!hqDb) {
     return { purchase_count: 0, purchases_total: 0, payment_count: 0, payments_total: 0,
@@ -201,14 +202,17 @@ function getBalances(supplierId, supplierName) {
        AND supplier_id = ?
   `).get(supplierId);
   const grossPurchases = purchases.s + credits.attached;
+  // The stations' 1Card tickets lower what we owe, as on Account Payables.
+  const card = offsets.get(hqDb.prepare('SELECT sync_id FROM suppliers WHERE id = ?').get(supplierId)?.sync_id) || { amount: 0, n: 0 };
   return {
     purchase_count:  purchases.c,
     purchases_total: grossPurchases,
-    payment_count:   payments.c,
-    payments_total:  payments.s,
+    payment_count:   payments.c + card.n,
+    payments_total:  payments.s + card.amount,
+    offset_1card:    card.amount,
     credit_count:    credits.c,
     credits_total:   credits.s,
-    balance:         grossPurchases - payments.s - credits.s,
+    balance:         Math.round((grossPurchases - payments.s - card.amount - credits.s) * 100) / 100,
     currency,
   };
 }
@@ -272,7 +276,8 @@ router.get('/', hqAuth, (req, res) => {
        ORDER BY name COLLATE NOCASE ASC
     `).all();
     const history = kindsFromHistory();
-    const enriched = suppliers.map(s => ({ ...s, ...getBalances(s.id, s.name), ...withKind(s, history),
+    const offsets = stationOffsets();
+    const enriched = suppliers.map(s => ({ ...s, ...getBalances(s.id, s.name, offsets), ...withKind(s, history),
       branches: branchesOf(s), past_branches: history.slugs.get(s.id) || [] }));
     res.json({ suppliers: enriched });
   } catch (error) {

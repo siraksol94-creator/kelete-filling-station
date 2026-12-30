@@ -445,7 +445,7 @@ function SupplierDetail({ data, onClose, onRefresh, flash }) {
               now returns them). Record Payment button drops to its own row. */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 10 }}>
             <Stat label="Purchases" value={fmtMoney(s.purchases_total)} sub={`${fmtInt(s.purchase_count)} rows`} />
-            <Stat label="Payments"  value={fmtMoney(s.payments_total)}  sub={`${fmtInt(s.payment_count)} rows`} />
+            <Stat label="Payments"  value={fmtMoney(s.payments_total)}  sub={`${fmtInt(s.payment_count)} rows${s.offset_1card > 0 ? ` · ${fmtMoney(s.offset_1card)} by 1Card at stations` : ''}`} />
             <Stat label="Credits"   value={fmtMoney(s.credits_total || 0)} sub={`${fmtInt(s.credit_count || 0)} rows`} />
             <Stat label="Balance"   value={fmtMoney(s.balance)} highlight={s.balance > 0.01} />
           </div>
