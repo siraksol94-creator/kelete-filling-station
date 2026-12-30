@@ -140,6 +140,50 @@ router.post('/', auth, (req, res) => {
         // the paid calculation falls back to it, so nothing is lost.
       }
     }
+    // 2026-12-31 — a payment from Account Payables' "Record Payment" modal
+    // arrives with NO grn_sync_id (it is a supplier-level payment, not tied to
+    // a particular invoice). Nothing stamped paid_at on any GRN, so the trace
+    // kept showing "Paid · pending" and the HQ Purchases badge stayed at
+    // "APPROVED — AWAITING PAYMENT" even after the money went out. Auto-allocate
+    // FIFO to that supplier's outstanding APPROVED/PARTIAL GRNs, same algorithm
+    // as /batch, so the per-GRN paid_at stamping below runs on each one.
+    const touchedGrnIds = [];
+    if (grnSyncId) {
+      touchedGrnIds.push(grnSyncId);
+    } else if (masterDb && supplierSyncId) {
+      try {
+        const supGrns = masterDb.prepare(
+          `SELECT grn_sync_id, grn_number, date, final_payable, ap_status
+             FROM hq_confirmed_grn_totals
+            WHERE supplier_sync_id = ?
+              AND ap_status IN ('APPROVED','PARTIAL')
+              AND (voided_at IS NULL OR voided_at = '')
+            ORDER BY date ASC, grn_number ASC`
+        ).all(supplierSyncId);
+        const paidFor = makePaidStmt(db);
+        const remainingByGrn = supGrns
+          .map(r => ({ ...r, remaining: Math.max(0, (parseFloat(r.final_payable) || 0) - paidFor(r.grn_sync_id)) }))
+          .filter(r => r.remaining > 0.01);
+        const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+        let left = total;
+        const insertAlloc = db.prepare(
+          'INSERT INTO ap_payment_allocations ' +
+          '  (payment_sync_id, grn_sync_id, amount, sync_id, tenant_id, branch_id, device_id, synced) ' +
+          'VALUES (?,?,?,?,?,?,?,0)'
+        );
+        for (const g of remainingByGrn) {
+          if (left <= 0.01) break;
+          const take = round2(Math.min(g.remaining, left));
+          if (take <= 0) continue;
+          try {
+            insertAlloc.run(paymentSync, g.grn_sync_id, take, randomUUID(), tenantId, branchId || null, deviceId || null);
+            touchedGrnIds.push(g.grn_sync_id);
+          } catch (_) { /* allocations table missing — paid calculation still works off the payment row for the single-GRN case */ }
+          left = round2(left - take);
+        }
+      } catch (_) { /* best-effort — the payment row is already committed */ }
+    }
+
     // 2026-08-30 — PAID only when the GRN is actually settled.
     //
     // This used to set PAID on any payment, whatever the amount. K10,000
@@ -150,28 +194,25 @@ router.post('/', auth, (req, res) => {
     //     0 < paid < payable -> PARTIAL, stays in Ready for Payment
     // paid_at / paid_by are stamped either way so the card can show who paid
     // what and when, including on a part payment.
-    if (grnSyncId && masterDb) {
-      try {
-        const actorName = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || req.user?.email || 'user';
-        // Allocations, not the payment row — see services/apPaid.js. Reading
-        // ap_payments.amount here would miss every GRN settled by a multi-GRN
-        // payment, whose row carries the whole amount and no single GRN.
-        const paid = makePaidStmt(db)(grnSyncId);
-        const payable = parseFloat(
-          masterDb.prepare('SELECT final_payable FROM hq_confirmed_grn_totals WHERE grn_sync_id = ?')
-            .get(grnSyncId)?.final_payable || 0
-        ) || 0;
-        // A penny of tolerance: floating-point sums should not leave a GRN
-        // one ngwee short of settled for ever.
-        const nextStatus = (payable > 0 && paid + 0.01 >= payable) ? 'PAID' : 'PARTIAL';
-        masterDb.prepare(`
-          UPDATE hq_confirmed_grn_totals
-             SET ap_status = ?,
-                 paid_at = datetime('now'),
-                 paid_by_id = ?, paid_by_name = ?
-           WHERE grn_sync_id = ?
-        `).run(nextStatus, req.user?.id || null, actorName, grnSyncId);
-      } catch (_) { /* non-fatal — payment row already committed */ }
+    if (touchedGrnIds.length && masterDb) {
+      const actorName = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || req.user?.email || 'user';
+      const paidStmt = makePaidStmt(db);
+      const payableStmt = masterDb.prepare('SELECT final_payable FROM hq_confirmed_grn_totals WHERE grn_sync_id = ?');
+      const stampStmt = masterDb.prepare(`
+        UPDATE hq_confirmed_grn_totals
+           SET ap_status = ?,
+               paid_at = datetime('now'),
+               paid_by_id = ?, paid_by_name = ?
+         WHERE grn_sync_id = ?
+      `);
+      for (const gid of touchedGrnIds) {
+        try {
+          const paid = paidStmt(gid);
+          const payable = parseFloat(payableStmt.get(gid)?.final_payable || 0) || 0;
+          const nextStatus = (payable > 0 && paid + 0.01 >= payable) ? 'PAID' : 'PARTIAL';
+          stampStmt.run(nextStatus, req.user?.id || null, actorName, gid);
+        } catch (_) { /* non-fatal — payment row already committed */ }
+      }
     }
     res.status(201).json(db.prepare('SELECT * FROM ap_payments WHERE id = ?').get(info.lastInsertRowid));
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -413,9 +454,19 @@ router.post('/batch', auth, (req, res) => {
     // Stamp each GRN. hqGrns.js recomputes this on read anyway, but writing it
     // now means the Ready-for-Payment list is right on the very next request
     // instead of correcting itself one refresh later.
-    const stamp = masterDb.prepare('UPDATE hq_confirmed_grn_totals SET ap_status = ? WHERE grn_sync_id = ?');
+    // 2026-12-31 — also stamp paid_at / paid_by so the HQ Purchases trace
+    // ("Paid · pending") and the "APPROVED — AWAITING PAYMENT" badge update
+    // the moment the batch is paid, instead of staying unpaid for ever.
+    const stampActor = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || req.user?.email || 'user';
+    const stamp = masterDb.prepare(`
+      UPDATE hq_confirmed_grn_totals
+         SET ap_status = ?,
+             paid_at = datetime('now'),
+             paid_by_id = ?, paid_by_name = ?
+       WHERE grn_sync_id = ?
+    `);
     for (const a of allocations) {
-      try { stamp.run(a.status, a.grn_sync_id); } catch (_) { /* recomputed on read */ }
+      try { stamp.run(a.status, req.user?.id || null, stampActor, a.grn_sync_id); } catch (_) { /* recomputed on read */ }
     }
 
     res.status(201).json({

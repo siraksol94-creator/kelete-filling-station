@@ -18,27 +18,47 @@
 //
 // Recomputes from the credit notes themselves rather than adjusting by a
 // delta, so it is correct no matter how it was reached and safe to call twice.
+//
+// 2026-12-31 — also writes hq_grns.cn_total/final_payable. The HQ-flow GRN
+// archive (hq_grns, the new-flow table) was snapshotted once at generation and
+// never revisited. So a Goods Return K10 raised against an already-generated
+// HQ GRN would correctly reduce hq_confirmed_grn_totals, but the Archive modal
+// — which reads hq_grns for new-flow rows — kept showing Final Payable K1,000
+// with a K10 credit note sitting beside it. Both tables are updated, keyed by
+// the same sync_id, so whichever read path a page uses sees the same figure.
 function recomputeGrnPayable(tenantDb, masterDb, grnSyncId) {
   if (!masterDb || !tenantDb || !grnSyncId) return null;
   try {
+    // Prefer the legacy snapshot's subtotal, fall back to the new-flow's.
+    // Either (but not both) will exist on any given GRN.
     const snap = masterDb.prepare(
       'SELECT items_subtotal FROM hq_confirmed_grn_totals WHERE grn_sync_id = ?'
     ).get(grnSyncId);
-    if (!snap) return null;                       // not an HQ-tracked GRN
+    const newRow = masterDb.prepare(
+      'SELECT items_subtotal FROM hq_grns WHERE sync_id = ? AND (deleted_at IS NULL OR deleted_at = "")'
+    ).get(grnSyncId);
+    if (!snap && !newRow) return null;            // not an HQ-tracked GRN
 
     const cnTotal = tenantDb.prepare(
       `SELECT COALESCE(SUM(amount), 0) AS t FROM supplier_credit_notes
         WHERE grn_sync_id = ? AND (deleted_at IS NULL OR deleted_at = '')`
     ).get(grnSyncId)?.t || 0;
 
-    const subtotal = parseFloat(snap.items_subtotal) || 0;
+    const subtotal = parseFloat((snap || newRow).items_subtotal) || 0;
     // Never below zero: a credit worth more than the GRN would otherwise make
     // the supplier look like they owe US on that invoice.
     const payable = Math.max(0, subtotal - (parseFloat(cnTotal) || 0));
 
-    masterDb.prepare(
-      'UPDATE hq_confirmed_grn_totals SET cn_total = ?, final_payable = ? WHERE grn_sync_id = ?'
-    ).run(cnTotal, payable, grnSyncId);
+    if (snap) {
+      masterDb.prepare(
+        'UPDATE hq_confirmed_grn_totals SET cn_total = ?, final_payable = ? WHERE grn_sync_id = ?'
+      ).run(cnTotal, payable, grnSyncId);
+    }
+    if (newRow) {
+      masterDb.prepare(
+        'UPDATE hq_grns SET cn_total = ?, final_payable = ? WHERE sync_id = ?'
+      ).run(cnTotal, payable, grnSyncId);
+    }
 
     return { cn_total: cnTotal, final_payable: payable };
   } catch (e) {

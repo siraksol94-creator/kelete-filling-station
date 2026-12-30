@@ -731,6 +731,15 @@ router.post('/', auth, (req, res) => {
       recalculateDailyProfit(db, cnDate, tenantId);
       return saved;
     })();
+    // 2026-12-31 — an HQ-raised CN attached directly to a GRN never triggered
+    // recomputeGrnPayable, so the GRN's Final Payable stayed at the original
+    // figure and the K10 credit showed up only as a line item on the modal.
+    // Depot-raised notes already get recomputed by /:syncId/confirm when HQ
+    // promotes proposed_grn_sync_id → grn_sync_id, so only this path was
+    // leaking.
+    if (isHqRequest(req) && grn_sync_id) {
+      try { recomputeGrnPayable(db, masterDb, grn_sync_id); } catch (_) { /* best effort */ }
+    }
     res.status(201).json(result);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
