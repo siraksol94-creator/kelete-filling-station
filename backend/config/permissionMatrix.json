@@ -39,7 +39,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 518,
+ "endpoint_count": 519,
  "endpoints": [
   {
    "method": "GET",
@@ -116,15 +116,19 @@
    "path": "/ap-payments/batch",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View"
    ],
@@ -151,15 +155,19 @@
    "path": "/ap-payments",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View",
     "AccountPayables:Add",
@@ -178,15 +186,19 @@
    "path": "/attachments",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View",
     "AccountPayables:Add",
@@ -215,6 +227,9 @@
     "GRN:Delete",
     "GRN:Edit",
     "GRN:View",
+    "IncomingStock:Add",
+    "IncomingStock:Delete",
+    "IncomingStock:Edit",
     "IncomingStock:View",
     "Inventory:View",
     "PaymentVoucher:Add",
@@ -243,15 +258,19 @@
    "path": "/attachments",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View",
     "AccountPayables:Add",
@@ -280,6 +299,9 @@
     "GRN:Delete",
     "GRN:Edit",
     "GRN:View",
+    "IncomingStock:Add",
+    "IncomingStock:Delete",
+    "IncomingStock:Edit",
     "IncomingStock:View",
     "Inventory:View",
     "PaymentVoucher:Add",
@@ -594,6 +616,72 @@
    ]
   },
   {
+   "method": "GET",
+   "path": "/auth/me",
+   "any": true,
+   "screens": [
+    "(Login)",
+    "(Setup)",
+    "(app shell)",
+    "(menu bar / layout)",
+    "/",
+    "/login",
+    "/setup",
+    "accounting/account-payables",
+    "accounting/account-receivables",
+    "accounting/ap-approvals",
+    "accounting/capital-account",
+    "accounting/cash-book",
+    "accounting/cash-receipts",
+    "accounting/credit-notes",
+    "accounting/dividend-account",
+    "accounting/fx-rates",
+    "accounting/hq-deposits",
+    "accounting/loans",
+    "accounting/payment-vouchers",
+    "accounting/profit-report",
+    "accounting/shareholders",
+    "approvals/discounts",
+    "dashboard",
+    "fuel/bin-card",
+    "fuel/cash-report",
+    "fuel/fleet",
+    "fuel/pumps",
+    "fuel/tank-dips",
+    "fuel/tank-ledger",
+    "fuel/tanks",
+    "hq/grn-archive",
+    "hr",
+    "pos",
+    "pos/cash-report",
+    "pos/cashier",
+    "pos/dispatch",
+    "pos/sales-bin-card",
+    "pos/sales-inventory",
+    "pos/sales-report",
+    "pos/sales-stock-card",
+    "settings/profile",
+    "settings/system",
+    "settings/users",
+    "stock/adjustments",
+    "stock/branch-prices",
+    "stock/categories",
+    "stock/empty-returns",
+    "stock/grn",
+    "stock/inventory",
+    "stock/items",
+    "stock/opening-balance",
+    "stock/quick-price",
+    "stock/reconciliation",
+    "stock/sales-damages",
+    "stock/siv",
+    "stock/stock-count",
+    "store/empty-vouchers",
+    "suppliers-customers/customers",
+    "suppliers-customers/suppliers"
+   ]
+  },
+  {
    "method": "POST",
    "path": "/auth/register-first",
    "any": true,
@@ -733,6 +821,9 @@
    "path": "/branch/po-receipts/:p/confirm",
    "perms": [
     "GRN",
+    "IncomingStock:Add",
+    "IncomingStock:Delete",
+    "IncomingStock:Edit",
     "IncomingStock:View",
     "Inventory:View",
     "SIV",
@@ -1348,6 +1439,9 @@
     "SalesReport:Delete",
     "SalesReport:Edit",
     "SalesReport:View",
+    "SalesStockCard:Add",
+    "SalesStockCard:Delete",
+    "SalesStockCard:Edit",
     "SalesStockCard:View",
     "Stock"
    ],
@@ -1477,15 +1571,19 @@
    "path": "/credit-notes/:p/confirm",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View",
     "Accounting",
@@ -2498,6 +2596,9 @@
     "Fuel:Edit",
     "Fuel:View",
     "GRN",
+    "IncomingStock:Add",
+    "IncomingStock:Delete",
+    "IncomingStock:Edit",
     "IncomingStock:View",
     "Inventory:View",
     "SIV",
@@ -2526,6 +2627,9 @@
    "path": "/fuel-profit",
    "perms": [
     "Accounting",
+    "ProfitReport:Add",
+    "ProfitReport:Delete",
+    "ProfitReport:Edit",
     "ProfitReport:View"
    ],
    "screens": [
@@ -2861,7 +2965,13 @@
   {
    "method": "GET",
    "path": "/hq/cash-position",
-   "any": true,
+   "perms": [
+    "HQCashPosition",
+    "HQCashPosition:Add",
+    "HQCashPosition:Delete",
+    "HQCashPosition:Edit",
+    "HQCashPosition:View"
+   ],
    "screens": [
     "hq/cash-position"
    ]
@@ -2871,6 +2981,9 @@
    "path": "/hq/consolidated-profit",
    "perms": [
     "HQConsolidatedProfit",
+    "HQConsolidatedProfit:Add",
+    "HQConsolidatedProfit:Delete",
+    "HQConsolidatedProfit:Edit",
     "HQConsolidatedProfit:View"
    ],
    "screens": [
@@ -2942,7 +3055,13 @@
   {
    "method": "PUT",
    "path": "/hq/damages/:p/:p/confirm",
-   "any": true,
+   "perms": [
+    "HQConfirmDamages",
+    "HQConfirmDamages:Add",
+    "HQConfirmDamages:Delete",
+    "HQConfirmDamages:Edit",
+    "HQConfirmDamages:View"
+   ],
    "screens": [
     "hq/confirm-damages"
    ]
@@ -2950,7 +3069,13 @@
   {
    "method": "PUT",
    "path": "/hq/damages/:p/:p/reject",
-   "any": true,
+   "perms": [
+    "HQConfirmDamages",
+    "HQConfirmDamages:Add",
+    "HQConfirmDamages:Delete",
+    "HQConfirmDamages:Edit",
+    "HQConfirmDamages:View"
+   ],
    "screens": [
     "hq/confirm-damages"
    ]
@@ -2958,7 +3083,13 @@
   {
    "method": "GET",
    "path": "/hq/damages/awaiting",
-   "any": true,
+   "perms": [
+    "HQConfirmDamages",
+    "HQConfirmDamages:Add",
+    "HQConfirmDamages:Delete",
+    "HQConfirmDamages:Edit",
+    "HQConfirmDamages:View"
+   ],
    "screens": [
     "hq/confirm-damages"
    ]
@@ -3045,7 +3176,13 @@
   {
    "method": "GET",
    "path": "/hq/grns/:p/:p",
-   "any": true,
+   "perms": [
+    "HQGrnArchive",
+    "HQGrnArchive:Add",
+    "HQGrnArchive:Delete",
+    "HQGrnArchive:Edit",
+    "HQGrnArchive:View"
+   ],
    "screens": [
     "hq/grn-archive"
    ]
@@ -3055,15 +3192,19 @@
    "path": "/hq/grns/ap/:p/check",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View"
    ],
@@ -3076,15 +3217,19 @@
    "path": "/hq/grns/ap/:p/confirm-delivery",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View"
    ],
@@ -3097,15 +3242,19 @@
    "path": "/hq/grns/ap/:p/confirm-review",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View"
    ],
@@ -3118,15 +3267,19 @@
    "path": "/hq/grns/ap/:p/pending-credits",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View"
    ],
@@ -3139,15 +3292,19 @@
    "path": "/hq/grns/ap/:p/review-approve",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View"
    ],
@@ -3160,15 +3317,19 @@
    "path": "/hq/grns/ap/:p/send-back",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View"
    ],
@@ -3181,15 +3342,19 @@
    "path": "/hq/grns/ap/:p/unconfirm-review",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View"
    ],
@@ -3202,15 +3367,19 @@
    "path": "/hq/grns/ap/approve-batch",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View"
    ],
@@ -3223,15 +3392,19 @@
    "path": "/hq/grns/ap/credit/:p/check",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View"
    ],
@@ -3244,15 +3417,19 @@
    "path": "/hq/grns/ap/credit/:p/confirm-review",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View"
    ],
@@ -3265,15 +3442,19 @@
    "path": "/hq/grns/ap/credit/:p/unconfirm-review",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View"
    ],
@@ -3286,15 +3467,19 @@
    "path": "/hq/grns/ap/credit/approve-batch",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View"
    ],
@@ -3307,15 +3492,19 @@
    "path": "/hq/grns/ap/queue",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View"
    ],
@@ -3328,15 +3517,19 @@
    "path": "/hq/grns/ap/reject-reasons",
    "perms": [
     "APApprove:Add",
+    "APApprove:Delete",
     "APApprove:Edit",
     "APApprove:View",
     "APCheck:Add",
+    "APCheck:Delete",
     "APCheck:Edit",
     "APCheck:View",
     "APConfirm:Add",
+    "APConfirm:Delete",
     "APConfirm:Edit",
     "APConfirm:View",
     "APPay:Add",
+    "APPay:Delete",
     "APPay:Edit",
     "APPay:View"
    ],
@@ -3347,7 +3540,13 @@
   {
    "method": "GET",
    "path": "/hq/grns/archive",
-   "any": true,
+   "perms": [
+    "HQGrnArchive",
+    "HQGrnArchive:Add",
+    "HQGrnArchive:Delete",
+    "HQGrnArchive:Edit",
+    "HQGrnArchive:View"
+   ],
    "screens": [
     "hq/grn-archive"
    ]
@@ -3355,7 +3554,13 @@
   {
    "method": "GET",
    "path": "/hq/grns/awaiting-generation",
-   "any": true,
+   "perms": [
+    "HQConfirmGrn",
+    "HQConfirmGrn:Add",
+    "HQConfirmGrn:Delete",
+    "HQConfirmGrn:Edit",
+    "HQConfirmGrn:View"
+   ],
    "screens": [
     "hq/confirm-grn"
    ]
@@ -3363,7 +3568,13 @@
   {
    "method": "POST",
    "path": "/hq/grns/generate",
-   "any": true,
+   "perms": [
+    "HQConfirmGrn",
+    "HQConfirmGrn:Add",
+    "HQConfirmGrn:Delete",
+    "HQConfirmGrn:Edit",
+    "HQConfirmGrn:View"
+   ],
    "screens": [
     "hq/confirm-grn"
    ]
@@ -3371,7 +3582,13 @@
   {
    "method": "POST",
    "path": "/hq/grns/hq/:p/void",
-   "any": true,
+   "perms": [
+    "HQGrnArchive",
+    "HQGrnArchive:Add",
+    "HQGrnArchive:Delete",
+    "HQGrnArchive:Edit",
+    "HQGrnArchive:View"
+   ],
    "screens": [
     "hq/grn-archive"
    ]
@@ -3379,7 +3596,29 @@
   {
    "method": "GET",
    "path": "/hq/grns/hq/:p",
-   "any": true,
+   "perms": [
+    "APApprove:Add",
+    "APApprove:Delete",
+    "APApprove:Edit",
+    "APApprove:View",
+    "APCheck:Add",
+    "APCheck:Delete",
+    "APCheck:Edit",
+    "APCheck:View",
+    "APConfirm:Add",
+    "APConfirm:Delete",
+    "APConfirm:Edit",
+    "APConfirm:View",
+    "APPay:Add",
+    "APPay:Delete",
+    "APPay:Edit",
+    "APPay:View",
+    "HQGrnArchive",
+    "HQGrnArchive:Add",
+    "HQGrnArchive:Delete",
+    "HQGrnArchive:Edit",
+    "HQGrnArchive:View"
+   ],
    "screens": [
     "accounting/ap-approvals",
     "hq/grn-archive"
@@ -3388,7 +3627,13 @@
   {
    "method": "GET",
    "path": "/hq/grns/product-breakdown",
-   "any": true,
+   "perms": [
+    "HQGrnArchive",
+    "HQGrnArchive:Add",
+    "HQGrnArchive:Delete",
+    "HQGrnArchive:Edit",
+    "HQGrnArchive:View"
+   ],
    "screens": [
     "hq/grn-archive"
    ]
@@ -3396,7 +3641,13 @@
   {
    "method": "GET",
    "path": "/hq/grns/product-report",
-   "any": true,
+   "perms": [
+    "HQGrnArchive",
+    "HQGrnArchive:Add",
+    "HQGrnArchive:Delete",
+    "HQGrnArchive:Edit",
+    "HQGrnArchive:View"
+   ],
    "screens": [
     "hq/grn-archive"
    ]
@@ -3404,7 +3655,13 @@
   {
    "method": "GET",
    "path": "/hq/grns/receipt/:p",
-   "any": true,
+   "perms": [
+    "HQConfirmGrn",
+    "HQConfirmGrn:Add",
+    "HQConfirmGrn:Delete",
+    "HQConfirmGrn:Edit",
+    "HQConfirmGrn:View"
+   ],
    "screens": [
     "hq/confirm-grn"
    ]
@@ -3412,7 +3669,13 @@
   {
    "method": "GET",
    "path": "/hq/inventory-report",
-   "any": true,
+   "perms": [
+    "HQInventoryReport",
+    "HQInventoryReport:Add",
+    "HQInventoryReport:Delete",
+    "HQInventoryReport:Edit",
+    "HQInventoryReport:View"
+   ],
    "screens": [
     "hq/inventory-report"
    ]
@@ -3814,7 +4077,13 @@
   {
    "method": "POST",
    "path": "/hq/products/:p/push",
-   "any": true,
+   "perms": [
+    "Items",
+    "Items:Add",
+    "Items:Delete",
+    "Items:Edit",
+    "Items:View"
+   ],
    "screens": [
     "hq/products"
    ]
@@ -3822,7 +4091,13 @@
   {
    "method": "DELETE",
    "path": "/hq/products/:p",
-   "any": true,
+   "perms": [
+    "Items",
+    "Items:Add",
+    "Items:Delete",
+    "Items:Edit",
+    "Items:View"
+   ],
    "screens": [
     "hq/products"
    ]
@@ -3830,7 +4105,13 @@
   {
    "method": "GET",
    "path": "/hq/products/:p",
-   "any": true,
+   "perms": [
+    "Items",
+    "Items:Add",
+    "Items:Delete",
+    "Items:Edit",
+    "Items:View"
+   ],
    "screens": [
     "hq/products"
    ]
@@ -3838,7 +4119,13 @@
   {
    "method": "PUT",
    "path": "/hq/products/:p",
-   "any": true,
+   "perms": [
+    "Items",
+    "Items:Add",
+    "Items:Delete",
+    "Items:Edit",
+    "Items:View"
+   ],
    "screens": [
     "hq/products"
    ]
@@ -3846,7 +4133,13 @@
   {
    "method": "GET",
    "path": "/hq/products",
-   "any": true,
+   "perms": [
+    "Items",
+    "Items:Add",
+    "Items:Delete",
+    "Items:Edit",
+    "Items:View"
+   ],
    "screens": [
     "hq/products"
    ]
@@ -3854,7 +4147,13 @@
   {
    "method": "POST",
    "path": "/hq/products",
-   "any": true,
+   "perms": [
+    "Items",
+    "Items:Add",
+    "Items:Delete",
+    "Items:Edit",
+    "Items:View"
+   ],
    "screens": [
     "hq/products"
    ]
@@ -3864,6 +4163,9 @@
    "path": "/hq/purchases/:p/branch-reject-all",
    "perms": [
     "GRN",
+    "IncomingStock:Add",
+    "IncomingStock:Delete",
+    "IncomingStock:Edit",
     "IncomingStock:View",
     "Inventory:View",
     "SIV",
@@ -3876,7 +4178,13 @@
   {
    "method": "PUT",
    "path": "/hq/purchases/:p/cancel",
-   "any": true,
+   "perms": [
+    "HQPurchases",
+    "HQPurchases:Add",
+    "HQPurchases:Delete",
+    "HQPurchases:Edit",
+    "HQPurchases:View"
+   ],
    "screens": [
     "hq/purchases"
    ]
@@ -3884,7 +4192,13 @@
   {
    "method": "DELETE",
    "path": "/hq/purchases/:p",
-   "any": true,
+   "perms": [
+    "HQPurchases",
+    "HQPurchases:Add",
+    "HQPurchases:Delete",
+    "HQPurchases:Edit",
+    "HQPurchases:View"
+   ],
    "screens": [
     "hq/purchases"
    ]
@@ -3892,7 +4206,13 @@
   {
    "method": "GET",
    "path": "/hq/purchases/:p",
-   "any": true,
+   "perms": [
+    "HQPurchases",
+    "HQPurchases:Add",
+    "HQPurchases:Delete",
+    "HQPurchases:Edit",
+    "HQPurchases:View"
+   ],
    "screens": [
     "hq/purchases"
    ]
@@ -3900,7 +4220,13 @@
   {
    "method": "PUT",
    "path": "/hq/purchases/:p",
-   "any": true,
+   "perms": [
+    "HQPurchases",
+    "HQPurchases:Add",
+    "HQPurchases:Delete",
+    "HQPurchases:Edit",
+    "HQPurchases:View"
+   ],
    "screens": [
     "hq/purchases"
    ]
@@ -3910,6 +4236,9 @@
    "path": "/hq/purchases/incoming",
    "perms": [
     "GRN",
+    "IncomingStock:Add",
+    "IncomingStock:Delete",
+    "IncomingStock:Edit",
     "IncomingStock:View",
     "Inventory:View",
     "SIV",
@@ -3922,7 +4251,13 @@
   {
    "method": "PUT",
    "path": "/hq/purchases/items/:p/cancel",
-   "any": true,
+   "perms": [
+    "HQPurchases",
+    "HQPurchases:Add",
+    "HQPurchases:Delete",
+    "HQPurchases:Edit",
+    "HQPurchases:View"
+   ],
    "screens": [
     "hq/purchases"
    ]
@@ -3930,7 +4265,13 @@
   {
    "method": "GET",
    "path": "/hq/purchases/last-price",
-   "any": true,
+   "perms": [
+    "HQPurchases",
+    "HQPurchases:Add",
+    "HQPurchases:Delete",
+    "HQPurchases:Edit",
+    "HQPurchases:View"
+   ],
    "screens": [
     "hq/purchases"
    ]
@@ -3938,7 +4279,18 @@
   {
    "method": "GET",
    "path": "/hq/purchases/trace",
-   "any": true,
+   "perms": [
+    "HQGrnArchive",
+    "HQGrnArchive:Add",
+    "HQGrnArchive:Delete",
+    "HQGrnArchive:Edit",
+    "HQGrnArchive:View",
+    "HQPurchases",
+    "HQPurchases:Add",
+    "HQPurchases:Delete",
+    "HQPurchases:Edit",
+    "HQPurchases:View"
+   ],
    "screens": [
     "hq/grn-archive",
     "hq/purchases"
@@ -3947,7 +4299,13 @@
   {
    "method": "GET",
    "path": "/hq/purchases",
-   "any": true,
+   "perms": [
+    "HQPurchases",
+    "HQPurchases:Add",
+    "HQPurchases:Delete",
+    "HQPurchases:Edit",
+    "HQPurchases:View"
+   ],
    "screens": [
     "hq/purchases"
    ]
@@ -3955,7 +4313,13 @@
   {
    "method": "POST",
    "path": "/hq/purchases",
-   "any": true,
+   "perms": [
+    "HQPurchases",
+    "HQPurchases:Add",
+    "HQPurchases:Delete",
+    "HQPurchases:Edit",
+    "HQPurchases:View"
+   ],
    "screens": [
     "hq/purchases"
    ]
@@ -3963,7 +4327,13 @@
   {
    "method": "GET",
    "path": "/hq/route-sales",
-   "any": true,
+   "perms": [
+    "HQSalesReport",
+    "HQSalesReport:Add",
+    "HQSalesReport:Delete",
+    "HQSalesReport:Edit",
+    "HQSalesReport:View"
+   ],
    "screens": [
     "hq/route-sales"
    ]
@@ -3971,7 +4341,13 @@
   {
    "method": "GET",
    "path": "/hq/sales-report",
-   "any": true,
+   "perms": [
+    "HQSalesReport",
+    "HQSalesReport:Add",
+    "HQSalesReport:Delete",
+    "HQSalesReport:Edit",
+    "HQSalesReport:View"
+   ],
    "screens": [
     "hq/sales-report"
    ]
@@ -4021,7 +4397,13 @@
   {
    "method": "POST",
    "path": "/hq/suppliers/:p/payments",
-   "any": true,
+   "perms": [
+    "HQSuppliers",
+    "HQSuppliers:Add",
+    "HQSuppliers:Delete",
+    "HQSuppliers:Edit",
+    "HQSuppliers:View"
+   ],
    "screens": [
     "hq/suppliers"
    ]
@@ -4029,7 +4411,13 @@
   {
    "method": "DELETE",
    "path": "/hq/suppliers/:p",
-   "any": true,
+   "perms": [
+    "HQSuppliers",
+    "HQSuppliers:Add",
+    "HQSuppliers:Delete",
+    "HQSuppliers:Edit",
+    "HQSuppliers:View"
+   ],
    "screens": [
     "hq/suppliers"
    ]
@@ -4037,7 +4425,13 @@
   {
    "method": "GET",
    "path": "/hq/suppliers/:p",
-   "any": true,
+   "perms": [
+    "HQSuppliers",
+    "HQSuppliers:Add",
+    "HQSuppliers:Delete",
+    "HQSuppliers:Edit",
+    "HQSuppliers:View"
+   ],
    "screens": [
     "hq/suppliers"
    ]
@@ -4045,7 +4439,13 @@
   {
    "method": "PUT",
    "path": "/hq/suppliers/:p",
-   "any": true,
+   "perms": [
+    "HQSuppliers",
+    "HQSuppliers:Add",
+    "HQSuppliers:Delete",
+    "HQSuppliers:Edit",
+    "HQSuppliers:View"
+   ],
    "screens": [
     "hq/suppliers"
    ]
@@ -4053,7 +4453,13 @@
   {
    "method": "DELETE",
    "path": "/hq/suppliers/payments/:p",
-   "any": true,
+   "perms": [
+    "HQSuppliers",
+    "HQSuppliers:Add",
+    "HQSuppliers:Delete",
+    "HQSuppliers:Edit",
+    "HQSuppliers:View"
+   ],
    "screens": [
     "hq/suppliers"
    ]
@@ -4061,7 +4467,28 @@
   {
    "method": "GET",
    "path": "/hq/suppliers",
-   "any": true,
+   "perms": [
+    "Accounting",
+    "CreditNotes:Add",
+    "CreditNotes:Delete",
+    "CreditNotes:Edit",
+    "CreditNotes:View",
+    "HQGrnArchive",
+    "HQGrnArchive:Add",
+    "HQGrnArchive:Delete",
+    "HQGrnArchive:Edit",
+    "HQGrnArchive:View",
+    "HQPurchases",
+    "HQPurchases:Add",
+    "HQPurchases:Delete",
+    "HQPurchases:Edit",
+    "HQPurchases:View",
+    "HQSuppliers",
+    "HQSuppliers:Add",
+    "HQSuppliers:Delete",
+    "HQSuppliers:Edit",
+    "HQSuppliers:View"
+   ],
    "screens": [
     "accounting/credit-notes",
     "hq/grn-archive",
@@ -4072,7 +4499,18 @@
   {
    "method": "POST",
    "path": "/hq/suppliers",
-   "any": true,
+   "perms": [
+    "HQPurchases",
+    "HQPurchases:Add",
+    "HQPurchases:Delete",
+    "HQPurchases:Edit",
+    "HQPurchases:View",
+    "HQSuppliers",
+    "HQSuppliers:Add",
+    "HQSuppliers:Delete",
+    "HQSuppliers:Edit",
+    "HQSuppliers:View"
+   ],
    "screens": [
     "hq/purchases",
     "hq/suppliers"
@@ -4081,7 +4519,13 @@
   {
    "method": "PUT",
    "path": "/hq/variances/transfer/:p/resolve",
-   "any": true,
+   "perms": [
+    "HQVariances",
+    "HQVariances:Add",
+    "HQVariances:Delete",
+    "HQVariances:Edit",
+    "HQVariances:View"
+   ],
    "screens": [
     "hq/variances"
    ]
@@ -4089,7 +4533,13 @@
   {
    "method": "GET",
    "path": "/hq/variances",
-   "any": true,
+   "perms": [
+    "HQVariances",
+    "HQVariances:Add",
+    "HQVariances:Delete",
+    "HQVariances:Edit",
+    "HQVariances:View"
+   ],
    "screens": [
     "hq/variances"
    ]
@@ -5047,6 +5497,9 @@
    "path": "/inventory/sales/monthly-summary",
    "perms": [
     "Accounting",
+    "ProfitReport:Add",
+    "ProfitReport:Delete",
+    "ProfitReport:Edit",
     "ProfitReport:View",
     "Reports",
     "Sales",
@@ -5069,6 +5522,9 @@
     "CashBook:Delete",
     "CashBook:Edit",
     "CashBook:View",
+    "ProfitReport:Add",
+    "ProfitReport:Delete",
+    "ProfitReport:Edit",
     "ProfitReport:View"
    ],
    "screens": [
@@ -5116,6 +5572,9 @@
     "SIV",
     "Sales",
     "SalesInventory:View",
+    "SalesStockCard:Add",
+    "SalesStockCard:Delete",
+    "SalesStockCard:Edit",
     "SalesStockCard:View",
     "Stock",
     "StockAdjustment:Add",
@@ -5320,6 +5779,9 @@
     "SalesReport:Delete",
     "SalesReport:Edit",
     "SalesReport:View",
+    "SalesStockCard:Add",
+    "SalesStockCard:Delete",
+    "SalesStockCard:Edit",
     "SalesStockCard:View",
     "Stock"
    ],
@@ -6101,6 +6563,9 @@
    "path": "/products/bulk-update-prices",
    "perms": [
     "Items:Edit",
+    "QuickPrice:Add",
+    "QuickPrice:Delete",
+    "QuickPrice:Edit",
     "QuickPrice:View",
     "Stock"
    ],
@@ -6177,6 +6642,9 @@
    "path": "/products/opening-balances",
    "perms": [
     "Items:Edit",
+    "OpeningBalance:Add",
+    "OpeningBalance:Delete",
+    "OpeningBalance:Edit",
     "OpeningBalance:View",
     "Stock"
    ],
@@ -6189,6 +6657,9 @@
    "path": "/products/opening-balances",
    "perms": [
     "Items:Edit",
+    "OpeningBalance:Add",
+    "OpeningBalance:Delete",
+    "OpeningBalance:Edit",
     "OpeningBalance:View",
     "Stock"
    ],
@@ -7590,6 +8061,9 @@
    "method": "PUT",
    "path": "/transfers/:p/cancel",
    "perms": [
+    "BranchTransfers:Add",
+    "BranchTransfers:Delete",
+    "BranchTransfers:Edit",
     "BranchTransfers:View",
     "GRN",
     "Inventory:View",
@@ -7604,6 +8078,9 @@
    "method": "PUT",
    "path": "/transfers/:p/receive",
    "perms": [
+    "BranchTransfers:Add",
+    "BranchTransfers:Delete",
+    "BranchTransfers:Edit",
     "BranchTransfers:View",
     "GRN",
     "Inventory:View",
@@ -7618,6 +8095,9 @@
    "method": "GET",
    "path": "/transfers/incoming",
    "perms": [
+    "BranchTransfers:Add",
+    "BranchTransfers:Delete",
+    "BranchTransfers:Edit",
     "BranchTransfers:View",
     "GRN",
     "Inventory:View",
@@ -7632,6 +8112,9 @@
    "method": "GET",
    "path": "/transfers/outgoing",
    "perms": [
+    "BranchTransfers:Add",
+    "BranchTransfers:Delete",
+    "BranchTransfers:Edit",
     "BranchTransfers:View",
     "GRN",
     "Inventory:View",
@@ -7646,6 +8129,9 @@
    "method": "GET",
    "path": "/transfers/source-products",
    "perms": [
+    "BranchTransfers:Add",
+    "BranchTransfers:Delete",
+    "BranchTransfers:Edit",
     "BranchTransfers:View",
     "GRN",
     "Inventory:View",
@@ -7660,6 +8146,9 @@
    "method": "POST",
    "path": "/transfers",
    "perms": [
+    "BranchTransfers:Add",
+    "BranchTransfers:Delete",
+    "BranchTransfers:Edit",
     "BranchTransfers:View",
     "GRN",
     "Inventory:View",

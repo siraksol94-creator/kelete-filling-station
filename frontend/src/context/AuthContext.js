@@ -1,5 +1,5 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
-import { login as loginAPI } from '../services/api';
+import { login as loginAPI, getMe } from '../services/api';
 
 const AuthContext = createContext(null);
 
@@ -58,7 +58,36 @@ export const AuthProvider = ({ children }) => {
     if (savedUser && token) {
       setUser(JSON.parse(savedUser));
     }
-    setLoading(false);
+    if (!savedUser || !token) setLoading(false);
+  }, [token]);
+
+  // Rights changed on Users → Permissions reach a person who is already signed
+  // in: read again on opening, on coming back to the window, and every minute.
+  // (The server applies a change at once; this keeps the menu in step.)
+  useEffect(() => {
+    if (!token) return undefined;
+    let live = true;
+    const check = async () => {
+      try {
+        const { data } = await getMe();
+        if (!live || !data || !Array.isArray(data.permissions)) return;
+        setUser(prev => {
+          if (!prev) return prev;
+          if (prev.role === data.role && JSON.stringify(prev.permissions) === JSON.stringify(data.permissions)) return prev;
+          const next = { ...prev, role: data.role, permissions: data.permissions };
+          localStorage.setItem('user', JSON.stringify(next));
+          return next;
+        });
+      } catch { /* offline or an older server: keep what we have */ }
+    };
+    // Opening the app: wait for the current rights (a moment at most, for when
+    // there is no connection), so a page just given is not refused on old ones.
+    const ready = () => { if (live) setLoading(false); };
+    const giveUp = setTimeout(ready, 1500);
+    check().finally(ready);
+    const timer = setInterval(check, 60000);
+    window.addEventListener('focus', check);
+    return () => { live = false; clearTimeout(giveUp); clearInterval(timer); window.removeEventListener('focus', check); };
   }, [token]);
 
   const login = async (email, password, licenseKey) => {

@@ -98,6 +98,7 @@ api.interceptors.response.use(
 
 // Auth
 export const login = (data) => api.post('/auth/login', data);
+export const getMe = () => api.get('/auth/me');   // my role and rights as they are now
 export const register = (data) => api.post('/auth/register', data);
 export const registerFirst = (data) => api.post('/auth/register-first', data);
 export const verifyAdmin = (data) => api.post('/auth/verify-admin', data);

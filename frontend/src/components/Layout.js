@@ -1369,12 +1369,12 @@ const Layout = () => {
               inside it instead of as a flat top-level entry. Branch shows
               Customers (and legacy Suppliers when enabled); HQ shows HQ
               Suppliers. */}
-          {collapsed && hasPageAccess('Customers', 'AccountReceivables') && (
+          {collapsed && hasPageAccess('Customers', hq ? 'HQSuppliers' : 'AccountReceivables') && (
             <div className={`nav-item ${isGroupActive(['/suppliers-customers', '/accounting/account-receivables']) ? 'active' : ''}`} onClick={() => openFromRail('suppliersCustomers')} title="Customers" data-k-label="Customers">
               <FiUsers className="nav-icon" />
             </div>
           )}
-          {!collapsed && hasPageAccess('Customers', 'AccountReceivables') && (
+          {!collapsed && hasPageAccess('Customers', hq ? 'HQSuppliers' : 'AccountReceivables') && (
             <>
               <div className={`nav-group-header ${isGroupActive(['/suppliers-customers', '/hq/suppliers', '/accounting/account-receivables']) ? 'active' : ''}`} onClick={() => toggleGroup('suppliersCustomers')}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
