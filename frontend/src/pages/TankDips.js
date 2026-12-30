@@ -121,12 +121,11 @@ export default function TankDips({ embedded = false } = {}) {
             </span>
           </div>
           <div className="k-dip-legend" aria-label="What the variance colours mean">
-            <span className="k-fc-band k-fc-band-ok">Within 0.5%</span>
-            <span className="k-fc-band k-fc-band-watch k-fc-band-short">0.5–1% short</span>
-            <span className="k-fc-band k-fc-band-watch k-fc-band-over">0.5–1% over</span>
+            <span className="k-fc-band k-fc-band-watch k-fc-band-short">Within 1% short</span>
             <span className="k-fc-band k-fc-band-high k-fc-band-short">Over 1% short</span>
+            <span className="k-fc-band k-fc-band-watch k-fc-band-over">Within 1% over</span>
             <span className="k-fc-band k-fc-band-high k-fc-band-over">Over 1% over</span>
-            <span className="k-muted">short = less fuel than the book · over = more · the variance is always shown in full</span>
+            <span className="k-muted">short = less fuel than the book (red) · over = more (green) · the variance is always shown in full</span>
           </div>
           </div>
         </div>

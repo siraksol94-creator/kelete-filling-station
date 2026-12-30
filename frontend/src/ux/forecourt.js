@@ -57,9 +57,12 @@ export function dipBand(variance, bookLitres) {
   const base = Math.abs(num(bookLitres));
   const pct = base > 0 ? Math.abs(v) / base : (Math.abs(v) > 0 ? Infinity : 0);
   const level = pct <= DIP_BAND.ok ? 'ok' : pct <= DIP_BAND.watch ? 'watch' : 'high';
-  const dir = level === 'ok' ? null : v < 0 ? 'short' : 'over';
+  // Direction is sign-driven, independent of magnitude: short (less fuel
+  // than the book) is always shown in red, over (more fuel than the book)
+  // always in green. Only an exact zero has no direction.
+  const dir = v === 0 ? null : v < 0 ? 'short' : 'over';
   const bandLabel = level === 'ok' ? 'Within 0.5%' : level === 'watch' ? '0.5–1%' : 'Over 1%';
-  const label = level === 'ok' ? 'Within 0.5%'
+  const label = dir == null ? 'Balanced'
     : `${bandLabel} ${dir === 'short' ? 'short' : 'over'}`;
   return { level, pct, dir, label };
 }

@@ -731,16 +731,18 @@
 .k-fc-dialog-text { margin: 0 0 16px; font-size: 14px; color: #1e293b; line-height: 1.5; }
 .k-fc-icon-danger { background: #fef2f2 !important; color: #b91c1c !important; }
 .k-fc-band { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 800; white-space: nowrap; border: 1px solid; }
-.k-fc-band-ok { color: #14532d; background: #f0fdf4; border-color: #bbf7d0; }
-.k-fc-band-watch { color: #78350f; background: #fffbeb; border-color: #fde68a; }
-.k-fc-band-high { color: #7f1d1d; background: #fef2f2; border-color: #fecaca; }
-/* direction modifiers: short = less fuel than the book (loss → bright red,
-   because missing fuel is always the alarm case); over = more fuel than the
-   book (yellow, worth checking but not usually theft). */
+/* Zero variance (exactly balanced, no direction) stays neutral gray.
+   Everything else is colored by SIGN only: short = red, over = green.
+   Two shades per direction: bright (within 1%) vs solid (over 1%). */
+.k-fc-band-ok { color: #334155; background: #f1f5f9; border-color: #cbd5e1; }
+.k-fc-band-watch { color: #334155; background: #f1f5f9; border-color: #cbd5e1; }
+.k-fc-band-high { color: #334155; background: #f1f5f9; border-color: #cbd5e1; }
+.k-fc-band-ok.k-fc-band-short,
 .k-fc-band-watch.k-fc-band-short { color: #7f1d1d; background: #fecaca; border-color: #f87171; }
 .k-fc-band-high.k-fc-band-short  { color: #ffffff; background: #dc2626; border-color: #991b1b; }
-.k-fc-band-watch.k-fc-band-over  { color: #713f12; background: #fef3c7; border-color: #fde68a; }
-.k-fc-band-high.k-fc-band-over   { color: #713f12; background: #fde047; border-color: #ca8a04; }
+.k-fc-band-ok.k-fc-band-over,
+.k-fc-band-watch.k-fc-band-over  { color: #14532d; background: #bbf7d0; border-color: #4ade80; }
+.k-fc-band-high.k-fc-band-over   { color: #ffffff; background: #16a34a; border-color: #15803d; }
 .k-fc-num { font-variant-numeric: tabular-nums; }
 .k-page :is(td, th) { font-variant-numeric: tabular-nums; }
 .k-page button:focus-visible, .k-page input:focus-visible, .k-page select:focus-visible { outline: 3px solid #f59e0b; outline-offset: 1px; }
