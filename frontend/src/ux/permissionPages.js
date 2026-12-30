@@ -31,12 +31,19 @@ export const PAGE_GROUPS = [
     ],
   },
   {
-    // One "Fuel" right opens every fuel screen; the menu and the server check
-    // only this key. Deliveries and Pumps also ask for a supervisor role, and
-    // Fuel Grades stays with Administrators.
+    // 2026-12-30 — each fuel page has its own right. The old single "Fuel"
+    // right still opens all of them (AuthContext, middleware/permissions.js)
+    // and becomes these ticks when the person's permissions are next saved.
+    // Fuel Grades (prices) stays with Administrators.
     group: 'Fuel Station',
     pages: [
-      { key: 'Fuel', label: 'Fuel station (shifts, credit & 1Card sales, cash report, deliveries, tanks, pumps, fleet)', context: 'branch', forecourt: true },
+      { key: 'FuelShifts',     label: 'Attendant Shifts', context: 'branch', forecourt: true },
+      { key: 'FuelCredit',     label: 'Credit Sales',     context: 'branch', forecourt: true },
+      { key: 'FuelCard',       label: '1Card Sales',      context: 'branch', forecourt: true },
+      { key: 'FuelCashReport', label: 'Fuel Cash Report', context: 'branch', forecourt: true },
+      { key: 'FuelDeliveries', label: 'Fuel Deliveries (Managers and Supervisors only)', context: 'branch', forecourt: true },
+      { key: 'FuelTanks',      label: 'Tanks (dips, ledger, bin card)', context: 'branch', forecourt: true },
+      { key: 'FuelPumps',      label: 'Pumps & Nozzles (Managers and Supervisors only)', context: 'branch', forecourt: true },
     ],
   },
   {
@@ -207,6 +214,8 @@ export const filterGroupsForContext = (groups, isHq, { forecourt = true, dualCur
     }))
     .filter(g => g.pages.length > 0);
 
+export const FUEL_PAGES = ['FuelShifts', 'FuelCredit', 'FuelCard', 'FuelCashReport', 'FuelDeliveries', 'FuelTanks', 'FuelPumps'];
+
 // Expands old flat permissions (e.g. 'GRN', 'Accounting') to new 'Page:Action' format
 const LEGACY_EXPAND = {
   POS:        ['POS'],
@@ -221,14 +230,16 @@ const LEGACY_EXPAND = {
                'APConfirm', 'APCheck', 'APApprove', 'APPay', 'APPaid', 'APAll'],
   Suppliers:  ['Suppliers', 'HQSuppliers'],
   Customers:  ['Customers'],
-  Fuel:       ['Fuel'],
+  Fuel:       FUEL_PAGES,
   HR:         ['HR'],
 };
 
 export const expandOldPerms = (perms) => {
   const result = new Set();
   for (const perm of perms) {
-    if (perm.includes(':')) {
+    if (perm.startsWith('Fuel:')) {
+      FUEL_PAGES.forEach(page => result.add(`${page}:${perm.slice(5)}`));
+    } else if (perm.includes(':')) {
       result.add(perm);
     } else if (LEGACY_EXPAND[perm]) {
       LEGACY_EXPAND[perm].forEach(page =>

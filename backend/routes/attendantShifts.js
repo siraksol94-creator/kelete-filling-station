@@ -31,10 +31,17 @@ const syncConfig = require('../config/syncConfig');
 const { randomUUID } = require('crypto');
 
 // The till's shift picker is for supervisors, so POS rights alone let nobody
-// read the shifts: it takes the Fuel station right, or a supervisor's role.
+// read the shifts: it takes a right on a fuel page, or a supervisor's role.
 const shiftAuth = require('../middleware/auth');
 const canReadShifts = (req, res, next) => (shiftAuth.hasActiveRole(req, shiftAuth.SUPERVISOR_ROLES)
-  ? next() : shiftAuth.requirePagePerm('Fuel')(req, res, next));
+  ? next() : shiftAuth.requirePagePerm('Fuel', 'FuelShifts', 'FuelCredit', 'FuelCard', 'FuelCashReport', 'FuelDeliveries', 'FuelTanks', 'FuelPumps')(req, res, next));
+// 2026-12-30 — credit and 1Card tickets share an address but are two pages, each
+// with its own right.
+const { holdsPage } = require('../middleware/permissions');
+const mayTicket = (req, res, next, method) => (holdsPage(req, method === '1Card' ? 'FuelCard' : 'FuelCredit') ? next()
+  : res.status(403).json({ error: `You do not have permission for ${method === '1Card' ? '1Card' : 'credit'} tickets.`, code: 'PERMISSION_DENIED' }));
+const canAddTicket = (req, res, next) => mayTicket(req, res, next, String((req.body || {}).payment_method || 'Credit').trim());
+const canDeleteTicket = (req, res, next) => mayTicket(req, res, next, (db.prepare('SELECT payment_method FROM shift_credit_sales WHERE id = ?').get(req.params.cid) || {}).payment_method);
 router.get('/', auth, canReadShifts, (req, res) => {
   try {
     const { status, from, to } = req.query;
@@ -556,7 +563,7 @@ function nextOrderNumber(tenantId) {
   return `FUEL-${String(next).padStart(7, '0')}`;
 }
 
-router.post('/:id/credit-sales', auth, (req, res) => {
+router.post('/:id/credit-sales', auth, canAddTicket, (req, res) => {
   const tx = db.transaction(() => {
     const shift = db.prepare('SELECT * FROM attendant_shifts WHERE id = ?').get(req.params.id);
     if (!shift) throw new Error('Shift not found');
@@ -936,7 +943,7 @@ router.post('/:id/reopen', auth, (req, res) => {
   } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 });
 
-router.delete('/credit-sales/:cid', auth, (req, res) => {
+router.delete('/credit-sales/:cid', auth, canDeleteTicket, (req, res) => {
   const tx = db.transaction(() => {
     const cs = db.prepare('SELECT * FROM shift_credit_sales WHERE id = ?').get(req.params.cid);
     if (!cs) throw new Error('Not found');

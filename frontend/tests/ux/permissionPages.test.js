@@ -3,14 +3,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PAGE_GROUPS, filterGroupsForContext, expandOldPerms, pagesInRoutes, allPageGroups } from '../../src/ux/permissionPages';
+import { FUEL_PAGES, PAGE_GROUPS, filterGroupsForContext, expandOldPerms, pagesInRoutes, allPageGroups } from '../../src/ux/permissionPages';
 
 const keys = (isHq, opts) => filterGroupsForContext(PAGE_GROUPS, isHq, opts).flatMap((g) => g.pages.map((p) => p.key));
 
 test('fuel can be given at a fuel station, not at a shop or for head office', () => {
-  assert.ok(keys(false).includes('Fuel'));
-  assert.ok(!keys(false, { forecourt: false }).includes('Fuel'));
-  assert.ok(!keys(true).includes('Fuel'));
+  for (const k of FUEL_PAGES) {
+    assert.ok(keys(false).includes(k), k);
+    assert.ok(!keys(false, { forecourt: false }).includes(k), k);
+    assert.ok(!keys(true).includes(k), k);
+  }
+  assert.ok(!keys(false).includes('Fuel'), 'the old single right is not offered');
 });
 
 test('Currency Rates is listed only where two currencies are used', () => {
@@ -34,8 +37,9 @@ test('a switched-off page is listed only for someone who still has it', () => {
 
 test('old-style Fuel and HR rights are kept when permissions are opened and saved', () => {
   const all = (p) => ['View', 'Add', 'Edit', 'Delete'].map((a) => `${p}:${a}`);
-  assert.deepEqual(expandOldPerms(['Fuel', 'HR']), [...all('Fuel'), ...all('HR')]);
-  assert.deepEqual(expandOldPerms(['Fuel:View']), ['Fuel:View']);
+  assert.deepEqual(expandOldPerms(['Fuel', 'HR']), [...FUEL_PAGES.flatMap(all), ...all('HR')]);
+  assert.deepEqual(expandOldPerms(['Fuel:View']), FUEL_PAGES.map((p) => `${p}:View`), 'the old right becomes a tick on each page');
+  assert.deepEqual(expandOldPerms(['FuelTanks:View']), ['FuelTanks:View']);
 });
 
 const root = () => [process.cwd(), path.join(process.cwd(), 'frontend')].find((d) => fs.existsSync(path.join(d, 'src/App.js')));

@@ -7,6 +7,14 @@ const AuthContext = createContext(null);
 const LEGACY_MAP = {
   POS:              'POS',
   Fuel:             'Fuel',
+  // 2026-12-30 — one right per fuel page; the old single right opens them all.
+  FuelShifts:       'Fuel',
+  FuelCredit:       'Fuel',
+  FuelCard:         'Fuel',
+  FuelCashReport:   'Fuel',
+  FuelDeliveries:   'Fuel',
+  FuelTanks:        'Fuel',
+  FuelPumps:        'Fuel',
   SalesReport:      'Sales',
   SalesInventory:   'Sales',
   CashReport:       'Sales',
@@ -139,9 +147,10 @@ export const AuthProvider = ({ children }) => {
     if (perms.includes(key)) return true;
     // Backward compat: old flat perm implies all actions for that page
     if (key.includes(':')) {
-      const page = key.split(':')[0];
+      const [page, action] = key.split(':');
       const legacy = LEGACY_MAP[page];
       if (legacy && perms.includes(legacy)) return true;
+      if (legacy === 'Fuel' && perms.includes(`Fuel:${action}`)) return true;
     }
     return false;
   };

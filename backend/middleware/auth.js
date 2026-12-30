@@ -84,13 +84,14 @@ const readOnlyGuard = (req, res, next) => {
 // "<page>" or "<page>:Add"/"<page>:Edit" etc. Looks up perms from the
 // current tenant DB so a permission change takes effect immediately
 // without re-login (the JWT doesn't carry perms).
-function requirePagePerm(page) {
+// Several pages: a right on any one of them will do.
+function requirePagePerm(...pages) {
   return (req, res, next) => {
     try {
       if (!req.user) return res.status(401).json({ error: 'Access denied' });
       if (req.user.role === 'Administrator') return next();
       // Role name match — e.g. role='Cashier' satisfies the Cashier gate.
-      if (req.user.role === page) return next();
+      if (pages.includes(req.user.role)) return next();
       // Permission keyword match — admins grant 'Cashier:Add' etc via Users.
       const u = db.prepare('SELECT permissions FROM users WHERE id = ?').get(req.user.id);
       let perms = [];
@@ -102,10 +103,10 @@ function requirePagePerm(page) {
       // not. Latent on FxRates/Dispatch/Cashier before this; adding the
       // HQOverview gate would have made it visible.
       if (perms.includes('All') || perms.includes('Full Access')) return next();
-      if (perms.some(p => p === page || p === `${page}:Add` || p === `${page}:Edit` || p === `${page}:View` || p === `${page}:Delete`)) {
+      if (perms.some(p => pages.some(page => p === page || p === `${page}:Add` || p === `${page}:Edit` || p === `${page}:View` || p === `${page}:Delete`))) {
         return next();
       }
-      return res.status(403).json({ error: `${page} permission required` });
+      return res.status(403).json({ error: `${pages[0]} permission required` });
     } catch (e) {
       return res.status(500).json({ error: e.message });
     }

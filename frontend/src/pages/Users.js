@@ -213,7 +213,7 @@ const Users = () => {
       setBranchPermList([]);
     } else {
       setBranchAccessLevel('Custom');
-      setBranchPermList(Array.isArray(rule?.pages) ? [...rule.pages] : []);
+      setBranchPermList(expandOldPerms(Array.isArray(rule?.pages) ? rule.pages : []));
     }
     setPermModal(true);
   };
@@ -237,7 +237,7 @@ const Users = () => {
       setBranchPermList([]);
     } else {
       setBranchAccessLevel('Custom');
-      setBranchPermList(Array.isArray(rule?.pages) ? [...rule.pages] : []);
+      setBranchPermList(expandOldPerms(Array.isArray(rule?.pages) ? rule.pages : []));
     }
   };
 

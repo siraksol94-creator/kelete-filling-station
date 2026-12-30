@@ -21,7 +21,7 @@ import ChangePasswordModal from './ChangePasswordModal';
 import MenuFinder, { useMenuKeyboard } from '../ux/MenuFinder';
 import { numericColumns } from '../ux/tableModel';
 import { useSides } from '../ux/ScopeSwitch';
-import { badgeKindFor } from '../ux/viewScope';
+import { badgeKindFor, FUEL_PAGES } from '../ux/viewScope';
 import { branchKind, hasForecourt, KIND_LABEL } from '../ux/branchType';
 import { groupForPath, pushRecent, loadRecent, saveRecent } from '../ux/navModel';
 
@@ -65,9 +65,9 @@ const Layout = () => {
   // forecourt AND its shop; a shop has no fuel menu; head office never has fuel.
   // Sales and Store keep their own HQ / branch rules item by item, as before.
   const kind = branchKind({ hq, businessType });
-  // The Fuel Station menu needs a fuel station AND the person's "Fuel station"
-  // right (Administrators have it). A shop cashier never sees it.
-  const isFuelMode = hasForecourt(kind) && (isAllAccess() || hasPageAccess('Fuel'));
+  // The Fuel Station menu needs a fuel station AND a right on one of its pages
+  // (Administrators have them all). A shop cashier never sees it.
+  const isFuelMode = hasForecourt(kind) && (isAllAccess() || hasPageAccess(...FUEL_PAGES));
   // The label under the business name: where this person works (a shop
   // cashier at a fuel station reads "Shop").
   const sides = useSides();
@@ -907,28 +907,38 @@ const Layout = () => {
               </div>
               {openGroups.fuel && (
                 <div className="nav-children">
+                  {!hq && hasPageAccess('FuelShifts') && (
                   <div className={`nav-item ${isActive('/fuel/shifts') ? 'active' : ''}`} onClick={() => navigate('/fuel/shifts')}>
                     <FiClipboard className="nav-icon" /> <span>Attendant Shifts</span>
                   </div>
+                  )}
+                  {!hq && hasPageAccess('FuelCredit') && (
                   <div className={`nav-item ${isActive('/fuel/credit-sales') ? 'active' : ''}`} onClick={() => navigate('/fuel/credit-sales')}>
                     <FiCreditCard className="nav-icon" /> <span>Credit Sales</span>
                   </div>
+                  )}
+                  {!hq && hasPageAccess('FuelCard') && (
                   <div className={`nav-item ${isActive('/fuel/onecard-sales') ? 'active' : ''}`} onClick={() => navigate('/fuel/onecard-sales')}>
                     <FiCreditCard className="nav-icon" /> <span>1Card Sales</span>
                   </div>
+                  )}
+                  {!hq && hasPageAccess('FuelCashReport') && (
                   <div className={`nav-item ${isActive('/fuel/cash-report') ? 'active' : ''}`} onClick={() => navigate('/fuel/cash-report')}>
                     <FiDollarSign className="nav-icon" /> <span>Fuel Cash Report</span>
                   </div>
-                  {['Administrator', 'Manager', 'Supervisor'].includes(user?.role) && (
+                  )}
+                  {!hq && ['Administrator', 'Manager', 'Supervisor'].includes(user?.role) && hasPageAccess('FuelDeliveries') && (
                   <div className={`nav-item ${isActive('/fuel/deliveries') ? 'active' : ''}`} onClick={() => navigate('/fuel/deliveries')}>
                     <FiDownload className="nav-icon" /> <span>Fuel Deliveries</span>
                     {badges.fuel_deliveries_pending > 0 && <SidebarBadge n={badges.fuel_deliveries_pending} />}
                   </div>
                   )}
+                  {!hq && hasPageAccess('FuelTanks') && (
                   <div className={`nav-item ${isActive('/fuel/tanks') || isActive('/fuel/tank-dips') ? 'active' : ''}`} onClick={() => navigate('/fuel/tanks')}>
                     <FiHardDrive className="nav-icon" /> <span>Tanks</span>
                   </div>
-                  {['Administrator', 'Manager', 'Supervisor'].includes(user?.role) && (
+                  )}
+                  {!hq && ['Administrator', 'Manager', 'Supervisor'].includes(user?.role) && hasPageAccess('FuelPumps') && (
                   <div className={`nav-item ${isActive('/fuel/pumps') ? 'active' : ''}`} onClick={() => navigate('/fuel/pumps')}>
                     <FiSliders className="nav-icon" /> <span>Pumps &amp; Nozzles</span>
                   </div>
