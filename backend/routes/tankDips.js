@@ -175,6 +175,7 @@ router.get('/', auth, (req, res) => {
 // level, split proportionally across members by their current book).
 router.post('/', auth, (req, res) => {
   const tx = db.transaction(() => {
+    const businessTime = require('../config/businessTime');
     const { tank_id, tank_ids, shift_type, dip_date, measured_litres, notes = '' } = req.body;
     const ids = Array.isArray(tank_ids) && tank_ids.length > 0 ? tank_ids.map(Number) : (tank_id ? [Number(tank_id)] : []);
     if (ids.length === 0 || measured_litres == null) {
@@ -182,7 +183,8 @@ router.post('/', auth, (req, res) => {
     }
     const t = shift_type ? String(shift_type).toUpperCase() : null;
     if (t && !['DAY', 'NIGHT'].includes(t)) throw new Error('shift_type must be DAY or NIGHT');
-    const date = dip_date || require('../config/businessTime').businessDate();
+    const date = dip_date || businessTime.businessDate();
+    const today = businessTime.businessDate();
 
     if (t) {
       const approved = db.prepare('SELECT 1 FROM fuel_shift_approvals WHERE approval_date = DATE(?) AND shift_type = ?').get(date, t);
@@ -199,6 +201,27 @@ router.post('/', auth, (req, res) => {
       : 'SELECT id, posted_adjustment_id FROM tank_dips WHERE tank_id = ? AND dip_date = DATE(?) AND shift_type IS NULL';
     const existingParams = (tankId) => t ? [tankId, date, t] : [tankId, date];
 
+    // Rewind-the-ledger SQL: the historical book at the END of (date, shift).
+    // Mirrors the GET route logic. Movements with no ref (openings, manual
+    // adjustments, deliveries) on the same date are treated as inside the
+    // selected shift (not added back). dip_adjustment / reversal rows that
+    // belong to a LATER shift's dip ARE added back via tank_dips.shift_type.
+    const rewindStmt = db.prepare(`
+      SELECT COALESCE(SUM(m.litres), 0) AS after_litres
+        FROM tank_movements m
+        LEFT JOIN attendant_shifts s ON m.ref_table = 'attendant_shifts' AND m.ref_id = s.id
+        LEFT JOIN tank_dips d2        ON m.ref_table = 'tank_dips'        AND m.ref_id = d2.id
+       WHERE m.tank_id = ?
+         AND (
+           m.movement_date > ?
+           OR (
+             m.movement_date = ?
+             AND ? = 'DAY'
+             AND (s.shift_type = 'NIGHT' OR d2.shift_type = 'NIGHT')
+           )
+         )
+    `);
+
     // 2026-12-17 — editing a posted dip is now allowed: the save loop
     // reverses the prior adjustment and posts the new one, keeping the
     // ledger consistent. Shift approval still blocks edits (checked
@@ -208,8 +231,6 @@ router.post('/', auth, (req, res) => {
     for (const m of members) {
       const share = groupBook > 0 ? (Number(m.current_volume) / groupBook) : (1 / members.length);
       const measured = Number((totalMeasured * share).toFixed(4));
-      const book = Number(m.current_volume);
-      const variance = Number((measured - book).toFixed(2));
       const existing = db.prepare(existingSql).get(...existingParams(m.id));
       // 2026-12-17 — the Book column (tanks.current_volume) must move to
       // the measured value the moment the dip is saved, not wait for an
@@ -232,6 +253,21 @@ router.post('/', auth, (req, res) => {
           });
         }
       }
+      // Book snapshot: for a back-dated save we must use the HISTORICAL
+      // book (live − everything that happened after the shift), not the
+      // live current_volume. Otherwise variance = measured − today's book,
+      // and the ledger adjustment that follows wrongly inflates
+      // current_volume by the whole gap. We re-read live_volume AFTER any
+      // reversal so the rewind is consistent within this transaction.
+      const live = Number(db.prepare('SELECT current_volume FROM tanks WHERE id = ?').get(m.id).current_volume || 0);
+      let book;
+      if (!date || date >= today) {
+        book = live;
+      } else {
+        const { after_litres } = rewindStmt.get(m.id, date, date, t || 'DAY');
+        book = Number((live - Number(after_litres || 0)).toFixed(4));
+      }
+      const variance = Number((measured - book).toFixed(2));
       let movId = null;
       if (variance !== 0) {
         movId = recordTankMovement(db, {
