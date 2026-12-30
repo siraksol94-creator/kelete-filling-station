@@ -4,6 +4,7 @@ import { FiPlus, FiTrash2, FiX, FiCreditCard, FiFilter, FiPrinter, FiCheckCircle
 import { getAllTickets, addShiftCreditSale, deleteShiftCreditSale, getShifts, getNozzles } from '../services/fuelApi';
 import { getCustomers, getSettings, getSuppliers, getUsers } from '../services/api';
 import { fuelSuppliers } from '../ux/supplierRules';
+import { typeLitres, typeAmount, setPrice, setGrade } from '../ux/litresMoney';
 import { S } from './fuelStyles';
 import { printTicket, printTicketList } from './ticketPrint';
 import keleteLogo from '../assets/kelete-logo.png';
@@ -31,7 +32,7 @@ export function TicketsPage({ method }) {
   const logoUrl = useMemo(() => new URL(keleteLogo, window.location.origin).href, []);
   const [filter, setFilter] = useState({ from: today(), to: today(), customer_id: '', attendant_user_id: '' });
   const [showForm, setShowForm] = useState(false);
-  const emptyForm = { shift_id: '', customer_id: '', customer_name: '', card_number: '', supplier_id: '', vehicle_registration: '', fuel_grade_id: '', litres: '', price_per_litre: '', receipt_number: '' };
+  const emptyForm = { shift_id: '', customer_id: '', customer_name: '', card_number: '', supplier_id: '', vehicle_registration: '', fuel_grade_id: '', litres: '', amount: '', typed: 'litres', price_per_litre: '', receipt_number: '' };
   const [form, setForm] = useState(emptyForm);
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
@@ -96,11 +97,14 @@ export function TicketsPage({ method }) {
   // 2026-12-30 — picked by sync_id: a station's supplier and HQ's can share a number.
   const supplierKey = (s) => s.sync_id || String(s.id);
   const pickedSupplier = isCard ? suppliers.find(s => supplierKey(s) === form.supplier_id) || null : null;
+  // Litres or money: the one typed stays, the other is worked out from the price.
   const submit = async (e) => {
     e.preventDefault(); setErr(''); setSaving(true);
     try {
       if (!form.shift_id) throw new Error('Pick an open shift / attendant');
       if (isCard && !form.supplier_id) throw new Error('Pick the fuel-card supplier (Engen, Puma, …)');
+      if (!(Number(form.price_per_litre) > 0)) throw new Error('Pick the grade, or enter the price per litre.');
+      if (!(Number(form.litres) > 0) || !(Number(form.amount) > 0)) throw new Error('Enter the litres or the amount.');
       // 2026-12-18 — resolve customer_id from the typed name as a fallback
       // if onChange missed the match (trailing whitespace, case, or a race
       // where the customers list loaded after the name was typed). Without
@@ -125,6 +129,7 @@ export function TicketsPage({ method }) {
         fuel_grade_id: form.fuel_grade_id || null,
         litres: Number(form.litres),
         price_per_litre: Number(form.price_per_litre || 0),
+        amount: Number(form.amount),
         receipt_number: form.receipt_number || '',
       });
       // Enrich the backend row with the human labels we already have in
@@ -341,19 +346,17 @@ export function TicketsPage({ method }) {
                   <input value={form.receipt_number} onChange={e => setForm({ ...form, receipt_number: e.target.value })} style={S.input} />
                 </label>
                 <label style={S.lbl}>Grade
-                  <select value={form.fuel_grade_id} onChange={e => {
-                    const nz = grades.find(g => Number(g.grade_id) === Number(e.target.value));
-                    setForm({ ...form, fuel_grade_id: e.target.value, price_per_litre: nz?.price_per_litre || form.price_per_litre });
-                  }} style={S.input}>
+                  <select value={form.fuel_grade_id} onChange={e => { const id = e.target.value; setForm(c => setGrade(c, id, grades.find(g => Number(g.grade_id) === Number(id))?.price_per_litre)); }} style={S.input}>
                     <option value="">—</option>
                     {grades.map(g => <option key={g.grade_id} value={g.grade_id}>{g.grade_name}</option>)}
                   </select>
                 </label>
-                <label style={S.lbl}>Litres *<NumberField value={form.litres} onChange={v => setForm({ ...form, litres: v })} required style={S.input} suffix="L" /></label>
-                <label style={S.lbl}>Price per litre<NumberField decimals={4} value={form.price_per_litre} onChange={v => setForm({ ...form, price_per_litre: v })} style={S.input} prefix="K" suffix="/L" /></label>
-                <label style={S.lbl}>Amount<input value={fmtK(Number(form.litres || 0) * Number(form.price_per_litre || 0))} readOnly style={{ ...S.input, background: '#f1f5f9', fontWeight: 800 }} /></label>
+                <label style={S.lbl}>Litres *<NumberField value={form.litres} onChange={v => setForm(c => typeLitres(c, v))} style={S.input} suffix="L" /></label>
+                <label style={S.lbl}>Price per litre<NumberField decimals={4} value={form.price_per_litre} onChange={v => setForm(c => setPrice(c, v))} style={S.input} prefix="K" suffix="/L" /></label>
+                <label style={S.lbl}>Amount *<NumberField value={form.amount} onChange={v => setForm(c => typeAmount(c, v))} style={{ ...S.input, fontWeight: 800 }} prefix="K" /></label>
+                <div className="k-muted" style={{ gridColumn: '1 / -1', fontSize: 12.5 }}>Type the litres or the amount. The other fills in from the price.</div>
                 {(() => {
-                  const amt = Number(form.litres || 0) * Number(form.price_per_litre || 0);
+                  const amt = Number(form.amount || 0);
                   const cust = !isCard ? customers.find((c) => String(c.id) === String(form.customer_id)) : null;
                   const cu = cust ? creditUse(cust, amt) : null;
                   return (

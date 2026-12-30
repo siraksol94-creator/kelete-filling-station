@@ -581,6 +581,10 @@ router.post('/:id/credit-sales', auth, canAddTicket, (req, res) => {
     const ppl = Number(price_per_litre) || 0;
     const qty = Number(litres);
     const amt = amount != null ? Number(amount) : Number((qty * ppl).toFixed(2));
+    // Typed as money: the litres are rounded to 2 decimals, so allow that much.
+    if (method === '1Card' && amount != null && !(amt > 0 && Math.abs(qty * ppl - amt) <= ppl * 0.005 + 0.011)) {
+      throw Object.assign(new Error(`${qty} litres at K${ppl} does not come to K${amt.toFixed(2)}.`), { status: 400 });
+    }
 
     // Resolve the standard customer row (sync_id is what Account Receivables
     // joins on). Local id-lookup first; if the customer lives at a sibling

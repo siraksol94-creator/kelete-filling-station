@@ -1,5 +1,5 @@
 // 2026-12-30 — one right per fuel page. The old single "Fuel" right still
-// opens them all.
+// opens them all. And a 1Card ticket can be typed as money.
 // Throwaway databases; invented names.
 const { setupEnv } = require('./helpers/harness');
 setupEnv();
@@ -59,4 +59,13 @@ test('someone with the old single Fuel right loses nothing', async () => {
     for (const m of ['Credit', '1Card']) assert.equal((await add(who, m)).status, 201, `${who} ${m}`);
   }
   assert.equal((await as('old', 'GET', '/api/attendant-shifts')).status, 200);
+});
+
+test('1Card by money: the money is kept exactly; figures that do not agree are refused', async () => {
+  // K500 at K27.35 is 18.28 L, which alone would come to K499.96
+  const r = await add('card', '1Card', { litres: 18.28, price_per_litre: 27.35, amount: 500 });
+  assert.equal(r.status, 201, r.text);
+  assert.equal(r.body.amount, 500);
+  assert.equal(app.db.prepare('SELECT amount FROM ap_payments WHERE id = ?').get(r.body.linked_ap_payment_id).amount, 500);
+  for (const amount of [600, 0, -5]) assert.equal((await add('card', '1Card', { litres: 18.28, price_per_litre: 27.35, amount })).status, 400, String(amount));
 });
