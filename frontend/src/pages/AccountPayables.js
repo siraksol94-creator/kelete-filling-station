@@ -229,7 +229,7 @@ const AccountPayables = () => {
     let opening = 0;
     for (const r of rows) {
       const d = String(r.date || '').slice(0, 10);
-      if (stmtFrom && d >= stmtFrom) break;
+      if (!stmtFrom || d >= stmtFrom) break;   // all time: nothing comes before it
       opening += r.debit - r.credit;
     }
     let running = opening;
@@ -782,9 +782,8 @@ const AccountPayables = () => {
                 let opening = 0;
                 for (const r of rows) {
                   const d = String(r.date || '').slice(0, 10);
-                  if (stmtFrom && d >= stmtFrom) break;
+                  if (!stmtFrom || d >= stmtFrom) break;   // all time: nothing comes before it
                   opening += r.debit - r.credit;
-                  if (stmtFrom && d < stmtFrom) continue;
                 }
                 let running = opening;
                 const walked = visible.map(r => { running += r.debit - r.credit; return { ...r, balance: running }; });
