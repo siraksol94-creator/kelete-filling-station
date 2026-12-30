@@ -990,6 +990,12 @@ export const hrCancelDebtPayment = (receiptSync) => api.delete(`/hr/debt-payment
 export const hrAdvances = () => api.get('/hr/advances');
 export const hrAddAdvance = (data) => api.post('/hr/advances', data);
 export const hrDeleteAdvance = (syncId) => api.delete(`/hr/advances/${encodeURIComponent(syncId)}`);
+// Gratuity on fixed contracts: HR asks, HQ approves, Accounts enters the tax and pays.
+export const hrGratuity = () => api.get('/hr/gratuity');
+export const hrAskGratuity = (data) => api.post('/hr/gratuity', data);
+export const hrDeleteGratuity = (syncId) => api.delete(`/hr/gratuity/${encodeURIComponent(syncId)}`);
+// what: approve | pay | tax | decline | undo
+export const hqGratuity = (slug, syncId, what, data) => api.post(`/hq/payroll/gratuities/${encodeURIComponent(slug)}/${encodeURIComponent(syncId)}/${what}`, data);
 export const hrLeave = (year) => api.get('/hr/leave', { params: year ? { year } : {} });
 export const hrAddLeave = (data) => api.post('/hr/leave', data);
 export const hrDeleteLeave = (syncId) => api.delete(`/hr/leave/${encodeURIComponent(syncId)}`);

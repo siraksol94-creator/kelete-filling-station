@@ -17,6 +17,7 @@ import { businessToday } from '../utils/businessDate';
 import { periodLabel, shiftPeriod, kwacha, fullPayrollHtml, payslipsHtml, bankListHtml, stamp, suggestAbsence, dayLabel, daysAway } from '../ux/hrModel';
 import PayrollTable, { PayrollTotals } from '../components/hr/PayrollTable';
 import Attendance from '../components/hr/Attendance';
+import HqGratuity from '../components/hr/HqGratuity';
 import PayProgress from '../components/hr/PayProgress';
 import PrintPreview from '../components/hr/PrintPreview';
 import HR from './HR';
@@ -32,6 +33,7 @@ const Badge = ({ state }) => <span className={`k-hr-badge ${STATE[state][1]}`} s
 // One worker, to look at. The branch HR changes these details.
 function Worker({ w, days, line, period, onSlip, onClose }) {
   const facts = [['Employee ID', w.employee_code], ['Phone', w.phone], ['NRC', w.nrc], ['Started', w.start_date && dayLabel(w.start_date)],
+    ...(w.contract_type === 'Fixed' ? [['Fixed contract', `${dayLabel(w.contract_start)} to ${dayLabel(w.contract_end)}`], ['Gratuity', `${w.gratuity_percent}%, paid ${w.gratuity_when === 'Yearly' ? 'every year' : 'at the end'}`]] : []),
     ['NAPSA number', w.napsa_no], ['NHIMA number', w.nhima_no], ['TPIN', w.tpin], ['Bank', [w.bank_name, w.bank_account].filter(Boolean).join(', ')]];
   const money = line && [['Basic salary', line.basic], ['Allowances, extra pay', line.additions], ...(line.absence > 0 ? [['Absence deducted', -line.absence]] : []), ['Gross pay', line.gross],
     ['NAPSA', -line.napsa], ['NHIMA', -line.nhima], ['PAYE', -line.paye], ['Shortages', -((line.shortages || 0) + (line.shortage_plan || 0))], ['Advances, other', -((line.advance || 0) + (line.other_deductions || 0))]];
@@ -177,6 +179,7 @@ export default function HqPayroll() {
   const waiting = (list?.branches || []).filter((b) => b.state === 'waiting').length;
   const toPay = (list?.branches || []).filter((b) => b.state === 'accounts').length;
   const asked = list?.advances?.length || 0;
+  const gratuityWaiting = (list?.gratuities || []).filter((g) => g.status !== 'Paid').length;
   const business = one?.branch?.name;
 
   // Head Office's own staff: the ordinary HR page.
@@ -214,7 +217,7 @@ export default function HqPayroll() {
         {dialog}
         <PageHero icon={<FiUsers />} title="HR & Payroll" subtitle="Click a branch to see its workers, check its payroll, approve it and pay." />
         <div className="k-hr-bar">{month}
-          {list?.branches && seesBranches && <span className="k-sup-sub">{[waiting ? `${waiting} ${waiting === 1 ? 'payroll' : 'payrolls'} waiting for approval` : null, toPay ? `${toPay} for Accounts to pay` : null, !waiting && !toPay ? 'No payroll is waiting' : null, asked ? `${asked} ${asked === 1 ? 'advance' : 'advances'} waiting` : null].filter(Boolean).join(' · ')}</span>}
+          {list?.branches && seesBranches && <span className="k-sup-sub">{[waiting ? `${waiting} ${waiting === 1 ? 'payroll' : 'payrolls'} waiting for approval` : null, toPay ? `${toPay} for Accounts to pay` : null, !waiting && !toPay ? 'No payroll is waiting' : null, asked ? `${asked} ${asked === 1 ? 'advance' : 'advances'} waiting` : null, gratuityWaiting ? `${gratuityWaiting} ${gratuityWaiting === 1 ? 'gratuity' : 'gratuities'} waiting` : null].filter(Boolean).join(' · ')}</span>}
         </div>
         {list?.error && <p className="k-hr-error" role="alert">{list.error}</p>}
         {!list ? <div className="k-sup-empty">Loading…</div> : (
@@ -239,10 +242,11 @@ export default function HqPayroll() {
   // ── One branch ────────────────────────────────────────────────────────────
   const adv = (l) => (l || []).filter((a) => a.branch_slug === slug);
   const askedHere = adv(list?.advances).filter((a) => a.status === 'Requested'), advToPay = adv(list?.advances).filter((a) => a.status === 'ToPay'), paidHere = adv(list?.paid_advances);
+  const gratuities = adv(list?.gratuities), gratuityOpen = gratuities.filter((g) => g.status !== 'Paid').length;
   const lineOf = (id) => one?.lines?.find((l) => l.staff_sync_id === id);
   const daysOf = (id) => one?.attendance?.rows.find((r) => r.staff_sync_id === id)?.totals;
   const workers = one?.staff ? [...one.staff].sort((a, b) => (b.status === 'Active') - (a.status === 'Active') || a.name.localeCompare(b.name)) : [];
-  const canPay = mayPay && one && (one.state === 'accounts' || advToPay.length > 0 || (one.state === 'approved' && one.remittances.kinds.some((k) => !k.paid && k.total > 0)));
+  const canPay = mayPay && one && (one.state === 'accounts' || advToPay.length > 0 || gratuities.some((g) => g.status === 'ToPay' || (g.tax > 0 && !g.tax_pv_number)) || (one.state === 'approved' && one.remittances.kinds.some((k) => !k.paid && k.total > 0)));
   const slip = (l) => setPreview({ title: `Payslip · ${l.name}`, html: payslipsHtml([l], { business, period, staff: one.staff, final: !!l.paid }) });
   return (
     <div className="page-content k-hr">
@@ -258,11 +262,11 @@ export default function HqPayroll() {
         <>
           <div className="k-hr-bar">
             <div className="k-sup-chips" role="tablist" aria-label={business}>
-              {[['payroll', 'Payroll'], ['workers', `Workers (${workers.filter((w) => w.status === 'Active').length})`], ['attendance', 'Attendance'], ['advances', `Advances${askedHere.length + advToPay.length ? ` (${askedHere.length + advToPay.length} waiting)` : ''}`]].map(([k, label]) => (
+              {[['payroll', 'Payroll'], ['workers', `Workers (${workers.filter((w) => w.status === 'Active').length})`], ['attendance', 'Attendance'], ['advances', `Advances${askedHere.length + advToPay.length ? ` (${askedHere.length + advToPay.length} waiting)` : ''}`], ['gratuity', `Gratuity${gratuityOpen ? ` (${gratuityOpen} waiting)` : ''}`]].map(([k, label]) => (
                 <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>
               ))}
             </div>
-            {canPay && ['payroll', 'advances'].includes(tab) && payFrom}
+            {canPay && ['payroll', 'advances', 'gratuity'].includes(tab) && payFrom}
           </div>
 
           {tab === 'payroll' && (
@@ -332,6 +336,8 @@ export default function HqPayroll() {
           ))}
 
           {tab === 'attendance' && <Attendance data={one.attendance} business={business} />}
+
+          {tab === 'gratuity' && <HqGratuity rows={gratuities} ownBook={ownBook} mayDecide={mayDecide} mayPay={mayPay} isAdmin={isAdmin} busy={busy} run={run} ui={ui} from={from} fromLabel={fromLabel} date={date} />}
 
           {tab === 'advances' && (
             <>

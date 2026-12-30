@@ -1955,3 +1955,8 @@
 .k-hr-branch { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; font-size: 14px; color: var(--k-accent); cursor: pointer; text-align: left; }
 .k-hr-branch:hover { text-decoration: underline; }
 .page-content.k-hr .table-container { max-width: 100%; overflow-x: auto; }   /* wide tables scroll inside their box, not the page */
+
+/* The contract part of the staff form (components/hr/ContractFields.js). */
+.k-hr-contract { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 0; padding: 10px 12px 12px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; min-width: 0; }
+.k-hr-contract legend { padding: 0 6px; font-size: 12px; font-weight: 700; color: #0f172a; }
+.k-hr-contract .k-hr-wide { grid-column: 1 / -1; margin: 0; }

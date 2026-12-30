@@ -36,7 +36,7 @@ function portFree() {
   }
   if (process.argv.includes('--reset')) fs.rmSync(DIR, { recursive: true, force: true });
   // Demo data made by an older version is made again.
-  const DATA_VERSION = 'accounts-2', ready = path.join(DIR, 'ready');
+  const DATA_VERSION = 'gratuity-1', ready = path.join(DIR, 'ready');
   const fresh = !fs.existsSync(ready) || fs.readFileSync(ready, 'utf8') !== DATA_VERSION;
   if (fresh) fs.rmSync(DIR, { recursive: true, force: true });   // half-made last time
   fs.mkdirSync(DIR, { recursive: true });
@@ -121,6 +121,13 @@ async function seed(hq, branch) {
     mary: staff(mary, 'Mary Phiri', 'Branch HR', 6500, 800), joseph: staff(joseph, 'Joseph Banda', 'Pump attendant', 3500, 600),
     grace: staff(grace, 'Grace Mwale', 'Pump attendant', 3500, 600), peter: staff(peter, 'Peter Zulu', 'Cashier', 4200, 500), daniel: staff(null, 'Daniel Sakala', 'Guard', 2500, 300),
   };
+  // Fixed contracts: Daniel's 2 years ended last month, so his gratuity is due;
+  // Peter's is paid every year and still building up.
+  const month = (n) => { const [y, m] = period.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7); };
+  const lastDay = (n) => new Date(Date.parse(`${month(n + 1)}-01T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+  const contract = branch.prepare(`UPDATE hr_staff SET contract_type = 'Fixed', start_date = ?, contract_start = ?, contract_end = ?, gratuity_when = ?, gratuity_basic_before = ?, gratuity_before_to = ? WHERE sync_id = ?`);
+  contract.run(`${month(-24)}-01`, `${month(-24)}-01`, lastDay(-1), 'End', 60000, month(-1), s.daniel);
+  contract.run(`${month(-5)}-01`, `${month(-5)}-01`, lastDay(18), 'Yearly', 21000, month(-1), s.peter);
   // Up to yesterday: pump shifts for the attendants, hand marks for the rest,
   // Sundays off. Today is left for you to mark.
   const mark = branch.prepare(`INSERT INTO hr_attendance (staff_sync_id, date, status, marked_by, sync_id, tenant_id, synced, created_at, updated_at) VALUES (?,?,?,'Mary Phiri',?, 'demo-lumumba', 0, datetime('now'), datetime('now'))`);

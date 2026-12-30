@@ -16,6 +16,7 @@
 //   POST /api/hq/payroll/:slug/:period/absence         approve / remove one
 //   POST /api/hq/payroll/:slug/:period/remit[/undo]
 //   POST /api/hq/payroll/advances/:slug/:sync/approve|pay|decline|undo
+//   POST /api/hq/payroll/gratuities/:slug/:sync/approve|pay|tax|decline|undo
 //
 // HRApprove decides, HRPay (Accounts) pays; Administrators do both. "View" alone
 // may look, the rest needs Add or Edit; undoing a payment is for Administrators.
@@ -26,9 +27,10 @@ const { businessDate } = require('../config/businessTime');
 const { listTenants } = require('../config/masterDb');
 const { getTenantDb } = require('../config/tenantDb');
 const { payroll, latestSubmission, withAbsence, totalsOf, safeJson, ABSENCE_KIND, monthBounds, r2 } = require('../services/hrPayroll');
-const { postVoucher, cancelVoucher, salaryDescription, remittanceDescription, method } = require('../services/hrCashBook');
+const { postVoucher, cancelVoucher, salaryDescription, remittanceDescription, method, K } = require('../services/hrCashBook');
 const flow = require('../services/hrPayrollFlow');
 const attendance = require('../services/hrAttendance');
+const { changedSince, paidUsing, paidMessage } = require('../services/hrGratuity');
 const { overdraw } = require('./hr');
 
 const fail = (res, status, error, code) => res.status(status).json(code ? { error, code } : { error });
@@ -80,6 +82,13 @@ function paidAdvances(b, period) {
       OR EXISTS (SELECT 1 FROM hr_debt_payments p WHERE p.source_key = 'advance:' || a.sync_id AND p.deleted_at IS NULL) AS repaying
     FROM hr_advances a LEFT JOIN hr_staff s ON s.sync_id = a.staff_sync_id
     WHERE a.deleted_at IS NULL AND a.status = 'Approved' AND a.paid_book = 'hq' AND substr(a.date, 1, 7) = ? ORDER BY a.date DESC, a.id DESC`).all(period).map((a) => ({ ...a, branch_slug: b.slug, branch_name: b.name }));
+}
+
+// Gratuities asked for or with Accounts, and those paid in this month or whose tax is still to be paid over.
+function gratuitiesOf(b, period) {
+  return b.bdb.prepare(`SELECT g.*, s.name, s.job_title FROM hr_gratuities g LEFT JOIN hr_staff s ON s.sync_id = g.staff_sync_id
+    WHERE g.deleted_at IS NULL AND (g.status IN ('Requested', 'ToPay') OR (g.status = 'Paid' AND (substr(g.pay_date, 1, 7) = ? OR (g.tax > 0 AND g.tax_pv_sync_id IS NULL))))
+    ORDER BY g.date, g.id`).all(period).map((g) => ({ ...g, branch_slug: b.slug, branch_name: b.name }));
 }
 
 // What HQ calls the state of a month at a branch.
@@ -151,11 +160,86 @@ router.post('/advances/:slug/:sync/undo', adminOnly, wrap((req, res) => {
   res.json({ ok: true });
 }));
 
+// ── Gratuities: HQ approves a branch's, Accounts enters the tax and pays ────
+function gratuity(b, sync, wanted) {
+  const g = b.bdb.prepare('SELECT * FROM hr_gratuities WHERE sync_id = ? AND deleted_at IS NULL').get(sync);
+  if (!g) throw refuse(404, 'That gratuity was not found. HR may have removed it.');
+  if (g.status !== wanted) throw refuse(409, wanted === 'Requested' ? 'This gratuity has already been decided.' : wanted === 'ToPay' ? 'This gratuity is not waiting to be paid.' : 'This gratuity has not been paid.');
+  return { g, person: b.bdb.prepare('SELECT * FROM hr_staff WHERE sync_id = ?').get(g.staff_sync_id) };
+}
+const stillRight = (b, g) => { if (changedSince(b.bdb, g)) throw refuse(409, 'A payroll this gratuity was worked out from has changed since. Decline it, so HR can ask again with the right amount.'); };
+router.post('/gratuities/:slug/:sync/approve', mayDecide, wrap((req, res) => {
+  const b = open(req.params.slug);
+  const { g } = gratuity(b, req.params.sync, 'Requested');
+  stillRight(b, g);
+  flow.patch(b.bdb, 'hr_gratuities', g.sync_id, { status: 'ToPay', decided_by: who(req), decided_at: new Date().toISOString(), decision_note: null });
+  res.json({ ok: true });
+}));
+// Body: { tax (0 if none; must be given), paid_from, date }. The person gets amount − tax.
+router.post('/gratuities/:slug/:sync/pay', mayPay, wrap((req, res) => {
+  const b = open(req.params.slug);
+  const { g, person } = gratuity(b, req.params.sync, 'ToPay');
+  if (sameHands(req, b, g.created_by)) return fail(res, 403, 'You entered this gratuity, so somebody else in Accounts must pay it.');
+  const { tax, paid_from, date, force_overdraw } = req.body || {};
+  if (tax === undefined || tax === null || String(tax).trim() === '') return fail(res, 400, 'Enter the tax. Put 0 if there is none.');
+  const t = Number(tax);
+  if (!Number.isFinite(t) || t < 0 || r2(t) >= g.amount) return fail(res, 400, 'The tax must be 0 or more, and less than the gratuity.');
+  const d = date || businessDate();
+  if (!ymd(d)) return fail(res, 400, 'Dates look like 2026-12-31.');
+  stillRight(b, g);
+  const off = r2(t), net = r2(g.amount - off);
+  if (!force_overdraw) { const short = overdraw(req, paid_from, net); if (short) return fail(res, 409, short); }
+  const pv = db.transaction(() => {
+    const v = postVoucher(db, req, { paidTo: person.name, category: 'Gratuity', amount: net, date: d, paidFrom: paid_from,
+      description: `Gratuity · ${b.name} — ${person.name}, ${g.from_date} to ${g.to_date}: ${g.percent}% of basic ${K(g.basic)} = ${K(g.amount)}${off > 0 ? ` − tax ${K(off)} = net ${K(net)}` : ''} · HR & Payroll` });
+    flow.patch(b.bdb, 'hr_gratuities', g.sync_id, { status: 'Paid', tax: off, net, pay_date: d, paid_by: who(req), pv_sync_id: v.pv_sync_id, pv_number: v.pv_number, paid_from: v.paid_from, paid_book: 'hq' });
+    return v;
+  })();
+  res.json({ ok: true, net, pv_number: pv.pv_number });
+}));
+// The tax kept back goes to the revenue authority.
+router.post('/gratuities/:slug/:sync/tax', mayPay, wrap((req, res) => {
+  const b = open(req.params.slug);
+  const { g, person } = gratuity(b, req.params.sync, 'Paid');
+  if (!(g.tax > 0)) return fail(res, 409, 'No tax was taken from this gratuity.');
+  if (g.tax_pv_sync_id) return fail(res, 409, `This tax has already been paid over (${g.tax_pv_number}).`);
+  const { paid_from, date, force_overdraw } = req.body || {};
+  const d = date || businessDate();
+  if (!ymd(d)) return fail(res, 400, 'Dates look like 2026-12-31.');
+  if (!force_overdraw) { const short = overdraw(req, paid_from, g.tax); if (short) return fail(res, 409, short); }
+  db.transaction(() => {
+    const v = postVoucher(db, req, { paidTo: 'Zambia Revenue Authority', category: 'PAYE', amount: g.tax, date: d, paidFrom: paid_from,
+      description: `Tax on gratuity · ${b.name} — ${person?.name || 'staff'} (${g.pv_number}) · HR & Payroll` });
+    flow.patch(b.bdb, 'hr_gratuities', g.sync_id, { tax_pay_date: d, tax_pv_sync_id: v.pv_sync_id, tax_pv_number: v.pv_number });
+  })();
+  res.json({ ok: true });
+}));
+router.post('/gratuities/:slug/:sync/decline', mayDecide, wrap((req, res) => {
+  const b = open(req.params.slug);
+  const { g } = gratuity(b, req.params.sync, req.body?.approved ? 'ToPay' : 'Requested');
+  const reason = String(req.body?.reason || '').trim();
+  if (!reason) return fail(res, 400, 'Say why, so HR knows.');
+  flow.patch(b.bdb, 'hr_gratuities', g.sync_id, { status: 'Declined', decided_by: who(req), decided_at: new Date().toISOString(), decision_note: reason });
+  res.json({ ok: true });
+}));
+router.post('/gratuities/:slug/:sync/undo', adminOnly, wrap((req, res) => {
+  const b = open(req.params.slug);
+  const { g, person } = gratuity(b, req.params.sync, 'Paid');
+  db.transaction(() => {
+    const why = `HR: gratuity to ${person?.name || 'staff'} at ${b.name} undone`;
+    cancelVoucher(db, req, g.pv_sync_id, why);
+    cancelVoucher(db, req, g.tax_pv_sync_id, why);
+    flow.patch(b.bdb, 'hr_gratuities', g.sync_id, { ...(b.slug === 'hq' ? { status: 'ToPay' } : { status: 'Requested', decided_by: null, decided_at: null }),
+      tax: null, net: null, paid_by: null, pay_date: null, pv_sync_id: null, pv_number: null, paid_from: null, paid_book: null, tax_pay_date: null, tax_pv_sync_id: null, tax_pv_number: null });
+  })();
+  res.json({ ok: true });
+}));
+
 // ── Every branch, one month ─────────────────────────────────────────────────
 router.get('/:period', wrap((req, res) => {
   const { period } = req.params;
   monthBounds(period);
-  const branches = [], advances = [], paid = [];
+  const branches = [], advances = [], paid = [], gratuities = [];
   for (const t of [...(seesOwn(req) ? [{ slug: 'hq', business_name: 'Head Office' }] : []), ...active()]) {
     try {
       const b = open(t.slug);
@@ -163,13 +247,14 @@ router.get('/:period', wrap((req, res) => {
       branches.push({ slug: b.slug, name: b.name, state: stateOf(p), submission: p.submission, totals: p.totals });
       advances.push(...pendingAdvances(b));
       paid.push(...paidAdvances(b, period));
+      gratuities.push(...gratuitiesOf(b, period));
     } catch (e) {
       branches.push({ slug: t.slug, name: t.business_name || t.slug, state: 'error', error: e.message });
     }
   }
   const rank = { waiting: 0, accounts: 1, returned: 2, not_sent: 3, approved: 4, error: 5 };
   branches.sort((a, b) => rank[a.state] - rank[b.state] || a.name.localeCompare(b.name));
-  res.json({ period, branches, advances, paid_advances: paid });
+  res.json({ period, branches, advances, paid_advances: paid, gratuities });
 }));
 
 // ── One branch's month ──────────────────────────────────────────────────────
@@ -261,6 +346,7 @@ router.post('/:slug/:period/undo', mayDecide, wrap((req, res) => {
   if (lines.length && !isActiveAdmin(req)) return fail(res, 403, 'People have been paid. Only an Administrator can undo it.');
   const remitted = flow.remittanceSummary(b.bdb, period).kinds.filter((k) => k.paid).map((k) => k.kind);
   if (remitted.length) return fail(res, 409, `${remitted.join(', ')} for this month has been paid. Undo that first.`);
+  for (const l of lines) { const used = paidUsing(b.bdb, period, l.staff_sync_id); if (used) return fail(res, 409, paidMessage(used)); }
   db.transaction(() => {
     for (const l of lines) cancelVoucher(db, req, l.pv_sync_id, `HR: ${b.name} payroll for ${period} undone — ${reason}`);
     b.bdb.transaction(() => {

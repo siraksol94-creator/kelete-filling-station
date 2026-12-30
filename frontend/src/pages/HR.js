@@ -35,6 +35,8 @@ import { Additions, newAddition } from '../components/hr/PayWorking';
 import PayProgress from '../components/hr/PayProgress';
 import PayBack from '../components/hr/PayBack';
 import StaffDetails from '../components/hr/StaffDetails';
+import Gratuity from '../components/hr/Gratuity';
+import ContractFields, { CONTRACT_KEYS } from '../components/hr/ContractFields';
 
 const errText = (e, fallback) => e?.response?.data?.error || fallback;
 
@@ -441,13 +443,13 @@ export default function HR({ onBack, title = 'HR & Payroll', onPay }) {
 
   const activeStaff = staff.filter((s) => s.status === 'Active');
   const incomplete = activeStaff.filter((s) => missingDetails(s).length).length;
-  const tabs = [['attendance', 'Attendance'], ['payroll', 'Payroll'], ['staff', `Staff (${activeStaff.length})`], ['advances', 'Advances & loans'], ['leave', 'Leave']];
+  const tabs = [['attendance', 'Attendance'], ['payroll', 'Payroll'], ['staff', `Staff (${activeStaff.length})`], ['advances', 'Advances & loans'], ['gratuity', 'Gratuity'], ['leave', 'Leave']];
 
   return (
     <div className="page-content k-hr">
       {dialog}
       {onBack && <div className="k-hr-back"><button type="button" className="btn" onClick={onBack}><FiArrowLeft /> All branches</button></div>}
-      <PageHero icon={<FiUsers />} title={title} subtitle="Attendance, pay, advances and leave. Only people with the HR permission see this page." />
+      <PageHero icon={<FiUsers />} title={title} subtitle="Attendance, pay, advances, gratuity and leave. Only people with the HR permission see this page." />
 
       <div className="k-sup-chips" role="tablist" aria-label="HR" style={{ marginBottom: 14 }}>
         {tabs.map(([k, label]) => (
@@ -648,6 +650,9 @@ export default function HR({ onBack, title = 'HR & Payroll', onPay }) {
           )}
         </>
       )}
+
+      {/* ── Gratuity ────────────────────────────────────────────────────── */}
+      {tab === 'gratuity' && pay && !pay.error && <Gratuity branch={branch} />}
 
       {/* ── Leave ───────────────────────────────────────────────────────── */}
       {tab === 'leave' && (
@@ -916,12 +921,19 @@ export default function HR({ onBack, title = 'HR & Payroll', onPay }) {
             const body = {};
             for (const k of ['employee_code', 'name', 'job_title', 'phone', 'nrc', 'napsa_no', 'nhima_no', 'tpin', 'bank_name', 'bank_account',
               'next_of_kin', 'next_of_kin_phone', 'start_date', 'status', 'basic_salary', 'annual_leave_days', 'notes',
-              'napsa_exempt', 'nhima_exempt', 'paye_exempt', 'user_sync_id']) {
+              'napsa_exempt', 'nhima_exempt', 'paye_exempt', 'user_sync_id', ...CONTRACT_KEYS]) {
               if (form[k] !== undefined) body[k] = form[k];
             }
             if (body.basic_salary === '') body.basic_salary = 0;
             if (body.user_sync_id === '') body.user_sync_id = null;
-            return form.sync_id ? hrUpdateStaff(form.sync_id, body) : hrAddStaff(body);
+            if (!form.sync_id) return hrAddStaff(body);
+            return hrUpdateStaff(form.sync_id, body).catch(async (e) => {
+              // The change would drop gratuity already built up: only on purpose.
+              if (e?.response?.data?.code !== 'GRATUITY_LOST') throw e;
+              const drop = await ui.confirm({ title: `Drop ${kwacha(e.response.data.amount)} of gratuity?`, text: `${form.name} has built this up on the contract as it is now. If you are renewing the contract, cancel, and send the gratuity from the Gratuity tab first. Drop it only to correct a mistake.`, okLabel: 'Drop it and save', danger: true });
+              if (!drop) throw e;
+              return hrUpdateStaff(form.sync_id, { ...body, drop_gratuity: true });
+            });
           })}>
           <div className="k-hr-grid">
             {/* Photo + Employee ID row */}
@@ -1035,6 +1047,7 @@ export default function HR({ onBack, title = 'HR & Payroll', onPay }) {
             </label>
             <label>Status<select value={form.status || 'Active'} onChange={set('status')}><option value="Active">Active</option><option value="Left">Left</option></select></label>
             <label>Notes<input type="text" value={form.notes || ''} onChange={set('notes')} /></label>
+            <ContractFields form={form} setForm={setForm} />
             <div style={{ gridColumn: '1 / -1', padding: '8px 10px', borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
               <div style={{ fontSize: 12, fontWeight: 700, color: '#0f172a', marginBottom: 6 }}>Statutory deductions</div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>

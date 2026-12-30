@@ -39,7 +39,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 514,
+ "endpoint_count": 518,
  "endpoints": [
   {
    "method": "GET",
@@ -3789,6 +3789,30 @@
   },
   {
    "method": "POST",
+   "path": "/hq/payroll/gratuities/:p/:p/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View",
+    "HRPay",
+    "HRPay:Add",
+    "HRPay:Delete",
+    "HRPay:Edit",
+    "HRPay:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
    "path": "/hq/products/:p/push",
    "any": true,
    "screens": [
@@ -4324,6 +4348,78 @@
   {
    "method": "GET",
    "path": "/hr/debts/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View",
+    "HRPay",
+    "HRPay:Add",
+    "HRPay:Delete",
+    "HRPay:Edit",
+    "HRPay:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/hr/gratuity/:p",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View",
+    "HRPay",
+    "HRPay:Add",
+    "HRPay:Delete",
+    "HRPay:Edit",
+    "HRPay:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/hr/gratuity",
+   "perms": [
+    "HR",
+    "HR:Add",
+    "HR:Delete",
+    "HR:Edit",
+    "HR:View",
+    "HRApprove",
+    "HRApprove:Add",
+    "HRApprove:Delete",
+    "HRApprove:Edit",
+    "HRApprove:View",
+    "HRPay",
+    "HRPay:Add",
+    "HRPay:Delete",
+    "HRPay:Edit",
+    "HRPay:View"
+   ],
+   "screens": [
+    "hr"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/hr/gratuity",
    "perms": [
     "HR",
     "HR:Add",

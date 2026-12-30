@@ -188,7 +188,7 @@ const SYNC_TABLES = [
   // between routes/sync.js and services/syncService.js.
   'hr_staff', 'hr_adjustments', 'hr_shortage_waivers', 'hr_advances', 'hr_advance_repayments',
   'hr_leave', 'hr_payroll_runs', 'hr_payroll_lines', 'hr_remittances',
-  'hr_shortage_plans', 'hr_attendance', 'hr_payroll_submissions', 'hr_debt_payments',
+  'hr_shortage_plans', 'hr_attendance', 'hr_payroll_submissions', 'hr_debt_payments', 'hr_gratuities',
 ];
 // F1 — the fuel tables, parents first, deletion log last (config/fuelSync.js).
 // KEEP IN SYNC with syncService.js (both use fuelSync.syncTables()).

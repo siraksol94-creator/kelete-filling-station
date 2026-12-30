@@ -22,6 +22,7 @@ const { shortageDebts, paymentsByKey, debtsFor, paymentsFor, fixedSince } = requ
 const { postReceipt, cancelReceipt, postVoucher, cancelVoucher, salaryDescription, remittanceDescription, method } = require('../services/hrCashBook');
 const flow = require('../services/hrPayrollFlow');
 const attendance = require('../services/hrAttendance');
+const { LAW_PERCENT, isFixed, gratuityFor, paidUsing, paidMessage, lostByChange, pendingOutside } = require('../services/hrGratuity');
 const { liveBalanceByMethod } = require('./cashBook');
 const { extFor, checkStoredFile } = require('../utils/uploadSafety');
 const { ZAMBIAN_BANKS } = require('../services/zambiaBanks');
@@ -173,7 +174,8 @@ router.get('/staff', wrap((req, res) => {
 
 const STAFF_FIELDS = ['employee_code', 'name', 'job_title', 'phone', 'nrc', 'napsa_no', 'nhima_no', 'tpin', 'bank_name', 'bank_account',
   'next_of_kin', 'next_of_kin_phone', 'start_date', 'end_date', 'status', 'basic_salary', 'annual_leave_days', 'notes',
-  'napsa_exempt', 'nhima_exempt', 'paye_exempt', 'user_sync_id'];
+  'napsa_exempt', 'nhima_exempt', 'paye_exempt', 'user_sync_id',
+  'contract_type', 'contract_start', 'contract_end', 'gratuity_percent', 'gratuity_when', 'gratuity_basic_before', 'gratuity_before_to'];
 // Zambia phone: strip spaces/dashes/dots. 10 digits starting with 0 → +260 +
 // the last 9. 12 digits starting with 260 → +260 + last 9. Already-prefixed
 // (+260…) kept. Anything else is refused.
@@ -210,7 +212,20 @@ function cleanStaff(body, partial) {
     if (k === 'basic_salary' || k === 'annual_leave_days') {
       v = Number(v);
       if (!Number.isFinite(v) || v < 0) throw Object.assign(new Error(`${k === 'basic_salary' ? 'Basic salary' : 'Leave days'} must be 0 or more.`), { status: 400 });
-    } else if (k === 'start_date' || k === 'end_date') {
+    } else if (k === 'gratuity_percent') {
+      v = v === '' || v == null ? LAW_PERCENT : Number(v);
+      if (!Number.isFinite(v) || v <= 0 || v > 100) throw Object.assign(new Error('Gratuity must be more than 0% and not over 100%.'), { status: 400 });
+    } else if (k === 'gratuity_basic_before') {
+      v = Number(v || 0);
+      if (!Number.isFinite(v) || v < 0) throw Object.assign(new Error('Basic pay earned before must be 0 or more.'), { status: 400 });
+    } else if (k === 'gratuity_before_to') {
+      v = v ? String(v) : null;
+      if (v && !ym(v)) throw Object.assign(new Error('Month must look like 2026-12.'), { status: 400 });
+    } else if (k === 'contract_type') {
+      v = v === 'Fixed' ? 'Fixed' : null;
+    } else if (k === 'gratuity_when') {
+      v = v === 'Yearly' ? 'Yearly' : 'End';
+    } else if (['start_date', 'end_date', 'contract_start', 'contract_end'].includes(k)) {
       v = v ? String(v) : null;
       if (v && !ymd(v)) throw Object.assign(new Error('Dates look like 2026-12-31.'), { status: 400 });
     } else if (k === 'status') {
@@ -231,6 +246,20 @@ function cleanStaff(body, partial) {
   if (!partial && !out.name) throw Object.assign(new Error('Give the person a name.'), { status: 400 });
   if (out.name === null) throw Object.assign(new Error('Give the person a name.'), { status: 400 });
   return out;
+}
+
+// A fixed contract needs its dates, and the earlier pay must fall inside it.
+function contractProblem(s) {
+  if (s.contract_type !== 'Fixed') return null;
+  if (!s.contract_start || !s.contract_end) return 'A fixed contract needs a start and an end date.';
+  const real = (d) => { const t = Date.parse(`${d}T00:00:00Z`); return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d && d >= '1990' && d < '2100'; };
+  if (!real(s.contract_start) || !real(s.contract_end)) return 'Check the contract dates. One of them is not a real date.';
+  if (s.contract_end <= s.contract_start) return 'The contract must end after it starts.';
+  if (Number(s.contract_end.slice(0, 4)) - Number(s.contract_start.slice(0, 4)) > 15) return 'A fixed contract can be 15 years at most. Check the dates.';
+  const before = Number(s.gratuity_basic_before) || 0;
+  if ((before > 0) !== !!s.gratuity_before_to) return 'For pay earned before Kelete, enter both the amount and the last month it covers.';
+  if (s.gratuity_before_to && (s.gratuity_before_to < s.contract_start.slice(0, 7) || s.gratuity_before_to > s.contract_end.slice(0, 7))) return 'The last month of the earlier pay must be inside this contract.';
+  return null;
 }
 
 // Bank picker options: the seed list (services/zambiaBanks.js) plus any other
@@ -264,6 +293,8 @@ router.get('/users/available', wrap((req, res) => {
 
 router.post('/staff', wrap((req, res) => {
   const clean = cleanStaff(req.body || {}, false);
+  const contract = contractProblem(clean);
+  if (contract) return fail(res, 400, contract);
   // Autogenerate an employee ID when the user left it blank.
   if (!clean.employee_code) clean.employee_code = nextEmployeeCode();
   // Reject a user-typed code that clashes with an existing one.
@@ -278,6 +309,13 @@ router.put('/staff/:sync', wrap((req, res) => {
   if (!s) return fail(res, 404, 'Not found.');
   const patch = cleanStaff(req.body || {}, true);
   if (patch.status === 'Left' && !patch.end_date && !s.end_date) patch.end_date = businessDate();
+  if (Object.keys(patch).some((k) => /^(contract|gratuity)_/.test(k))) {
+    const contract = contractProblem({ ...s, ...patch });
+    if (contract) return fail(res, 400, contract);
+    if (pendingOutside(db, { ...s, ...patch })) return fail(res, 409, `${s.name}'s gratuity on this contract is still being approved or paid. Change the contract after that.`);
+    const lost = req.body.drop_gratuity ? 0 : lostByChange(db, s, { ...s, ...patch }, businessDate());
+    if (lost > 0) return res.status(409).json({ code: 'GRATUITY_LOST', amount: lost, error: `${s.name} has built up K${lost.toFixed(2)} gratuity on the contract as it is now, and this change would drop it. Send that gratuity first, then change the contract.` });
+  }
   // Don't let two staff rows claim the same user — guard before writing.
   if (patch.user_sync_id) {
     const clash = db.prepare(`SELECT sync_id FROM hr_staff WHERE user_sync_id = ? AND sync_id <> ? AND deleted_at IS NULL`).get(patch.user_sync_id, s.sync_id);
@@ -493,6 +531,8 @@ router.post('/payroll/:period/undo/:staff', hqOnly, wrap((req, res) => {
   const l = paidLine(req.params.staff, period);
   if (!l) return fail(res, 404, 'That pay is not approved.');
   if (withHq(period)) return fail(res, 409, 'Accounts paid this month together. Undo it where it was paid.');
+  const used = paidUsing(db, period, l.staff_sync_id);
+  if (used) return fail(res, 409, paidMessage(used));
   db.transaction(() => {
     cancelVoucher(db, req, l.pv_sync_id, `HR: approval of ${l.name}'s pay for ${period} undone`);
     softDelete('hr_payroll_lines', l.sync_id);
@@ -508,6 +548,8 @@ router.post('/payroll/:period/reopen', hqOnly, wrap((req, res) => {
   const period = req.params.period;
   const run = db.prepare('SELECT * FROM hr_payroll_runs WHERE period = ? AND deleted_at IS NULL').get(period);
   if (!run) return fail(res, 404, `${period} is not finalised.`);
+  const used = paidUsing(db, period);
+  if (used) return fail(res, 409, paidMessage(used));
   db.transaction(() => {
     db.prepare(`UPDATE hr_payroll_lines SET deleted_at = datetime('now'), updated_at = datetime('now'), synced = 0 WHERE run_sync_id = ? AND deleted_at IS NULL`).run(run.sync_id);
     db.prepare(`UPDATE hr_advance_repayments SET deleted_at = datetime('now'), updated_at = datetime('now'), synced = 0 WHERE period = ? AND deleted_at IS NULL`).run(period);
@@ -734,6 +776,45 @@ router.delete('/advances/:sync', wrap((req, res) => {
     cancelVoucher(db, req, a.pv_sync_id, `HR: ${String(a.kind || 'advance').toLowerCase()} removed`);
     softDelete('hr_advances', a.sync_id);
   })();
+  res.json({ ok: true });
+}));
+
+// ── Gratuity (services/hrGratuity.js) ──────────────────────────────────────
+// Staff on fixed contracts only. HR asks for a part of the contract that has
+// ended; HQ approves a branch's; Accounts enters the tax and pays.
+router.get('/gratuity', wrap((req, res) => {
+  const today = businessDate();
+  const people = db.prepare('SELECT * FROM hr_staff WHERE deleted_at IS NULL ORDER BY name').all().filter(isFixed)
+    .map((s) => ({ staff_sync_id: s.sync_id, name: s.name, job_title: s.job_title, status: s.status, contract_start: s.contract_start, contract_end: s.contract_end,
+      percent: s.gratuity_percent, when: s.gratuity_when === 'Yearly' ? 'Yearly' : 'End', parts: gratuityFor(db, s, today) }));
+  const requests = db.prepare(`SELECT g.*, s.name, s.job_title FROM hr_gratuities g LEFT JOIN hr_staff s ON s.sync_id = g.staff_sync_id
+    WHERE g.deleted_at IS NULL ORDER BY g.date DESC, g.id DESC`).all();
+  res.json({ today, people, requests });
+}));
+// Body: { staff_sync_id, from (start of the part), amount (as shown), accept_missing, note }
+router.post('/gratuity', wrap((req, res) => {
+  const { staff_sync_id, from, amount, accept_missing, note } = req.body || {};
+  const person = staffBySync(staff_sync_id);
+  if (!person) return fail(res, 400, 'Pick a person.');
+  if (!isFixed(person)) return fail(res, 400, `${person.name} is not on a fixed contract.`);
+  const part = gratuityFor(db, person, businessDate()).find((p) => p.from === from);
+  if (!part) return fail(res, 409, 'This gratuity has already been asked for, or the contract has changed. Look at the list again.');
+  if (part.state !== 'due') return fail(res, 409, `It is due on ${part.to}, not before.`);
+  if (part.missing.length && !accept_missing) return fail(res, 409, `No paid payroll for ${part.missing.map(monthLabel).join(', ')}. Pay those months first, or enter the earlier pay on ${person.name}'s staff record.`);
+  if (!(part.amount > 0)) return fail(res, 400, 'There is no basic pay to work it out from.');
+  if (r2(amount) !== part.amount) return fail(res, 409, 'The amount has changed since you opened this. Look at it first.');
+  const branch = flow.isBranchBook(req);
+  res.status(201).json(insert('hr_gratuities', { ...stamp(req), staff_sync_id, date: businessDate(), from_date: part.from, to_date: part.to,
+    from_period: part.from_period, to_period: part.to_period, basic: part.basic, percent: part.percent, amount: part.amount,
+    details_json: JSON.stringify({ lines: part.lines, before: part.before, missing: part.missing }), note: note ? String(note).trim() : null, created_by: who(req),
+    ...(branch ? { status: 'Requested' } : { status: 'ToPay', decided_by: who(req), decided_at: new Date().toISOString() }) }));
+}));
+router.delete('/gratuity/:sync', wrap((req, res) => {
+  const g = db.prepare('SELECT * FROM hr_gratuities WHERE sync_id = ? AND deleted_at IS NULL').get(req.params.sync);
+  if (!g) return fail(res, 404, 'Not found.');
+  if (g.status === 'Paid') return fail(res, 409, 'This has been paid. An Administrator at HQ can undo it.');
+  if (flow.isBranchBook(req) && g.status === 'ToPay') return fail(res, 403, 'HQ approved this. Only HQ can undo it.');
+  softDelete('hr_gratuities', g.sync_id);
   res.json({ ok: true });
 }));
 
