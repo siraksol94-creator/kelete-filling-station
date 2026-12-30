@@ -42,14 +42,25 @@ export default function TankDips({ embedded = false } = {}) {
       const r = await getTankDips({ date, shift_type: shiftType });
       setRows(r.data?.rows || []);
       setShiftApproved(!!r.data?.shift_approved);
-      const seed = {};
-      for (const row of (r.data?.rows || [])) {
-        seed[rowKey(row)] = {
-          measured: row.measured_litres != null ? String(row.measured_litres) : '',
-          notes:    row.dip_notes || '',
-        };
-      }
-      setEdits(seed);
+      // After a single-row save we reload the whole grid. Server values
+      // are authoritative for rows that have a saved dip, but un-saved
+      // typing in OTHER rows must be preserved — otherwise saving one
+      // tank wipes what the user has typed into the next one.
+      setEdits((prev) => {
+        const next = {};
+        for (const row of (r.data?.rows || [])) {
+          const key = rowKey(row);
+          if (row.measured_litres != null) {
+            next[key] = {
+              measured: String(row.measured_litres),
+              notes:    row.dip_notes || '',
+            };
+          } else {
+            next[key] = prev[key] || { measured: '', notes: '' };
+          }
+        }
+        return next;
+      });
     } catch (e) { setMsg('Load failed: ' + (e.response?.data?.error || e.message)); }
     setLoaded(true);
   };
