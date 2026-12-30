@@ -110,6 +110,12 @@ const POS = () => {
   const [voucherPickerOpen, setVoucherPickerOpen] = useState(false);
   const [discount, setDiscount] = useState(0);
   const [discountModal, setDiscountModal] = useState(null); // { target:'line'|'cart', cartIdx, draft, submitting, pendingSyncId, verdict:'rejected'|null, rejectionReason, error } or null
+  // 2026-12-30 — LPG sale helper. Opens on the "LPG Sale" button next to
+  // search. One row per gas size where BOTH a Cylinder SKU and a Gas SKU
+  // exist in category "LPG"; captures qty + empties-brought and adds two
+  // lines to cart (Cylinder × (qty-empties) + Gas × qty). Matches the
+  // way RUBIS itself bills each delivery (Cylinder + Gas on separate lines).
+  const [lpgModal, setLpgModal] = useState(null); // { rows: [{ size, cyl, gas, qty, empties }] } or null
   // Split payment methods. amountReceived = cashIn + momoIn + bankIn (derived).
   const [cashIn, setCashIn] = useState('');
   const [momoIn, setMomoIn] = useState('');
@@ -1005,6 +1011,29 @@ const POS = () => {
     }
     return s;
   }, 0), [cart]);
+  // 2026-12-30 — Pair LPG products by size. Convention: category "LPG";
+  // each pair has one SKU with the word "Cylinder" and one without, both
+  // mentioning the size (e.g. "6kg", "12kg"). Returns [{size, cyl, gas}].
+  const lpgPairs = React.useMemo(() => {
+    const lpg = products.filter(p => String(p.category_name || '').toLowerCase() === 'lpg');
+    if (!lpg.length) return [];
+    const sizeOf = (n) => {
+      const m = String(n || '').match(/(\d+)\s*kg/i);
+      return m ? `${m[1]}kg` : null;
+    };
+    const bySize = {};
+    for (const p of lpg) {
+      const sz = sizeOf(p.name);
+      if (!sz) continue;
+      const isCyl = /cylinder/i.test(p.name);
+      bySize[sz] ||= { size: sz, cyl: null, gas: null };
+      if (isCyl) bySize[sz].cyl = p;
+      else bySize[sz].gas = p;
+    }
+    return Object.values(bySize)
+      .filter(r => r.cyl && r.gas)
+      .sort((a, b) => parseInt(a.size, 10) - parseInt(b.size, 10));
+  }, [products]);
   const voucherRemaining  = voucherInfo?.voucher?.qty_remaining || 0;
   const voucherQtyToClaim = Math.min(voucherRemaining, beerQty);
   const shortfallAfterVoucher = Math.max(0, beerQty - voucherQtyToClaim);
@@ -2922,6 +2951,13 @@ const POS = () => {
                 style={{ padding: '4px 12px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#fff', color: '#64748b', cursor: 'pointer', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                 <FiX size={12} /> Clear
               </button>
+            )}
+            {lpgPairs.length > 0 && (
+              <button
+                onClick={() => setLpgModal({ rows: lpgPairs.map(p => ({ ...p, qty: '', empties: '' })) })}
+                title="Sell LPG cylinders — auto-splits Cylinder + Gas lines based on empties brought"
+                style={{ padding: '6px 14px', marginLeft: 6, borderRadius: 8, border: '1.5px solid #b45309', background: '#fef3c7', color: '#92400e', cursor: 'pointer', fontSize: 13, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}
+              >🔥 LPG Sale</button>
             )}
           </div>
 
@@ -5464,6 +5500,80 @@ const POS = () => {
           </Portal>
         );
       })()}
+
+      {/* 2026-12-30 — LPG sale helper modal. Captures qty + empties-brought
+          per size and adds two cart lines per row (Cylinder + Gas). Based
+          on how RUBIS bills each delivery: cylinder and gas on separate lines. */}
+      {lpgModal && (
+        <Portal>
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+            <div onClick={e => e.stopPropagation()} style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 560, boxShadow: '0 24px 64px rgba(0,0,0,0.35)', overflow: 'hidden' }}>
+              <div style={{ padding: '16px 22px', background: 'linear-gradient(135deg,#d97706,#b45309)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>🔥 LPG Sale — cylinders + empties</h3>
+                <button onClick={() => setLpgModal(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#fff' }}><FiX size={20} /></button>
+              </div>
+              <div style={{ padding: 22 }}>
+                <div style={{ fontSize: 12, color: '#64748b', marginBottom: 12 }}>
+                  Enter how many cylinders the customer is buying and how many empties they brought in exchange. The till rings two lines per size: <strong>Cylinder × (qty − empties)</strong> + <strong>Gas × qty</strong>.
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px 110px', gap: 10, alignItems: 'end' }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#334155', textTransform: 'uppercase' }}>Size</div>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#334155', textTransform: 'uppercase', textAlign: 'right' }}>Qty cylinders</div>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#334155', textTransform: 'uppercase', textAlign: 'right' }}>Empties brought</div>
+                  {lpgModal.rows.map((r, i) => {
+                    const q = Math.max(0, parseInt(r.qty || 0, 10) || 0);
+                    const e = Math.min(q, Math.max(0, parseInt(r.empties || 0, 10) || 0));
+                    const cylCost = (q - e) * (parseFloat(r.cyl.selling_price) || 0);
+                    const gasCost = q * (parseFloat(r.gas.selling_price) || 0);
+                    return (
+                      <React.Fragment key={r.size}>
+                        <div>
+                          <div style={{ fontWeight: 700, color: '#0f172a' }}>{r.size} LPG</div>
+                          <div style={{ fontSize: 11, color: '#64748b' }}>
+                            Cyl stock: {parseFloat(r.cyl.sales_balance || 0)} · Gas stock: {parseFloat(r.gas.sales_balance || 0)}
+                          </div>
+                          {q > 0 && (
+                            <div style={{ fontSize: 11, color: '#92400e', marginTop: 2 }}>
+                              = {curSym}{(cylCost + gasCost).toFixed(2)} ({q - e} cyl + {q} gas)
+                            </div>
+                          )}
+                        </div>
+                        <input type="number" inputMode="numeric" min="0" placeholder="0" value={r.qty}
+                          onChange={ev => setLpgModal(m => ({ rows: m.rows.map((x, j) => j === i ? { ...x, qty: ev.target.value } : x) }))}
+                          onFocus={ev => ev.target.select()}
+                          style={{ padding: '10px 12px', border: '1.5px solid #cbd5e1', borderRadius: 8, fontSize: 15, fontWeight: 700, textAlign: 'right' }} />
+                        <input type="number" inputMode="numeric" min="0" max={q} placeholder="0" value={r.empties}
+                          onChange={ev => setLpgModal(m => ({ rows: m.rows.map((x, j) => j === i ? { ...x, empties: ev.target.value } : x) }))}
+                          onFocus={ev => ev.target.select()}
+                          style={{ padding: '10px 12px', border: '1.5px solid #cbd5e1', borderRadius: 8, fontSize: 15, fontWeight: 700, textAlign: 'right' }} />
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              </div>
+              <div style={{ padding: '14px 22px', background: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <button onClick={() => setLpgModal(null)}
+                  style={{ padding: '10px 22px', background: '#fff', color: '#334155', border: '1px solid #cbd5e1', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>Cancel</button>
+                <button onClick={() => {
+                  let added = 0;
+                  for (const r of lpgModal.rows) {
+                    const q = Math.max(0, parseInt(r.qty || 0, 10) || 0);
+                    const e = Math.min(q, Math.max(0, parseInt(r.empties || 0, 10) || 0));
+                    if (q <= 0) continue;
+                    const cylQty = q - e;
+                    if (cylQty > 0) { addToCart(r.cyl, cylQty, null); added++; }
+                    addToCart(r.gas, q, null);
+                    added++;
+                  }
+                  setLpgModal(null);
+                  if (added > 0) showBarcodeMsg(`Added ${added} LPG line${added !== 1 ? 's' : ''} to cart`, 'success');
+                }}
+                  style={{ padding: '10px 22px', background: '#b45309', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>Add to cart</button>
+              </div>
+            </div>
+          </div>
+        </Portal>
+      )}
     </>
   );
 };
