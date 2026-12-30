@@ -56,6 +56,10 @@ router.get('/', auth, canReadShifts, (req, res) => {
     const rows = db.prepare(sql).all(...params);
     const fuelOf = db.prepare('SELECT COALESCE(SUM(expected_cash), 0) AS t FROM shift_nozzle_readings WHERE shift_id = ?');
     for (const r of rows) { r.gross_total = Number((Number(fuelOf.get(r.id).t) + posOnShifts(db, [r.id]).gross).toFixed(2)); withSpan(r); }
+    // Which nozzles an open shift is using, so Open Shift can show those pumps
+    // as taken (POST /open refuses them).
+    const nozzlesOf = db.prepare('SELECT nozzle_id FROM shift_nozzle_readings WHERE shift_id = ?').pluck();
+    for (const r of rows) if (r.status === 'Open') r.nozzle_ids = nozzlesOf.all(r.id);
     res.json(rows);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });

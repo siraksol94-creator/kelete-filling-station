@@ -137,3 +137,11 @@ export function shiftSummary(shifts, today) {
     awaitingCash: list.filter((s) => s.status === 'Closed' && dayOf(s) === today && !cashEntered(s)).length,
   };
 }
+
+// The open shift using any nozzle of this pump, or null when the pump is free.
+// A pump is given out whole, so one nozzle in use makes the pump taken —
+// whatever day that shift was opened.
+export function pumpInUse(pump, shifts) {
+  const ids = new Set(((pump && pump.nozzles) || []).map((n) => Number(n.id)));
+  return (shifts || []).find((s) => s.status === 'Open' && (s.nozzle_ids || []).some((id) => ids.has(Number(id)))) || null;
+}

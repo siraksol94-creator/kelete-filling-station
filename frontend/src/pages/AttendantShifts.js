@@ -6,7 +6,7 @@ import { getUsers, getCustomers } from '../services/api';
 import { S } from './fuelStyles';
 import { businessToday, stationTime } from '../utils/businessDate';
 import { useHotkeys } from '../ux/useHotkeys';
-import { closeChecklist, cleanStreak, shiftSummary, formatKwacha } from '../ux/fuelProgress';
+import { closeChecklist, cleanStreak, shiftSummary, formatKwacha, pumpInUse } from '../ux/fuelProgress';
 import { fmtK, fmtDay, fmtWhen as whenOf } from '../ux/forecourt';
 import TimeNow from '../ux/TimeNow';
 // 2026-12-16 — overnight shifts (backend services/shiftSpan.js): a shift that
@@ -97,14 +97,20 @@ export default function AttendantShifts() {
     return null;
   };
   useEffect(() => { load(); }, []);
+  // Opening the Open Shift box reads the shifts again: another till may have
+  // taken or freed a pump since this page was loaded.
+  const openingShift = !!openForm;
+  useEffect(() => { if (openingShift) load(); }, [openingShift]);
 
   // ── Open ─────────────────────────────────────────────────────────────
   const submitOpen = async (e) => {
     e.preventDefault(); setErr('');
     if (!openForm.attendant_user_id) { setErr('Pick an attendant'); return; }
     if (openForm.nozzle_ids.length === 0) { setErr('Pick at least one nozzle'); return; }
+    const taken = pumps.find(p => pumpInUse(p, shifts) && (p.nozzles || []).some(n => openForm.nozzle_ids.includes(n.id)));
+    if (taken) { const by = pumpInUse(taken, shifts); setErr(`${taken.code} is in use by ${by.attendant_name}, shift #${by.id}. Untick it, or close that shift first.`); return; }
     try { await openShift(openForm); setOpenForm(null); await load(); }
-    catch (ex) { setErr(ex.response?.data?.error || 'Open failed'); }
+    catch (ex) { setErr(ex.response?.data?.error || 'Open failed'); load(); }
   };
 
   // ── Close ────────────────────────────────────────────────────────────
@@ -527,14 +533,16 @@ export default function AttendantShifts() {
                 </div>
                 <div style={{ marginTop: 16 }}>
                   <strong style={{ fontSize: 13, color: '#334155' }}>Pumps for this attendant *</strong>
-                  <div style={{ fontSize: 12, color: '#64748b', marginBottom: 8 }}>Tick a pump and every nozzle on it is assigned.</div>
+                  <div style={{ fontSize: 12, color: '#64748b', marginBottom: 8 }}>Tick a pump and every nozzle on it is assigned. A pump in use is free again once its shift is closed.</div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }} className="k-form-grid">
                     {pumps.map(p => {
                       const pumpNozIds = (p.nozzles || []).map(n => n.id);
                       const allIn = pumpNozIds.length > 0 && pumpNozIds.every(id => openForm.nozzle_ids.includes(id));
+                      const by = pumpInUse(p, shifts);
                       return (
-                        <label key={p.id} style={{ display: 'flex', alignItems: 'start', gap: 10, padding: 12, border: `1.5px solid ${allIn ? '#2563eb' : '#e2e8f0'}`, borderRadius: 8, cursor: 'pointer', background: allIn ? '#eff6ff' : '#fff' }}>
-                          <input type="checkbox" checked={allIn} onChange={e => {
+                        <label key={p.id} style={{ display: 'flex', alignItems: 'start', gap: 10, padding: 12, border: `1.5px solid ${allIn ? '#2563eb' : '#e2e8f0'}`, borderRadius: 8, cursor: by ? 'not-allowed' : 'pointer', background: by ? '#f1f5f9' : allIn ? '#eff6ff' : '#fff' }}>
+                          {/* Taken while already ticked here: it can still be unticked. */}
+                          <input type="checkbox" checked={allIn} disabled={!!by && !allIn} onChange={e => {
                             const next = e.target.checked
                               ? Array.from(new Set([...openForm.nozzle_ids, ...pumpNozIds]))
                               : openForm.nozzle_ids.filter(id => !pumpNozIds.includes(id));
@@ -542,6 +550,7 @@ export default function AttendantShifts() {
                           }} style={{ marginTop: 3 }} />
                           <div style={{ flex: 1 }}>
                             <div style={{ fontWeight: 700, fontSize: 14 }}>{p.code} <span style={{ color: '#64748b', fontWeight: 500 }}>— {p.name}</span></div>
+                            {by && <div style={{ fontSize: 12, fontWeight: 700, color: '#b45309', marginTop: 2 }}>In use by {by.attendant_name}, shift #{by.id}{by.shift_date ? ` (${by.shift_type || 'DAY'} ${fmtDay(by.shift_date)})` : ''}</div>}
                             <div style={{ fontSize: 12, color: '#64748b', marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                               {(p.nozzles || []).map(n => (
                                 <span key={n.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', borderRadius: 4, background: '#f1f5f9' }}>

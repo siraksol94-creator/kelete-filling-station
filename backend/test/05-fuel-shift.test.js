@@ -57,6 +57,11 @@ test('F4: a nozzle already in an open shift cannot be given to a second attendan
   assert.match(r.body.error, /already in an open shift/);
 });
 
+test('the shift list says which nozzles an open shift is using', async () => {
+  const rows = (await app.request('GET', '/api/attendant-shifts', { token: T() })).body;
+  assert.deepEqual(rows.find((s) => s.id === shift.id).nozzle_ids.sort(), [fuel.n1.id, fuel.n2.id].sort());
+});
+
 test('F4: the same nozzle cannot be listed twice when opening a shift', async () => {
   const r = await app.request('POST', '/api/attendant-shifts/open', { token: T(),
     body: { attendant_user_id: staff.users.att2.id, nozzle_ids: [fuel.n2.id, fuel.n2.id], shift_type: 'DAY' } });
