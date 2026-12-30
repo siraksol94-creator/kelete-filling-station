@@ -14,15 +14,17 @@ const { recordTankMovement } = require('../config/fuelSchema');
 // old per-date rows where shift_type IS NULL.
 router.get('/', auth, (req, res) => {
   try {
-    const date = req.query.date || require('../config/businessTime').businessDate();
+    const businessTime = require('../config/businessTime');
+    const date = req.query.date || businessTime.businessDate();
     const t = req.query.shift_type ? String(req.query.shift_type).toUpperCase() : null;
+    const today = businessTime.businessDate();
     const perTank = t
       ? db.prepare(`
           SELECT t.id AS tank_id, t.code AS tank_code, t.name AS tank_name,
                  t.group_code,
-                 t.current_volume AS book_volume,
+                 t.current_volume AS live_volume,
                  fg.name AS grade_name, fg.color AS grade_color,
-                 d.id AS dip_id, d.measured_litres, d.variance, d.posted_adjustment_id,
+                 d.id AS dip_id, d.measured_litres, d.variance, d.book_litres AS dip_book_litres, d.posted_adjustment_id,
                  d.notes AS dip_notes,
                  u.first_name || ' ' || u.last_name AS taken_by_name
             FROM tanks t
@@ -35,9 +37,9 @@ router.get('/', auth, (req, res) => {
       : db.prepare(`
           SELECT t.id AS tank_id, t.code AS tank_code, t.name AS tank_name,
                  t.group_code,
-                 t.current_volume AS book_volume,
+                 t.current_volume AS live_volume,
                  fg.name AS grade_name, fg.color AS grade_color,
-                 d.id AS dip_id, d.measured_litres, d.variance, d.posted_adjustment_id,
+                 d.id AS dip_id, d.measured_litres, d.variance, d.book_litres AS dip_book_litres, d.posted_adjustment_id,
                  d.notes AS dip_notes,
                  u.first_name || ' ' || u.last_name AS taken_by_name
             FROM tanks t
@@ -47,6 +49,53 @@ router.get('/', auth, (req, res) => {
            WHERE t.status = 'Active'
            ORDER BY t.group_code, t.code
         `).all(date);
+
+    // Historical-book rewind for back-dated dips. The Book column must
+    // show the tank volume as it was at the END of the selected
+    // (date, shift_type) — not the live current_volume, otherwise
+    // variance = measured - today's_book gives a fake number.
+    //
+    // Priority: dip's own book_litres snapshot (if the dip exists),
+    // then live volume (if today or no past movements), then compute
+    // from the ledger: current - SUM(movements AFTER this shift).
+    //
+    // "AFTER" = movement_date > date, OR (movement_date = date AND the
+    // movement belongs to a later shift on the same date). Shift order:
+    // DAY < NIGHT. Movements with no shift ref (deliveries, openings,
+    // manual adjustments) on the same date are treated as part of the
+    // selected shift (not added back).
+    const rewindStmt = db.prepare(`
+      SELECT COALESCE(SUM(m.litres), 0) AS after_litres
+        FROM tank_movements m
+        LEFT JOIN attendant_shifts s ON m.ref_table = 'attendant_shifts' AND m.ref_id = s.id
+        LEFT JOIN tank_dips d2        ON m.ref_table = 'tank_dips'        AND m.ref_id = d2.id
+       WHERE m.tank_id = ?
+         AND (
+           m.movement_date > ?
+           OR (
+             m.movement_date = ?
+             AND ? = 'DAY'
+             AND (s.shift_type = 'NIGHT' OR d2.shift_type = 'NIGHT')
+           )
+         )
+    `);
+    function historicalBook(row) {
+      // 1. Dip exists → trust its snapshot (that IS the book at dip time).
+      if (row.dip_book_litres != null) return Number(row.dip_book_litres);
+      // 2. Today or future → live book is correct.
+      if (!date || date >= today) return Number(row.live_volume || 0);
+      // 3. Past date, no dip yet → rewind the ledger.
+      const { after_litres } = rewindStmt.get(row.tank_id, date, date, t || 'DAY');
+      return Number(row.live_volume || 0) - Number(after_litres || 0);
+    }
+    for (const row of perTank) {
+      row.book_volume = Number(historicalBook(row).toFixed(2));
+      // Standalone variance recompute (groups recompute from member sums
+      // further down). Only when a dip exists; else leave null.
+      if (row.measured_litres != null) {
+        row.variance = Number((Number(row.measured_litres) - row.book_volume).toFixed(2));
+      }
+    }
 
     // Collapse members of a group into a single row. The group row carries
     // combined book volume, combined measured (sum of member dips), and
