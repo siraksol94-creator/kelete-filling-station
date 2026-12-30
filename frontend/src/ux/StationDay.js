@@ -16,13 +16,13 @@ const HINT = {
   approved: 'An Administrator approves each shift',
 };
 
-export default function StationDay({ date, refresh = 0, compact = false }) {
+export default function StationDay({ date, shiftType = null, refresh = 0, compact = false }) {
   const [d, setD] = useState(null);
   useEffect(() => {
     let alive = true;
-    getStationDay(date).then((r) => { if (alive) setD(r.data); }).catch(() => { if (alive) setD(null); });
+    getStationDay(date, shiftType).then((r) => { if (alive) setD(r.data); }).catch(() => { if (alive) setD(null); });
     return () => { alive = false; };
-  }, [date, refresh]);
+  }, [date, shiftType, refresh]);
   if (!d || !Array.isArray(d.steps)) return null;
   const segs = ringSegments(d.steps);
   const prog = dayProgress(d.steps);
@@ -52,7 +52,7 @@ export default function StationDay({ date, refresh = 0, compact = false }) {
       </div>
       <div className="k-sd-body">
         <div className="k-sd-head">
-          <h3>Station day · {fmtDay(d.date)}</h3>
+          <h3>Station day · {fmtDay(d.date)}{d.shift_type ? ` · ${d.shift_type}` : ''}</h3>
           {d.dip_streak > 0 && (
             <span className="k-sd-streak" title="Days in a row on which every tank was dipped for every shift">
               <FiDroplet aria-hidden="true" /> Dip streak: <b>{d.dip_streak}</b> day{d.dip_streak === 1 ? '' : 's'}

@@ -10,7 +10,9 @@ const { stationDay } = require('../services/stationDay');
 router.get('/', auth, (req, res) => {
   try {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? req.query.date : bt.businessDate();
-    res.json(stationDay(db, date) || { date, steps: [], sealed: false, dip_streak: 0 });
+    const st = String(req.query.shift_type || '').toUpperCase();
+    const shiftType = (st === 'DAY' || st === 'NIGHT') ? st : null;
+    res.json(stationDay(db, date, shiftType) || { date, shift_type: shiftType, steps: [], sealed: false, dip_streak: 0 });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 

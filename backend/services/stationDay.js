@@ -33,10 +33,12 @@ function dippedFor(db, date, type, units) {
   return units.filter((ids) => ids.some((id) => done.has(id))).length;
 }
 
-function stationDay(db, date = bt.businessDate()) {
+function stationDay(db, date = bt.businessDate(), shiftType = null) {
   if (!has(db, 'attendant_shifts') || !has(db, 'tanks')) return null;
-  const shifts = shiftsOn(db, date);
-  const types = [...new Set(shifts.map((s) => s.shift_type))].sort();
+  const only = shiftType ? String(shiftType).toUpperCase() : null;
+  const allShifts = shiftsOn(db, date);
+  const shifts = only ? allShifts.filter((s) => s.shift_type === only) : allShifts;
+  const types = only ? [only] : [...new Set(allShifts.map((s) => s.shift_type))].sort();
   const units = dipUnits(db);
   const cashEntered = (s) => s.status === 'Closed' && (num(s.payment_cash) > 0 || num(s.actual_cash) > 0 || Math.abs(num(s.expected_cash)) < BALANCED);
   const approved = has(db, 'fuel_shift_approvals')
@@ -50,7 +52,9 @@ function stationDay(db, date = bt.businessDate()) {
     { key: 'approved', label: 'Shifts approved', done: types.filter((t) => approved.has(t)).length, total: types.length },
   ];
   const sealed = shifts.length > 0 && steps.every((s) => s.done >= s.total);
-  return { date, shift_types: types, steps, sealed, ...dipStreak(db, date, units) };
+  // dip_streak stays day-level (it answers "how many days in a row did we
+  // dip EVERY shift"), regardless of which shift is being viewed right now.
+  return { date, shift_type: only, shift_types: types, steps, sealed, ...dipStreak(db, date, units) };
 }
 
 // Days in a row (back from today; today counts once complete, and an

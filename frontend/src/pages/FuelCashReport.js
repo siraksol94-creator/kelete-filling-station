@@ -201,7 +201,7 @@ export default function FuelCashReport() {
           <ShortcutHint onClick={() => setHelpOpen(true)} />
         </>} />
 
-      {loaded && <StationDay date={date} compact refresh={rows.map(x => `${x.id}:${x.status}:${x.payment_cash || 0}:${x.approved_at || ''}`).join('|') + msg} />}
+      {loaded && <StationDay date={date} shiftType={shiftFilter || null} compact refresh={rows.map(x => `${x.id}:${x.status}:${x.payment_cash || 0}:${x.approved_at || ''}`).join('|') + msg} />}
 
       {msg && <div role="status" style={{ padding: 10, background: '#f8fafc', border: '1px solid #e2e8f0', borderLeft: '4px solid #f59e0b', borderRadius: 10, marginBottom: 12, fontSize: 13, color: '#0f172a' }}>{msg}</div>}
 
