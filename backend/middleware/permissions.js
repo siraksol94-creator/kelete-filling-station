@@ -51,8 +51,10 @@ function decodeSeg(s) { try { return decodeURIComponent(s); } catch (_) { return
 function hasPermission(perms, key) {
   if (perms.includes(key)) return true;
   if (key.includes(':')) {
-    const legacy = LEGACY[key.split(':')[0]];
+    const [page, action] = key.split(':');
+    const legacy = LEGACY[page];
     if (legacy && perms.includes(legacy)) return true;
+    if (legacy === 'Fuel' && perms.includes(`Fuel:${action}`)) return true;   // the old single fuel right
   }
   return false;
 }
@@ -116,4 +118,14 @@ function permissionGate(req, res, next) {
   return res.status(403).json({ error: 'You do not have permission for this.', code: 'PERMISSION_DENIED' });
 }
 
-module.exports = { permissionGate, decide, hasPermission, matching };
+// For a route that several screens share: does the caller have a right on this
+// page? (Administrators and full-access users always do.)
+function holdsPage(req, page) {
+  const me = req.user && currentUser(req, req.user);
+  if (!me) return false;
+  const perms = parsePerms(me.permissions);
+  return me.role === 'Administrator' || perms.includes('All') || perms.includes('Full Access')
+    || ['View', 'Add', 'Edit', 'Delete'].some((a) => hasPermission(perms, `${page}:${a}`));
+}
+
+module.exports = { permissionGate, decide, hasPermission, matching, holdsPage };

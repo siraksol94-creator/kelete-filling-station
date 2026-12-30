@@ -713,4 +713,39 @@ module.exports = [
       `);
     },
   },
+  {
+    version: 33,
+    name: 'hr_gratuity',
+    // 2026-12-30 — gratuity for staff on fixed contracts (services/hrGratuity.js).
+    //   hr_staff.contract_*       'Fixed' or empty, with its dates
+    //   hr_staff.gratuity_*       the %, paid at the 'End' or 'Yearly', and the
+    //                             basic pay earned before Kelete's payroll
+    //   hr_gratuities             one request: the months it covers and its
+    //                             amount, frozen. Requested → ToPay → Paid, or
+    //                             Declined. Accounts enters the tax when paying.
+    up(db) {
+      const have = db.prepare('PRAGMA table_info(hr_staff)').all().map((c) => c.name);
+      if (have.length) {
+        for (const [name, type] of [['contract_type', 'TEXT'], ['contract_start', 'TEXT'], ['contract_end', 'TEXT'],
+          ['gratuity_percent', 'REAL NOT NULL DEFAULT 25'], ['gratuity_when', 'TEXT'], ['gratuity_basic_before', 'REAL NOT NULL DEFAULT 0'], ['gratuity_before_to', 'TEXT']]) {
+          if (!have.includes(name)) db.exec(`ALTER TABLE hr_staff ADD COLUMN ${name} ${type}`);
+        }
+      }
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS hr_gratuities (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          staff_sync_id TEXT NOT NULL, date TEXT NOT NULL,
+          from_date TEXT NOT NULL, to_date TEXT NOT NULL, from_period TEXT NOT NULL, to_period TEXT NOT NULL,
+          basic REAL NOT NULL, percent REAL NOT NULL, amount REAL NOT NULL, tax REAL, net REAL,
+          details_json TEXT, note TEXT, created_by TEXT,
+          status TEXT NOT NULL DEFAULT 'Requested', decided_by TEXT, decided_at TEXT, decision_note TEXT,
+          paid_by TEXT, pay_date TEXT, paid_from TEXT, paid_book TEXT, pv_sync_id TEXT, pv_number TEXT,
+          tax_pay_date TEXT, tax_pv_sync_id TEXT, tax_pv_number TEXT,
+          sync_id TEXT, tenant_id TEXT, branch_id TEXT, device_id TEXT, synced INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')), deleted_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_hr_gratuities_staff ON hr_gratuities (staff_sync_id);
+        CREATE INDEX IF NOT EXISTS idx_hr_gratuities_sync_id ON hr_gratuities (sync_id);
+      `);
+    },
+  },
 ];

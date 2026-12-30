@@ -186,6 +186,22 @@ router.post('/login', async (req, res) => {
 // Its only frontend user is components/AdminPasswordPrompt.js, which runs
 // inside the logged-in app and already sends the Bearer token through the
 // axios interceptor in services/api.js, so legitimate use is unchanged.
+// The caller's role and rights as they are now, so a change made on Users →
+// Permissions shows without signing in again. While HQ views a branch
+// (X-Branch) the person is still the HQ user they signed in as.
+router.get('/me', auth, (req, res) => {
+  try {
+    const home = req.hqBranchSlug && db.defaultDb ? db.defaultDb : db;
+    const me = home.prepare('SELECT role, status, permissions FROM users WHERE id = ? AND email = ? AND deleted_at IS NULL').get(req.user.id, req.user.email);
+    if (!me || (me.status && me.status !== 'Active')) return res.status(403).json({ error: 'This account is not active.' });
+    let permissions = [];
+    try { permissions = JSON.parse(me.permissions || '[]'); } catch (_) { /* unreadable = none */ }
+    res.json({ role: me.role, permissions: Array.isArray(permissions) ? permissions : [] });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 router.post('/verify-admin', auth, async (req, res) => {
   try {
     const { email, password } = req.body || {};

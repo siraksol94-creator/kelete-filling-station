@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
 import { CurrencyProvider } from './context/CurrencyContext';
 import { isHqHost, setBranchSlug } from './services/api';
+import { registerPages, registeredPages } from './ux/permissionPages';
 
 // HQ-only route gate. Every /hq/* page assumes a multi-branch HQ context
 // (master.db queries, branch picker, cross-branch reports). On a branch
@@ -112,6 +113,13 @@ const PrivateRoute = ({ children }) => {
   return isAuthenticated ? children : <Navigate to="/login" />;
 };
 
+// Notes every page and the right it asks for, straight from the routes, so a
+// new page gets its tick on Users → Permissions without being listed by hand.
+const PageRegistry = ({ children }) => {
+  registerPages(children, HqRoute);
+  return children;
+};
+
 // Blocks page access if user lacks the required permission(s)
 // perms: array of permission strings — user needs at least one
 // adminOnly: true = only Administrators can access
@@ -126,6 +134,14 @@ const RoleRoute = ({ children, roles }) => {
   return children;
 };
 
+// Someone whose only page is not in the lists below (Incoming Stock, Credit
+// Notes, a new page…) starts on it instead of on "no access".
+const firstOpenPage = (hasPermission) => {
+  const hq = isHqHost();
+  const page = registeredPages().find(p => (hq || !p.hq) && p.perms.some(k => hasPermission(k)));
+  return page ? page.path : null;
+};
+
 const PermRoute = ({ children, perms = [], adminOnly = false, allAccessOnly = false }) => {
   const { user, hasPermission, hasPageAccess, isAllAccess } = useAuth();
   if (!user) return <Navigate to="/login" />;
@@ -138,6 +154,8 @@ const PermRoute = ({ children, perms = [], adminOnly = false, allAccessOnly = fa
         if (hasPageAccess(entry.page)) return entry.path;
       }
     }
+    const other = firstOpenPage(hasPermission);
+    if (other) return other;
     return '/no-access';
   };
   if (allAccessOnly && !isAllAccess()) return <Navigate to={fallback()} />;
@@ -154,8 +172,12 @@ const broaderPerms = ['Sales','Stock','GRN','SIV','Accounting','Suppliers','Cust
 
 const CUSTOM_PRIORITY = [
   { page: 'POS',              path: '/pos' },
-  // A fuel attendant (Fuel station right, no till) starts on Attendant Shifts.
-  { page: 'Fuel',             path: '/fuel/shifts' },
+  // A fuel attendant (no till) starts on the first fuel page they have.
+  { page: 'FuelShifts',       path: '/fuel/shifts' },
+  { page: 'FuelCredit',       path: '/fuel/credit-sales' },
+  { page: 'FuelCard',         path: '/fuel/onecard-sales' },
+  { page: 'FuelCashReport',   path: '/fuel/cash-report' },
+  { page: 'FuelTanks',        path: '/fuel/tanks' },
   { page: 'SalesReport',      path: '/pos/sales-report' },
   { page: 'SalesInventory',   path: '/pos/sales-inventory' },
   { page: 'SalesStockCard',   path: '/pos/sales-stock-card' },
@@ -222,7 +244,7 @@ const HQ_PRIORITY = [
 ];
 
 const DefaultRedirect = () => {
-  const { user, isAllAccess, hasPageAccess } = useAuth();
+  const { user, isAllAccess, hasPageAccess, hasPermission } = useAuth();
   if (!user) return <Navigate to="/login" />;
   // HQ users land on the cross-branch overview by default. Use the
   // shared isHqHost() so the Electron-is-never-HQ rule (v1.3.12) is
@@ -245,6 +267,8 @@ const DefaultRedirect = () => {
       if (hasPageAccess(entry.page)) return <Navigate to={entry.path} />;
     }
   }
+  const other = firstOpenPage(hasPermission);
+  if (other) return <Navigate to={other} />;
   return <Navigate to="/no-access" />;
 };
 
@@ -356,6 +380,7 @@ function AppRoutes() {
       <LicenseBanner licenseStatus={licenseStatus} />
     {/* Screens load when first opened (smaller start-up download). */}
     <Suspense fallback={<FuelLoader size="lg" message="Opening…" />}>
+    <PageRegistry>
     <Routes>
       <Route path="/customer-display" element={<CustomerDisplay />} />
       <Route path="/login" element={<Login />} />
@@ -373,28 +398,28 @@ function AppRoutes() {
         <Route path="pos/dispatch" element={<PermRoute perms={['Dispatch','Dispatch:View','Dispatch:Add','Dispatch:Edit','Dispatch:Delete']}><Dispatch /></PermRoute>} />
         <Route path="hq/overview"         element={<HqRoute><PermRoute perms={['HQOverview','HQOverview:View','HQOverview:Add','HQOverview:Edit','HQOverview:Delete']}><HqOverview /></PermRoute></HqRoute>} />
         <Route path="hq/payroll" element={<Navigate to="/hr" replace />} />
-        <Route path="hq/sales-report"     element={<HqRoute><HqSalesReport /></HqRoute>} />
-        <Route path="hq/route-sales"      element={<HqRoute><HqRouteSales /></HqRoute>} />
+        <Route path="hq/sales-report"     element={<HqRoute><PermRoute perms={['HQSalesReport','HQSalesReport:View','HQSalesReport:Add','HQSalesReport:Edit','HQSalesReport:Delete']}><HqSalesReport /></PermRoute></HqRoute>} />
+        <Route path="hq/route-sales"      element={<HqRoute><PermRoute perms={['HQSalesReport','HQSalesReport:View','HQSalesReport:Add','HQSalesReport:Edit','HQSalesReport:Delete']}><HqRouteSales /></PermRoute></HqRoute>} />
         <Route path="hq/vat-report"       element={<HqRoute><PermRoute perms={['HQVatReport','HQVatReport:View']}><HqVatReport /></PermRoute></HqRoute>} />
-        <Route path="hq/consolidated-profit" element={<HqRoute><PermRoute perms={['HQConsolidatedProfit','HQConsolidatedProfit:View']}><HqConsolidatedProfit /></PermRoute></HqRoute>} />
-        <Route path="hq/inventory-report" element={<HqRoute><HqInventoryReport /></HqRoute>} />
-        <Route path="hq/cash-position"    element={<HqRoute><HqCashPosition /></HqRoute>} />
-        <Route path="hq/purchases"        element={<HqRoute><HqPurchases /></HqRoute>} />
-        <Route path="hq/confirm-grn"      element={<HqRoute><HqConfirmGrn /></HqRoute>} />
-        <Route path="hq/grn-archive"      element={<HqRoute><HqGrnArchive /></HqRoute>} />
-        <Route path="hq/variances"        element={<HqRoute><HqVariances /></HqRoute>} />
-        <Route path="hq/confirm-damages"  element={<HqRoute><HqConfirmDamages /></HqRoute>} />
-        <Route path="hq/products"         element={<HqRoute><HqProducts /></HqRoute>} />
-        <Route path="hq/suppliers"        element={<HqRoute><HqSuppliers /></HqRoute>} />
+        <Route path="hq/consolidated-profit" element={<HqRoute><PermRoute perms={['HQConsolidatedProfit','HQConsolidatedProfit:View','HQConsolidatedProfit:Add','HQConsolidatedProfit:Edit','HQConsolidatedProfit:Delete']}><HqConsolidatedProfit /></PermRoute></HqRoute>} />
+        <Route path="hq/inventory-report" element={<HqRoute><PermRoute perms={['HQInventoryReport','HQInventoryReport:View','HQInventoryReport:Add','HQInventoryReport:Edit','HQInventoryReport:Delete']}><HqInventoryReport /></PermRoute></HqRoute>} />
+        <Route path="hq/cash-position"    element={<HqRoute><PermRoute perms={['HQCashPosition','HQCashPosition:View','HQCashPosition:Add','HQCashPosition:Edit','HQCashPosition:Delete']}><HqCashPosition /></PermRoute></HqRoute>} />
+        <Route path="hq/purchases"        element={<HqRoute><PermRoute perms={['HQPurchases','HQPurchases:View','HQPurchases:Add','HQPurchases:Edit','HQPurchases:Delete']}><HqPurchases /></PermRoute></HqRoute>} />
+        <Route path="hq/confirm-grn"      element={<HqRoute><PermRoute perms={['HQConfirmGrn','HQConfirmGrn:View','HQConfirmGrn:Add','HQConfirmGrn:Edit','HQConfirmGrn:Delete']}><HqConfirmGrn /></PermRoute></HqRoute>} />
+        <Route path="hq/grn-archive"      element={<HqRoute><PermRoute perms={['HQGrnArchive','HQGrnArchive:View','HQGrnArchive:Add','HQGrnArchive:Edit','HQGrnArchive:Delete']}><HqGrnArchive /></PermRoute></HqRoute>} />
+        <Route path="hq/variances"        element={<HqRoute><PermRoute perms={['HQVariances','HQVariances:View','HQVariances:Add','HQVariances:Edit','HQVariances:Delete']}><HqVariances /></PermRoute></HqRoute>} />
+        <Route path="hq/confirm-damages"  element={<HqRoute><PermRoute perms={['HQConfirmDamages','HQConfirmDamages:View','HQConfirmDamages:Add','HQConfirmDamages:Edit','HQConfirmDamages:Delete']}><HqConfirmDamages /></PermRoute></HqRoute>} />
+        <Route path="hq/products"         element={<HqRoute><PermRoute perms={['Items','Items:View','Items:Add','Items:Edit','Items:Delete']}><HqProducts /></PermRoute></HqRoute>} />
+        <Route path="hq/suppliers"        element={<HqRoute><PermRoute perms={['HQSuppliers','HQSuppliers:View','HQSuppliers:Add','HQSuppliers:Edit','HQSuppliers:Delete']}><HqSuppliers /></PermRoute></HqRoute>} />
         <Route path="pos/sales-report" element={<PermRoute perms={['Sales','Reports','SalesReport:View','SalesReport:Add','SalesReport:Edit','SalesReport:Delete']}><SalesReport /></PermRoute>} />
         <Route path="pos/sales-inventory" element={<PermRoute perms={['Sales','Reports','SalesInventory:View','SalesInventory:Add','SalesInventory:Edit','SalesInventory:Delete']}><SalesInventory /></PermRoute>} />
-        <Route path="pos/sales-stock-card" element={<PermRoute perms={['Sales','Reports','SalesInventory:View','Inventory:View','SalesStockCard:View']}><Inventory viewLocation="sales" /></PermRoute>} />
+        <Route path="pos/sales-stock-card" element={<PermRoute perms={['Sales','Reports','SalesInventory:View','Inventory:View','SalesStockCard:View','SalesStockCard:Add','SalesStockCard:Edit','SalesStockCard:Delete']}><Inventory viewLocation="sales" /></PermRoute>} />
         <Route path="pos/cash-report" element={<PermRoute perms={['Sales','Reports','CashReport:View','CashReport:Add','CashReport:Edit','CashReport:Delete']}><CashReport /></PermRoute>} />
         <Route path="pos/sales-bin-card" element={<PermRoute perms={['Sales','Reports','SalesBinCard:View','SalesBinCard:Add','SalesBinCard:Edit','SalesBinCard:Delete']}><SalesBinCard /></PermRoute>} />
         <Route path="pos/vat-report" element={<PermRoute perms={['Sales','Reports','SalesReport:View','VATReport:View']}><VatReport /></PermRoute>} />
         <Route path="stock/items" element={<PermRoute perms={['Stock','GRN','SIV','Items:View','Items:Add','Items:Edit','Items:Delete']}><ItemDetails /></PermRoute>} />
-        <Route path="stock/quick-price" element={<PermRoute perms={['Stock','Items:Edit','QuickPrice:View']}><QuickPrice /></PermRoute>} />
-        <Route path="stock/opening-balance" element={<PermRoute perms={['Stock','Items:Edit','OpeningBalance:View']}><OpeningBalance /></PermRoute>} />
+        <Route path="stock/quick-price" element={<PermRoute perms={['Stock','Items:Edit','QuickPrice:View','QuickPrice:Add','QuickPrice:Edit','QuickPrice:Delete']}><QuickPrice /></PermRoute>} />
+        <Route path="stock/opening-balance" element={<PermRoute perms={['Stock','Items:Edit','OpeningBalance:View','OpeningBalance:Add','OpeningBalance:Edit','OpeningBalance:Delete']}><OpeningBalance /></PermRoute>} />
         {/* HQ only — the page exists to set a price at a branch OTHER than
             the one you are logged into, which is meaningless from a branch. */}
         <Route path="stock/branch-prices" element={<HqRoute><PermRoute perms={['Stock','Items:Edit','BranchPrices:View']}><BranchPrices /></PermRoute></HqRoute>} />
@@ -411,22 +436,22 @@ function AppRoutes() {
         <Route path="stock/sales-returns" element={<Navigate to="/stock/sales-damages" replace />} />
         <Route path="stock/expiry-report" element={<PermRoute perms={['Stock','GRN','ExpiryReport:View']}><ExpiryReport /></PermRoute>} />
         <Route path="stock/stock-count" element={<PermRoute perms={['Stock','StockCount:View','StockCount:Add']}><StockCount /></PermRoute>} />
-        <Route path="stock/transfers"   element={<PermRoute perms={['Stock','GRN','SIV','Inventory:View','BranchTransfers:View']}><StockTransfers /></PermRoute>} />
-        <Route path="stock/incoming"    element={<PermRoute perms={['Stock','GRN','SIV','Inventory:View','IncomingStock:View']}><IncomingStock /></PermRoute>} />
+        <Route path="stock/transfers"   element={<PermRoute perms={['Stock','GRN','SIV','Inventory:View','BranchTransfers:View','BranchTransfers:Add','BranchTransfers:Edit','BranchTransfers:Delete']}><StockTransfers /></PermRoute>} />
+        <Route path="stock/incoming"    element={<PermRoute perms={['Stock','GRN','SIV','Inventory:View','IncomingStock:View','IncomingStock:Add','IncomingStock:Edit','IncomingStock:Delete']}><IncomingStock /></PermRoute>} />
         <Route path="accounting/cash-receipts" element={<PermRoute perms={['Accounting','CashReceipt:View','CashReceipt:Add','CashReceipt:Edit','CashReceipt:Delete']}><CashReceipt /></PermRoute>} />
         <Route path="accounting/payment-vouchers" element={<PermRoute perms={['Accounting','PaymentVoucher:View','PaymentVoucher:Add','PaymentVoucher:Edit','PaymentVoucher:Delete']}><PaymentVoucher /></PermRoute>} />
         <Route path="accounting/cash-book" element={<PermRoute perms={['Accounting','CashBook:View','CashBook:Add','CashBook:Edit','CashBook:Delete']}><CashBook /></PermRoute>} />
         <Route path="accounting/hq-deposits" element={<PermRoute perms={['Accounting','CashBook:View','CashBook:Add']}><HQDeposits /></PermRoute>} />
         <Route path="accounting/fx-rates" element={<PermRoute perms={['Accounting','FxRates','FxRates:View','FxRates:Add','FxRates:Edit','FxRates:Delete']}><FxRates /></PermRoute>} />
         <Route path="accounting/account-payables" element={<PermRoute perms={['Accounting','AccountPayables:View','AccountPayables:Add','AccountPayables:Edit','AccountPayables:Delete']}><AccountPayables /></PermRoute>} />
-        <Route path="accounting/ap-approvals" element={<PermRoute perms={['APConfirm:View','APConfirm:Add','APConfirm:Edit','APCheck:View','APCheck:Add','APCheck:Edit','APApprove:View','APApprove:Add','APApprove:Edit','APPay:View','APPay:Add','APPay:Edit']}><HqApApprovals /></PermRoute>} />
+        <Route path="accounting/ap-approvals" element={<PermRoute perms={['APConfirm:View','APConfirm:Add','APConfirm:Edit','APConfirm:Delete','APCheck:View','APCheck:Add','APCheck:Edit','APCheck:Delete','APApprove:View','APApprove:Add','APApprove:Edit','APApprove:Delete','APPay:View','APPay:Add','APPay:Edit','APPay:Delete']}><HqApApprovals /></PermRoute>} />
         <Route path="accounting/account-receivables" element={<PermRoute perms={['Accounting','AccountReceivables:View','AccountReceivables:Add','AccountReceivables:Edit','AccountReceivables:Delete']}><AccountReceivables /></PermRoute>} />
         <Route path="accounting/credit-notes" element={<PermRoute perms={['Accounting','CreditNotes:View','CreditNotes:Add','CreditNotes:Edit','CreditNotes:Delete']}><CreditNotes /></PermRoute>} />
         <Route path="accounting/capital-account" element={<PermRoute perms={['Accounting','CapitalAccount:View','CapitalAccount:Add','CapitalAccount:Edit','CapitalAccount:Delete']}><CapitalAccount /></PermRoute>} />
         <Route path="accounting/dividend-account" element={<PermRoute perms={['Accounting','DividendAccount:View','DividendAccount:Add','DividendAccount:Edit','DividendAccount:Delete']}><DividendAccount /></PermRoute>} />
         <Route path="accounting/shareholders" element={<PermRoute perms={['Accounting','Shareholders:View','Shareholders:Add','Shareholders:Edit','Shareholders:Delete']}><Shareholders /></PermRoute>} />
         <Route path="accounting/loans" element={<PermRoute perms={['Accounting','LoanAccount:View','LoanAccount:Add','LoanAccount:Edit','LoanAccount:Delete']}><LoanAccount /></PermRoute>} />
-        <Route path="accounting/profit-report" element={<PermRoute perms={['Accounting','ProfitReport:View']}><ProfitReport /></PermRoute>} />
+        <Route path="accounting/profit-report" element={<PermRoute perms={['Accounting','ProfitReport:View','ProfitReport:Add','ProfitReport:Edit','ProfitReport:Delete']}><ProfitReport /></PermRoute>} />
         <Route path="suppliers-customers/suppliers" element={<PermRoute perms={['Suppliers','Suppliers:View','Suppliers:Add','Suppliers:Edit','Suppliers:Delete']}><Suppliers /></PermRoute>} />
         <Route path="suppliers-customers/customers" element={<PermRoute perms={['Customers','Customers:View','Customers:Add','Customers:Edit','Customers:Delete']}><Customers /></PermRoute>} />
         {/* v1.13.62 — customer empties deposit tracking (legacy — kept for
@@ -446,27 +471,27 @@ function AppRoutes() {
         <Route path="settings/users" element={<PermRoute allAccessOnly adminOnly><Users /></PermRoute>} />
         <Route path="settings/backups" element={<PermRoute allAccessOnly adminOnly><Backups /></PermRoute>} />
         <Route path="approvals/discounts" element={<PermRoute allAccessOnly adminOnly><PendingApprovals /></PermRoute>} />
-        {/* Kelete fuel-station modules. Each needs the "Fuel station" right (Users → Fuel
-            station; Administrators have it): a shop cashier without it never sees them.
+        {/* Kelete fuel-station modules. Each page has its own right (Users →
+            Permissions; Administrators have them all): a shop cashier without one never sees it.
             The rights are written out in full so ops/permissions/build-matrix.js reads them. */}
-        <Route path="fuel/shifts"        element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><AttendantShifts /></PermRoute>} />
-        <Route path="fuel/credit-sales"  element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><CreditSales /></PermRoute>} />
-        <Route path="fuel/onecard-sales" element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><OneCardSales /></PermRoute>} />
-        <Route path="fuel/cash-report"   element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><FuelCashReport /></PermRoute>} />
+        <Route path="fuel/shifts"        element={<PermRoute perms={['FuelShifts', 'FuelShifts:View', 'FuelShifts:Add', 'FuelShifts:Edit', 'FuelShifts:Delete']}><AttendantShifts /></PermRoute>} />
+        <Route path="fuel/credit-sales"  element={<PermRoute perms={['FuelCredit', 'FuelCredit:View', 'FuelCredit:Add', 'FuelCredit:Edit', 'FuelCredit:Delete']}><CreditSales /></PermRoute>} />
+        <Route path="fuel/onecard-sales" element={<PermRoute perms={['FuelCard', 'FuelCard:View', 'FuelCard:Add', 'FuelCard:Edit', 'FuelCard:Delete']}><OneCardSales /></PermRoute>} />
+        <Route path="fuel/cash-report"   element={<PermRoute perms={['FuelCashReport', 'FuelCashReport:View', 'FuelCashReport:Add', 'FuelCashReport:Edit', 'FuelCashReport:Delete']}><FuelCashReport /></PermRoute>} />
         {/* Tank Dips and Tank Ledger URLs are bookmarkable but render
             the Tanks page (which detects the path and opens the right tab). */}
-        <Route path="fuel/tank-dips"     element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><Tanks /></PermRoute>} />
-        <Route path="fuel/tank-ledger"   element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><Tanks /></PermRoute>} />
-        <Route path="fuel/bin-card"      element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><Tanks /></PermRoute>} />
+        <Route path="fuel/tank-dips"     element={<PermRoute perms={['FuelTanks', 'FuelTanks:View', 'FuelTanks:Add', 'FuelTanks:Edit', 'FuelTanks:Delete']}><Tanks /></PermRoute>} />
+        <Route path="fuel/tank-ledger"   element={<PermRoute perms={['FuelTanks', 'FuelTanks:View', 'FuelTanks:Add', 'FuelTanks:Edit', 'FuelTanks:Delete']}><Tanks /></PermRoute>} />
+        <Route path="fuel/bin-card"      element={<PermRoute perms={['FuelTanks', 'FuelTanks:View', 'FuelTanks:Add', 'FuelTanks:Edit', 'FuelTanks:Delete']}><Tanks /></PermRoute>} />
         {/* Fuel Station access (decision 2026-11-18): deliveries for Managers / Supervisors /
             Administrators; prices (grades) for Administrators; Pumps & Nozzles opens for
             Managers / Supervisors in meter-correction-only mode (set-up is Administrator-only).
             Tanks: tank management for Administrators only (dips and ledger as before). */}
-        <Route path="fuel/deliveries"    element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><RoleRoute roles={SUPERVISOR_ROLES}><FuelDeliveries /></RoleRoute></PermRoute>} />
-        <Route path="fuel/tanks"         element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><Tanks /></PermRoute>} />
-        <Route path="fuel/pumps"         element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><RoleRoute roles={SUPERVISOR_ROLES}><PumpsNozzles /></RoleRoute></PermRoute>} />
+        <Route path="fuel/deliveries"    element={<PermRoute perms={['FuelDeliveries', 'FuelDeliveries:View', 'FuelDeliveries:Add', 'FuelDeliveries:Edit', 'FuelDeliveries:Delete']}><RoleRoute roles={SUPERVISOR_ROLES}><FuelDeliveries /></RoleRoute></PermRoute>} />
+        <Route path="fuel/tanks"         element={<PermRoute perms={['FuelTanks', 'FuelTanks:View', 'FuelTanks:Add', 'FuelTanks:Edit', 'FuelTanks:Delete']}><Tanks /></PermRoute>} />
+        <Route path="fuel/pumps"         element={<PermRoute perms={['FuelPumps', 'FuelPumps:View', 'FuelPumps:Add', 'FuelPumps:Edit', 'FuelPumps:Delete']}><RoleRoute roles={SUPERVISOR_ROLES}><PumpsNozzles /></RoleRoute></PermRoute>} />
         <Route path="fuel/grades"        element={<PermRoute adminOnly><FuelGrades /></PermRoute>} />   {/* prices: Administrators only (they have every right) */}
-        <Route path="fuel/fleet"         element={<PermRoute perms={['Fuel', 'Fuel:View', 'Fuel:Add', 'Fuel:Edit', 'Fuel:Delete']}><FleetCustomers /></PermRoute>} />
+        <Route path="fuel/fleet"         element={<PermRoute perms={['FuelCredit', 'FuelCredit:View', 'FuelCredit:Add', 'FuelCredit:Edit', 'FuelCredit:Delete']}><FleetCustomers /></PermRoute>} />
         <Route path="no-access" element={
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '60vh', color: '#64748b', textAlign: 'center' }}>
             <div style={{ fontSize: 48, marginBottom: 16 }}>🔒</div>
@@ -476,6 +501,7 @@ function AppRoutes() {
         } />
       </Route>
     </Routes>
+    </PageRegistry>
     </Suspense>
     </div>
   );

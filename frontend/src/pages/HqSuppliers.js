@@ -11,9 +11,10 @@ import {
 import { PageHero } from '../ux/ForecourtKit';
 import {
   getHqSuppliers, getHqSupplier, createHqSupplier, updateHqSupplier,
-  deleteHqSupplier, recordHqSupplierPayment, deleteHqSupplierPayment,
+  deleteHqSupplier, recordHqSupplierPayment, deleteHqSupplierPayment, getHqBranches,
 } from '../services/api';
 import { businessToday } from '../utils/businessDate';
+import { kindOfBranch } from '../ux/branchType';
 import { isPhone, isEmail, phoneTyping, normalisePhone } from '../ux/contactRules';
 
 const fmtMoney = (n) => {
@@ -30,6 +31,9 @@ export default function HqSuppliers() {
   const [showForm, setShowForm] = useState(null); // null | 'new' | row
   const [viewing, setViewing] = useState(null);
   const [toast, setToast]     = useState(null);
+  const [branches, setBranches] = useState([]);
+  useEffect(() => { getHqBranches().then(r => setBranches(r.data?.branches || [])).catch(() => {}); }, []);
+  const branchName = (slug) => branches.find(b => b.slug === slug)?.name || slug;
 
   const flash = (text, type) => {
     setToast({ text, type });
@@ -190,6 +194,12 @@ export default function HqSuppliers() {
                             </span>
                           : <span style={{ fontSize: 11, fontWeight: 700, color: '#b45309' }}>Not marked: edit to choose fuel stations or shops</span>}
                       </div>
+                      {/* 2026-12-30 — the branches it supplies */}
+                      {s.kind && (
+                        <div style={{ marginTop: 3, fontSize: 12, color: s.branches?.length ? '#334155' : '#b45309' }}>
+                          {s.branches?.length ? `Supplies ${s.branches.map(branchName).join(', ')}` : `No ${s.kind === 'fuel' ? 'stations' : 'shops'} chosen: offered to all. Edit to choose.`}
+                        </div>
+                      )}
                       {/* TPIN under the name — it is how ZRA identifies this
                           supplier and how a pulled purchase finds them, so it
                           belongs on the row rather than only inside the form. */}
@@ -239,6 +249,7 @@ export default function HqSuppliers() {
       {showForm && (
         <SupplierForm
           existing={showForm === 'new' ? null : showForm}
+          branches={branches}
           onClose={() => setShowForm(null)}
           onSaved={() => { setShowForm(null); refresh(); flash('Saved.', 'success'); }}
           onError={(m) => flash(m, 'error')}
@@ -272,7 +283,7 @@ function RollupCard({ icon, label, value, color, highlight }) {
   );
 }
 
-function SupplierForm({ existing, onClose, onSaved, onError }) {
+function SupplierForm({ existing, branches, onClose, onSaved, onError }) {
   const [form, setForm] = useState({
     name:           existing?.name           || '',
     phone:          existing?.phone ? phoneTyping(normalisePhone(existing.phone)) : '',
@@ -284,19 +295,29 @@ function SupplierForm({ existing, onClose, onSaved, onError }) {
     status:         existing?.status         || 'Active',
     // 2026-12-09 — fuel stations or shops: decides where New HQ Purchase offers it
     supplies:       existing?.supplies || existing?.kind || '',
+    // 2026-12-30 — the branches it supplies. Not chosen yet: start from where its
+    // past purchases went, for someone to check.
+    branches:       (existing?.branches?.length ? existing.branches : existing?.past_branches) || [],
   });
+  const offered = branches.filter(b => form.supplies && kindOfBranch(b) === form.supplies);
+  const chosen = offered.filter(b => form.branches.includes(b.slug)).map(b => b.slug);
+  const kindWord = form.supplies === 'shop' ? 'shops' : 'fuel stations';
+  const guessed = !!existing && !existing.branches?.length && (existing.past_branches || []).length > 0;
+  const toggleBranch = (slug) => setForm(f => ({ ...f, branches: f.branches.includes(slug) ? f.branches.filter(x => x !== slug) : [...f.branches, slug] }));
   const [submitting, setSubmitting] = useState(false);
   const update = (field, v) => setForm(f => ({ ...f, [field]: v }));
 
   const submit = async () => {
     if (!form.name.trim()) return onError('Name is required');
     if (!form.supplies) return onError('Choose what this supplier supplies: fuel stations or shops.');
+    if (offered.length && !chosen.length) return onError(`Tick the ${kindWord} this supplier supplies.`);
     if (form.phone && !isPhone(form.phone)) return onError('The phone number must be 10 digits, e.g. 0977123456.');
     if (form.email && !isEmail(form.email)) return onError('That email address does not look right.');
     setSubmitting(true);
     try {
-      if (existing) await updateHqSupplier(existing.id, form);
-      else          await createHqSupplier(form);
+      const data = { ...form, branches: offered.length ? chosen : undefined };
+      if (existing) await updateHqSupplier(existing.id, data);
+      else          await createHqSupplier(data);
       onSaved();
     } catch (err) {
       onError(err?.response?.data?.error || 'Save failed');
@@ -306,7 +327,7 @@ function SupplierForm({ existing, onClose, onSaved, onError }) {
 
   return (
     <div style={overlay}>
-      <div style={{ background: '#fff', borderRadius: 12, width: 'min(560px, 96vw)', padding: 22 }}>
+      <div style={{ background: '#fff', borderRadius: 12, width: 'min(560px, 96vw)', maxHeight: '94vh', overflowY: 'auto', padding: 22 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <h3 style={{ margin: 0 }}>{existing ? 'Edit Supplier' : 'New Supplier'}</h3>
           <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 22, color: '#64748b' }}>×</button>
@@ -324,6 +345,22 @@ function SupplierForm({ existing, onClose, onSaved, onError }) {
             </div>
             <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 4 }}>New HQ Purchase offers this supplier only when buying for {form.supplies === 'shop' ? 'shops' : form.supplies === 'fuel' ? 'fuel stations' : 'that kind of branch'}.</div>
           </fieldset>
+          {offered.length > 0 && (
+            <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
+              <legend style={{ fontSize: 12, fontWeight: 700, color: '#334155', marginBottom: 6 }}>Which {kindWord}? *</legend>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 12px', maxHeight: 160, overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: 8, padding: 10 }}>
+                {offered.map(b => (
+                  <label key={b.slug} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={form.branches.includes(b.slug)} onChange={() => toggleBranch(b.slug)} /> {b.name}
+                  </label>
+                ))}
+              </div>
+              <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 4 }}>
+                {guessed ? 'Ticked from its past purchases: check them, then Save. ' : ''}
+                New HQ Purchase offers only these{form.supplies === 'fuel' ? ', and their 1Card page shows this supplier' : ''}.
+              </div>
+            </fieldset>
+          )}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <Field label="Phone"><input type="tel" inputMode="numeric" maxLength={10} placeholder="0977123456" value={form.phone} onChange={e => update('phone', phoneTyping(e.target.value))} style={inp} /></Field>
             <Field label="Email"><input type="email" value={form.email} onChange={e => update('email', e.target.value)} style={inp} /></Field>
@@ -408,7 +445,7 @@ function SupplierDetail({ data, onClose, onRefresh, flash }) {
               now returns them). Record Payment button drops to its own row. */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 10 }}>
             <Stat label="Purchases" value={fmtMoney(s.purchases_total)} sub={`${fmtInt(s.purchase_count)} rows`} />
-            <Stat label="Payments"  value={fmtMoney(s.payments_total)}  sub={`${fmtInt(s.payment_count)} rows`} />
+            <Stat label="Payments"  value={fmtMoney(s.payments_total)}  sub={`${fmtInt(s.payment_count)} rows${s.offset_1card > 0 ? ` · ${fmtMoney(s.offset_1card)} by 1Card at stations` : ''}`} />
             <Stat label="Credits"   value={fmtMoney(s.credits_total || 0)} sub={`${fmtInt(s.credit_count || 0)} rows`} />
             <Stat label="Balance"   value={fmtMoney(s.balance)} highlight={s.balance > 0.01} />
           </div>

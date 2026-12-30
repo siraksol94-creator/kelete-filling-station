@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  varianceState, closeChecklist, cashEntered, shiftSteps, dayProgress, cleanStreak, dipProgress, shiftSummary, formatKwacha,
+  varianceState, closeChecklist, cashEntered, shiftSteps, dayProgress, cleanStreak, dipProgress, shiftSummary, formatKwacha, pumpInUse,
 } from '../../src/ux/fuelProgress';
 
 test('variance: balanced only under K0.01; short and over always carry the full signed amount', () => {
@@ -102,4 +102,14 @@ test('shift summary uses the business date of each shift', () => {
     { status: 'Closed', shift_date: '2026-11-18', payment_cash: 5 },
   ], '2026-11-19');
   assert.deepEqual(s, { open: 1, closedToday: 3, awaitingCash: 1 });
+});
+
+test('a pump is taken while any of its nozzles is in an open shift, whatever its day', () => {
+  const pump1 = { nozzles: [{ id: 1 }, { id: 2 }] }, pump2 = { nozzles: [{ id: 3 }] };
+  const open = { id: 34, status: 'Open', shift_date: '2026-12-26', nozzle_ids: [2] };
+  assert.equal(pumpInUse(pump1, [open]), open);
+  assert.equal(pumpInUse(pump2, [open]), null);
+  assert.equal(pumpInUse(pump1, [{ ...open, status: 'Closed' }]), null);
+  assert.equal(pumpInUse(pump1, [{ id: 1, status: 'Open' }]), null, 'an older server sends no nozzles');
+  assert.equal(pumpInUse({}, [open]), null);
 });

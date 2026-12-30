@@ -31,7 +31,7 @@ test('a supplier keeps what it supplies, TPIN, bank and terms; names are unique'
   assert.equal(engen.supplies, 'fuel');
   assert.equal(engen.payment_terms, '30 days');
   assert.equal(engen.status, 'Active');
-  const dup = await req('POST', '/api/suppliers', { name: '  engen zambia ' });
+  const dup = await req('POST', '/api/suppliers', { name: '  engen zambia ', supplies: 'fuel' });
   assert.equal(dup.status, 409);
   assert.equal((await req('POST', '/api/suppliers', { name: '' })).status, 400);
   assert.equal((await req('POST', '/api/suppliers', { name: 'Odd', supplies: 'cars' })).status, 400);

@@ -47,7 +47,43 @@ function listHqSuppliersForKind(kind) {
   } catch (_) { return []; }
 }
 
+// ── Which branches a supplier supplies (2026-12-30) ───────────────────────
+// Ticked on HQ Suppliers and kept as a JSON list of slugs. An empty list means
+// nobody has chosen yet: the supplier is then offered as before, to every
+// branch of its kind.
+function branchesOf(supplier) {
+  try {
+    const v = JSON.parse((supplier && supplier.branch_slugs) || '[]');
+    return Array.isArray(v) ? v.map((x) => String(x).toLowerCase()) : [];
+  } catch (_) { return []; }
+}
+
+const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+// The HQ suppliers ticked for this branch.
+function suppliersOfBranch(slug) {
+  const hdb = hqDb();
+  if (!hdb || !slug) return [];
+  try {
+    return hdb.prepare(`SELECT id, sync_id, name, branch_slugs FROM suppliers
+                         WHERE deleted_at IS NULL AND COALESCE(status, 'Active') = 'Active' AND branch_slugs IS NOT NULL`)
+      .all().filter((s) => branchesOf(s).includes(String(slug).toLowerCase()));
+  } catch (_) { return []; }
+}
+
+// Does this supplier supply this branch? A branch with no supplier ticked for
+// it accepts any, as before. A branch's own record of a supplier (made when a
+// delivery is received) is matched to HQ's by sync_id, or else by name.
+function suppliesBranch(slug, supplier, ticked = suppliersOfBranch(slug)) {
+  if (!ticked.length) return true;
+  return ticked.some((t) => (t.sync_id && t.sync_id === supplier.sync_id) || sameName(t.name, supplier.name));
+}
+
 module.exports = {
+  branchesOf,
+  suppliersOfBranch,
+  suppliesBranch,
+  sameName,
   branchKindBySlug,
   listHqSuppliersForKind,
 };

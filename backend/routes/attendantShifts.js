@@ -31,10 +31,17 @@ const syncConfig = require('../config/syncConfig');
 const { randomUUID } = require('crypto');
 
 // The till's shift picker is for supervisors, so POS rights alone let nobody
-// read the shifts: it takes the Fuel station right, or a supervisor's role.
+// read the shifts: it takes a right on a fuel page, or a supervisor's role.
 const shiftAuth = require('../middleware/auth');
 const canReadShifts = (req, res, next) => (shiftAuth.hasActiveRole(req, shiftAuth.SUPERVISOR_ROLES)
-  ? next() : shiftAuth.requirePagePerm('Fuel')(req, res, next));
+  ? next() : shiftAuth.requirePagePerm('Fuel', 'FuelShifts', 'FuelCredit', 'FuelCard', 'FuelCashReport', 'FuelDeliveries', 'FuelTanks', 'FuelPumps')(req, res, next));
+// 2026-12-30 — credit and 1Card tickets share an address but are two pages, each
+// with its own right.
+const { holdsPage } = require('../middleware/permissions');
+const mayTicket = (req, res, next, method) => (holdsPage(req, method === '1Card' ? 'FuelCard' : 'FuelCredit') ? next()
+  : res.status(403).json({ error: `You do not have permission for ${method === '1Card' ? '1Card' : 'credit'} tickets.`, code: 'PERMISSION_DENIED' }));
+const canAddTicket = (req, res, next) => mayTicket(req, res, next, String((req.body || {}).payment_method || 'Credit').trim());
+const canDeleteTicket = (req, res, next) => mayTicket(req, res, next, (db.prepare('SELECT payment_method FROM shift_credit_sales WHERE id = ?').get(req.params.cid) || {}).payment_method);
 router.get('/', auth, canReadShifts, (req, res) => {
   try {
     const { status, from, to } = req.query;
@@ -56,6 +63,10 @@ router.get('/', auth, canReadShifts, (req, res) => {
     const rows = db.prepare(sql).all(...params);
     const fuelOf = db.prepare('SELECT COALESCE(SUM(expected_cash), 0) AS t FROM shift_nozzle_readings WHERE shift_id = ?');
     for (const r of rows) { r.gross_total = Number((Number(fuelOf.get(r.id).t) + posOnShifts(db, [r.id]).gross).toFixed(2)); withSpan(r); }
+    // Which nozzles an open shift is using, so Open Shift can show those pumps
+    // as taken (POST /open refuses them).
+    const nozzlesOf = db.prepare('SELECT nozzle_id FROM shift_nozzle_readings WHERE shift_id = ?').pluck();
+    for (const r of rows) if (r.status === 'Open') r.nozzle_ids = nozzlesOf.all(r.id);
     res.json(rows);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -121,12 +132,12 @@ router.get('/all-tickets', auth, (req, res) => {
       SELECT cs.*,
              s.attendant_user_id, u.first_name || ' ' || u.last_name AS attendant_name, s.status AS shift_status, s.opened_at,
              fg.name AS grade_name, fg.color AS grade_color,
-             sup.name AS supplier_name
+             COALESCE(sup.name, (SELECT ap.supplier_name FROM ap_payments ap WHERE ap.sync_id = cs.linked_ap_payment_sync_id)) AS supplier_name
         FROM shift_credit_sales cs
         LEFT JOIN attendant_shifts s ON s.id = cs.shift_id
         LEFT JOIN users u ON u.id = s.attendant_user_id
         LEFT JOIN fuel_grades fg ON fg.id = cs.fuel_grade_id
-        LEFT JOIN suppliers sup ON sup.id = cs.supplier_id
+        LEFT JOIN suppliers sup ON (cs.supplier_sync_id IS NOT NULL AND sup.sync_id = cs.supplier_sync_id) OR (cs.supplier_sync_id IS NULL AND sup.id = cs.supplier_id)
        ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
        ORDER BY cs.created_at DESC
        LIMIT 1000
@@ -563,7 +574,7 @@ function nextOrderNumber(tenantId) {
   return `FUEL-${String(next).padStart(7, '0')}`;
 }
 
-router.post('/:id/credit-sales', auth, (req, res) => {
+router.post('/:id/credit-sales', auth, canAddTicket, (req, res) => {
   const tx = db.transaction(() => {
     const shift = db.prepare('SELECT * FROM attendant_shifts WHERE id = ?').get(req.params.id);
     if (!shift) throw new Error('Shift not found');
@@ -586,6 +597,10 @@ router.post('/:id/credit-sales', auth, (req, res) => {
     const ppl = Number(price_per_litre) || 0;
     const qty = Number(litres);
     const amt = amount != null ? Number(amount) : Number((qty * ppl).toFixed(2));
+    // Typed as money: the litres are rounded to 2 decimals, so allow that much.
+    if (method === '1Card' && amount != null && !(amt > 0 && Math.abs(qty * ppl - amt) <= ppl * 0.005 + 0.011)) {
+      throw Object.assign(new Error(`${qty} litres at K${ppl} does not come to K${amt.toFixed(2)}.`), { status: 400 });
+    }
 
     // Resolve the standard customer row (sync_id is what Account Receivables
     // joins on). Local id-lookup first; if the customer lives at a sibling
@@ -642,7 +657,12 @@ router.post('/:id/credit-sales', auth, (req, res) => {
       if (!supplier_id) {
         throw Object.assign(new Error('A 1Card ticket must be linked to a supplier. Pick the fuel-card supplier from the list.'), { status: 400 });
       }
-      supplier = db.prepare('SELECT id, sync_id, name FROM suppliers WHERE id = ? AND deleted_at IS NULL').get(supplier_id);
+      // 2026-12-30 — by sync_id when the screen sends it: this station's supplier
+      // no. 1 is not HQ's supplier no. 1.
+      const supSync = req.body.supplier_sync_id || null;
+      supplier = supSync
+        ? db.prepare('SELECT id, sync_id, name FROM suppliers WHERE sync_id = ? AND deleted_at IS NULL').get(supSync)
+        : db.prepare('SELECT id, sync_id, name FROM suppliers WHERE id = ? AND deleted_at IS NULL').get(supplier_id);
       // 2026-12-26 — the picker unions local + HQ suppliers, so an id that
       // misses locally may belong to an HQ-pool supplier. Look it up there
       // before giving up. We keep the HQ id in supplier_id and carry sync_id
@@ -654,13 +674,20 @@ router.post('/:id/credit-sales', auth, (req, res) => {
           const mySlug = slugFromTenantId(req.user.tenantId);
           const myKind = mySlug ? branchKindBySlug(mySlug) : null;
           if (myKind) {
-            const hq = listHqSuppliersForKind(myKind).find((s) => Number(s.id) === Number(supplier_id));
+            const hq = listHqSuppliersForKind(myKind).find((s) => (supSync ? s.sync_id === supSync : Number(s.id) === Number(supplier_id)));
             if (hq) supplier = { id: hq.id, sync_id: hq.sync_id, name: hq.name };
           }
         } catch (_) { /* fall through to the error below */ }
       }
       if (!supplier) {
         throw Object.assign(new Error('That supplier account no longer exists. Pick another supplier.'), { status: 400 });
+      }
+      // 2026-12-30 — only a supplier HQ ticked for this station.
+      const { suppliesBranch, suppliersOfBranch } = require('../services/supplierPool');
+      const { slugFromTenantId } = require('../services/customerPool');
+      const station = slugFromTenantId(req.user.tenantId);
+      if (!suppliesBranch(station, supplier)) {
+        throw Object.assign(new Error(`${supplier.name} does not supply this station. Pick ${suppliersOfBranch(station).map((s) => s.name).join(' or ')}, or change it in HQ Suppliers.`), { status: 400 });
       }
     }
 
@@ -936,7 +963,7 @@ router.post('/:id/reopen', auth, (req, res) => {
   } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 });
 
-router.delete('/credit-sales/:cid', auth, (req, res) => {
+router.delete('/credit-sales/:cid', auth, canDeleteTicket, (req, res) => {
   const tx = db.transaction(() => {
     const cs = db.prepare('SELECT * FROM shift_credit_sales WHERE id = ?').get(req.params.cid);
     if (!cs) throw new Error('Not found');

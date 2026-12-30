@@ -5,16 +5,13 @@ const { auth, readOnlyGuard } = require('../middleware/auth');
 // Supplier ledger — what each supplier is owed (services/supplierLedger.js):
 // GRNs and fuel deliveries (bought), supplier payments incl. 1Card offsets
 // (paid) and credit notes. Optional from/to give a period view.
-const { ledgerRows, ledgerTotals } = require('../services/supplierLedger');
-const { listTenants } = require('../config/masterDb');
-const { getTenantDb } = require('../config/tenantDb');
-
-const HQ_TENANT_ID = 'local-only';
+const { ledgerTotals, OWNER } = require('../services/supplierLedger');
+const { payableRows, stationLines, HQ_TENANT_ID } = require('../services/hqSupplierLedger');
 
 router.get('/', auth, readOnlyGuard, (req, res) => {
   try {
     const { from, to } = req.query;
-    res.json(ledgerRows(db, req.user.tenantId, { from, to }));
+    res.json(payableRows(db, req.user.tenantId, { from, to }));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -24,7 +21,7 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
 router.get('/stats', auth, readOnlyGuard, (req, res) => {
   try {
     const { from, to } = req.query;
-    res.json(ledgerTotals(ledgerRows(db, req.user.tenantId, { from, to })));
+    res.json(ledgerTotals(payableRows(db, req.user.tenantId, { from, to })));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -52,8 +49,8 @@ router.get('/breakdown/:supplierId', auth, readOnlyGuard, (req, res) => {
 
     const payments = db.prepare(`
       SELECT id, payment_number, date, amount, description, paid_from
-      FROM ap_payments WHERE supplier_id = ? AND deleted_at IS NULL AND tenant_id = ? ORDER BY date ASC
-    `).all(supplierId, req.user.tenantId);
+      FROM ap_payments p WHERE (supplier_id = ? OR ${OWNER} = ?) AND deleted_at IS NULL AND tenant_id = ? ORDER BY date ASC
+    `).all(supplierId, supplier.sync_id, req.user.tenantId);
 
     // Every credit note, attached to a GRN or not. The Purchases list above
     // is gross, so each one is deducted here exactly once.
@@ -79,71 +76,11 @@ router.get('/breakdown/:supplierId', auth, readOnlyGuard, (req, res) => {
       `).all(supplierId);
     } catch (_) { /* no fuel tables on this database */ }
 
-    // 2026-12-17 — when HQ opens a supplier statement, also surface every
-    // 1Card ticket drawn against this supplier at any station, and the
-    // auto-posted 1Card ap_payments that cleared them. Without this HQ's
-    // statement showed only its own GRNs + PVs and missed the branch
-    // activity entirely — the user would see "No activity" even though
-    // the per-station statement had rows.
-    const onecardTickets = [];
-    const branchPayments = [];
-    if (req.user.tenantId === HQ_TENANT_ID) {
-      try {
-        for (const t of listTenants()) {
-          if (Number(t.is_active ?? 1) === 0) continue;
-          let bdb;
-          try { bdb = getTenantDb(t.slug); } catch (_) { continue; }
-          // Match the branch's own supplier row by sync_id (preferred) or
-          // by name (older rows that were never sync-linked).
-          let branchSup = null;
-          try {
-            branchSup = bdb.prepare('SELECT id, sync_id, name FROM suppliers WHERE sync_id = ? AND deleted_at IS NULL').get(supplier.sync_id);
-            if (!branchSup) {
-              branchSup = bdb.prepare('SELECT id, sync_id, name FROM suppliers WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND deleted_at IS NULL LIMIT 1').get(supplier.name || '');
-            }
-          } catch (_) { /* older branch book */ }
-          if (!branchSup) continue;
-          // 1Card tickets: debits (invoice side)
-          try {
-            const tix = bdb.prepare(`
-              SELECT cs.id, COALESCE(cs.date, DATE(cs.created_at)) AS date, cs.amount,
-                     cs.customer_name, cs.card_number, cs.vehicle_registration, cs.litres,
-                     fg.name AS grade_name
-                FROM shift_credit_sales cs
-                LEFT JOIN fuel_grades fg ON fg.id = cs.fuel_grade_id
-               WHERE cs.payment_method = '1Card'
-                 AND (cs.supplier_sync_id = ? OR cs.supplier_id = ?)
-            `).all(branchSup.sync_id, branchSup.id);
-            for (const r of tix) {
-              onecardTickets.push({
-                id: `b${t.slug}-cs${r.id}`, branch: t.slug, branch_name: t.name || t.slug,
-                date: r.date, invoice_number: `INV-${String(r.id).padStart(5, '0')}`,
-                amount: r.amount, customer_name: r.customer_name, card_number: r.card_number,
-                vehicle: r.vehicle_registration, litres: r.litres, grade_name: r.grade_name,
-              });
-            }
-          } catch (_) { /* older branch book without 1Card columns */ }
-          // 1Card auto-payments: credits (settlement side)
-          try {
-            const pays = bdb.prepare(`
-              SELECT id, payment_number, date, amount, description, paid_from
-                FROM ap_payments
-               WHERE supplier_id = ? AND deleted_at IS NULL
-                 AND (paid_from = '1Card' OR paid_from = 'HQ')
-            `).all(branchSup.id);
-            for (const p of pays) {
-              branchPayments.push({
-                id: `b${t.slug}-ap${p.id}`, branch: t.slug, branch_name: t.name || t.slug,
-                payment_number: p.payment_number, date: p.date, amount: p.amount,
-                description: p.description, paid_from: p.paid_from,
-              });
-            }
-          } catch (_) { /* older branch book */ }
-        }
-      } catch (_) { /* master.db not reachable */ }
-    }
+    // At HQ, the stations' side too: 1Card tickets drawn on this supplier (each
+    // lowers what we owe) and what HQ paid for a station.
+    const station_lines = req.user.tenantId === HQ_TENANT_ID ? stationLines(supplier) : [];
 
-    res.json({ supplier, grns, deliveries, payments, credits, onecard_tickets: onecardTickets, branch_payments: branchPayments });
+    res.json({ supplier, grns, deliveries, payments, credits, station_lines });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

@@ -198,7 +198,15 @@ function branchKindOf(slug) {
 function assertSupplierFits(supplierId, lines) {
   if (!supplierId) return;
   let sup = null;
-  try { sup = require('../config/database').prepare('SELECT name, supplies FROM suppliers WHERE id = ?').get(supplierId); } catch (_) { return; }
+  try { sup = require('../config/database').prepare('SELECT * FROM suppliers WHERE id = ?').get(supplierId); } catch (_) { return; }
+  // 2026-12-30 — and only for the branches ticked for it in HQ Suppliers.
+  const ticked = require('../services/supplierPool').branchesOf(sup);
+  const other = ticked.length && lines.find((l) => l.destination_slug && !ticked.includes(l.destination_slug));
+  if (other) {
+    const e = badRequest(`${sup.name} does not supply ${other.destination_name || other.destination_slug}. Pick one of its branches, or change the supplier in HQ Suppliers.`);
+    e.code = 'WRONG_SUPPLIER_BRANCH';
+    throw e;
+  }
   const want = String(sup?.supplies || '').toLowerCase();
   if (want !== 'fuel' && want !== 'shop') return;
   for (const l of lines) {
@@ -1236,7 +1244,7 @@ router.put('/:id', hqAuth, (req, res) => {
 
     const { ccy, rate } = parseCurrency(req.body || {});
     const { clean, totalAmount } = buildLines(items, ccy, rate);
-    if (promote) assertLinesFitBranches(clean);
+    if (promote) { assertLinesFitBranches(clean); assertSupplierFits(supplier_id, clean); }
     const lineStatus = promote ? 'AWAITING_GRN' : 'DRAFT';
 
     masterDb.transaction(() => {

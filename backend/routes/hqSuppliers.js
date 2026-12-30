@@ -22,6 +22,8 @@ const { getJwtSecret } = require('../config/secrets');
 const { randomUUID } = require('crypto');
 const { masterDb } = require('../config/masterDb');
 const db = require('../config/database');
+const { branchesOf } = require('../services/supplierPool');
+const { stationOffsets } = require('../services/hqSupplierLedger');
 
 // v1.10.76 — On this deploy HQ runs as the single-tenant "bare host"
 // (keletezm.com, no subdomain), which means the tenant middleware
@@ -53,8 +55,27 @@ function cleanSupplies(v) {
   if (!SUPPLIES.has(x)) throw Object.assign(new Error('Supplies must be fuel stations or shops.'), { status: 400 });
   return x;
 }
+// The branches ticked for a supplier (services/supplierPool.js). undefined =
+// not sent; [] = not chosen. Each must be a real branch of the supplier's kind.
+function cleanBranches(v, supplies) {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v)) throw new Error('branches must be a list.');
+  const { listTenants } = require('../config/masterDb');
+  const { branchKindBySlug } = require('../services/supplierPool');
+  const real = new Map(listTenants().map((t) => [String(t.slug), t.business_name || t.slug]));
+  const out = [...new Set(v.map(String))];
+  for (const slug of out) {
+    if (!real.has(slug)) throw new Error(`There is no branch called "${slug}".`);
+    const kind = branchKindBySlug(slug) || 'fuel';
+    if (SUPPLIES.has(supplies) && kind !== supplies) throw new Error(`${real.get(slug)} is a ${kind === 'fuel' ? 'fuel station' : 'shop'}, but this supplier supplies ${supplies === 'fuel' ? 'fuel stations' : 'shops'}.`);
+  }
+  return out;
+}
+const branchesJson = (list) => (list && list.length ? JSON.stringify(list) : null);
+
 function kindsFromHistory() {
   const out = new Map();
+  out.slugs = new Map();   // supplier id → the branches its purchases went to
   try {
     const { listTenants } = require('../config/masterDb');
     const { getTenantDb } = require('../config/tenantDb');
@@ -71,6 +92,7 @@ function kindsFromHistory() {
     for (const r of rows) {
       const k = kindOf.get(r.destination_slug);
       if (!k) continue;
+      out.slugs.set(r.supplier_id, [...(out.slugs.get(r.supplier_id) || []), r.destination_slug]);
       const set = out.get(r.supplier_id) || new Set();
       set.add(k); out.set(r.supplier_id, set);
     }
@@ -132,7 +154,7 @@ function nextPaymentNumber() {
 // HQ tenant DB. Master.hq_* tables kept as a frozen audit trail; no
 // code path reads them here anymore. Aligns with the memoised
 // architecture: Suppliers/AP is HQ-only, HQ IS a tenant.
-function getBalances(supplierId, supplierName) {
+function getBalances(supplierId, supplierName, offsets = stationOffsets()) {
   const hqDb = getHqDb();
   if (!hqDb) {
     return { purchase_count: 0, purchases_total: 0, payment_count: 0, payments_total: 0,
@@ -180,14 +202,17 @@ function getBalances(supplierId, supplierName) {
        AND supplier_id = ?
   `).get(supplierId);
   const grossPurchases = purchases.s + credits.attached;
+  // The stations' 1Card tickets lower what we owe, as on Account Payables.
+  const card = offsets.get(hqDb.prepare('SELECT sync_id FROM suppliers WHERE id = ?').get(supplierId)?.sync_id) || { amount: 0, n: 0 };
   return {
     purchase_count:  purchases.c,
     purchases_total: grossPurchases,
-    payment_count:   payments.c,
-    payments_total:  payments.s,
+    payment_count:   payments.c + card.n,
+    payments_total:  payments.s + card.amount,
+    offset_1card:    card.amount,
     credit_count:    credits.c,
     credits_total:   credits.s,
-    balance:         grossPurchases - payments.s - credits.s,
+    balance:         Math.round((grossPurchases - payments.s - card.amount - credits.s) * 100) / 100,
     currency,
   };
 }
@@ -251,7 +276,9 @@ router.get('/', hqAuth, (req, res) => {
        ORDER BY name COLLATE NOCASE ASC
     `).all();
     const history = kindsFromHistory();
-    const enriched = suppliers.map(s => ({ ...s, ...getBalances(s.id, s.name), ...withKind(s, history) }));
+    const offsets = stationOffsets();
+    const enriched = suppliers.map(s => ({ ...s, ...getBalances(s.id, s.name, offsets), ...withKind(s, history),
+      branches: branchesOf(s), past_branches: history.slugs.get(s.id) || [] }));
     res.json({ suppliers: enriched });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -323,8 +350,8 @@ router.post('/', hqAuth, (req, res) => {
     // wrote it, so it could not be seen or corrected from anywhere.
     const { name, phone, email, address, contact_person, notes, tpin } = req.body || {};
     if (!name || !name.trim()) return res.status(400).json({ error: 'name is required' });
-    let supplies;
-    try { supplies = cleanSupplies(req.body?.supplies); } catch (e) { return res.status(400).json({ error: e.message }); }
+    let supplies, branches;
+    try { supplies = cleanSupplies(req.body?.supplies); branches = cleanBranches(req.body?.branches, supplies); } catch (e) { return res.status(400).json({ error: e.message }); }
     const cleanTpin = (tpin || '').toString().trim() || null;
     const dup = hqDb.prepare(
       `SELECT id FROM suppliers WHERE LOWER(name) = LOWER(?) AND COALESCE(status,'Active') != 'Deleted' AND deleted_at IS NULL`
@@ -339,11 +366,12 @@ router.post('/', hqAuth, (req, res) => {
            cleanTpin,
            randomUUID(), HQ_TENANT_ID, null, null);
     if (supplies) hqDb.prepare('UPDATE suppliers SET supplies = ? WHERE id = ?').run(supplies, info.lastInsertRowid);
+    if (branches) hqDb.prepare('UPDATE suppliers SET branch_slugs = ? WHERE id = ?').run(branchesJson(branches), info.lastInsertRowid);
     const row = hqDb.prepare(`SELECT * FROM suppliers WHERE id = ?`).get(info.lastInsertRowid);
     // 2026-12-17 — Live pool. Branches read HQ suppliers directly on each
     // request (filtered by supplies == their kind), so there is nothing to
     // push here.
-    res.status(201).json({ ...row, ...getBalances(row.id, row.name), ...withKind(row, new Map()) });
+    res.status(201).json({ ...row, ...getBalances(row.id, row.name), ...withKind(row, new Map()), branches: branchesOf(row) });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -363,6 +391,10 @@ router.put('/:id', hqAuth, (req, res) => {
     let nextSupplies;
     try { nextSupplies = cleanSupplies(req.body?.supplies); } catch (e) { return res.status(400).json({ error: e.message }); }
     if (nextSupplies === undefined) nextSupplies = s.supplies ?? null;
+    // Not sent keeps the branches, unless it now supplies the other kind.
+    let nextBranches = s.branch_slugs ?? null;
+    if (String(nextSupplies || '') !== String(s.supplies || '')) nextBranches = null;
+    try { const b = cleanBranches(req.body?.branches, nextSupplies); if (b) nextBranches = branchesJson(b); } catch (e) { return res.status(400).json({ error: e.message }); }
     if (!name || !name.trim()) return res.status(400).json({ error: 'name is required' });
     if (name.trim().toLowerCase() !== s.name.toLowerCase()) {
       const dup = hqDb.prepare(
@@ -373,12 +405,12 @@ router.put('/:id', hqAuth, (req, res) => {
     hqDb.prepare(`
       UPDATE suppliers
          SET name = ?, phone = ?, email = ?, address = ?, contact_person = ?,
-             tpin = ?, status = ?, supplies = ?, updated_at = datetime('now'), synced = 0
+             tpin = ?, status = ?, supplies = ?, branch_slugs = ?, updated_at = datetime('now'), synced = 0
        WHERE id = ?
     `).run(name.trim(), phone || null, email || null, address || null, contact_person || null,
-           nextTpin, (status === 'Inactive' ? 'Inactive' : 'Active'), nextSupplies, req.params.id);
+           nextTpin, (status === 'Inactive' ? 'Inactive' : 'Active'), nextSupplies, nextBranches, req.params.id);
     const row = hqDb.prepare(`SELECT * FROM suppliers WHERE id = ?`).get(req.params.id);
-    res.json({ ...row, ...getBalances(row.id, row.name) });
+    res.json({ ...row, ...getBalances(row.id, row.name), branches: branchesOf(row) });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

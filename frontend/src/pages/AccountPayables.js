@@ -199,20 +199,14 @@ const AccountPayables = () => {
         reference: `${c.reason || 'Credit note'}${c.reference ? ' · ' + c.reference : ''}${grnRef}`,
         debit: 0, credit: parseFloat(c.amount) || 0 });
     }
-    // HQ breakdown also carries 1Card tickets and their branch-side offsets.
-    for (const t of (breakdown.onecard_tickets || [])) {
-      const litres = Number(t.litres || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
-      const card = t.card_number ? ` · card ${t.card_number}` : '';
-      const veh = t.vehicle ? ` · ${t.vehicle}` : '';
-      rows.push({ kind: '1CARD', date: t.date, doc: t.invoice_number,
-        reference: `1Card invoice @ ${t.branch_name} · ${t.customer_name || 'card holder'}${card}${veh} · ${litres} L${t.grade_name ? ' ' + t.grade_name : ''}`,
-        debit: parseFloat(t.amount) || 0, credit: 0 });
-    }
-    for (const p of (breakdown.branch_payments || [])) {
-      const is1C = p.paid_from === '1Card';
-      rows.push({ kind: is1C ? '1CARD' : 'PAY', date: p.date, doc: p.payment_number,
-        reference: `${is1C ? '1Card offset' : 'Paid by HQ'} @ ${p.branch_name}${p.description ? ' · ' + String(p.description).replace(/^1Card Sale\s*[—-]\s*/i, '') : ''}`,
-        debit: 0, credit: parseFloat(p.amount) || 0 });
+    // At HQ, the stations' side: 1Card tickets (each lowers what we owe) and
+    // payments HQ made for a station.
+    for (const l of (breakdown.station_lines || [])) {
+      rows.push({
+        kind: { offset: '1CARD', payment: 'PAY', credit: 'CN' }[l.kind] || 'INV', date: l.date, doc: l.ref,
+        reference: `${l.what} @ ${l.branch_name}`,
+        debit: parseFloat(l.owed) || 0, credit: parseFloat(l.paid) || 0,
+      });
     }
     rows.sort((a, b) => {
       const ad = String(a.date || ''), bd = String(b.date || '');
@@ -229,7 +223,7 @@ const AccountPayables = () => {
     let opening = 0;
     for (const r of rows) {
       const d = String(r.date || '').slice(0, 10);
-      if (stmtFrom && d >= stmtFrom) break;
+      if (!stmtFrom || d >= stmtFrom) break;   // all time: nothing comes before it
       opening += r.debit - r.credit;
     }
     let running = opening;
@@ -739,35 +733,20 @@ const AccountPayables = () => {
                     debit: 0, credit: parseFloat(c.amount) || 0,
                   });
                 }
-                // 2026-12-18 — 1Card tickets raised at any branch (debit side).
-                // Type shows as "1CARD" not "INV" because INV = supplier billed us
-                // for something we took; a 1Card ticket is the opposite — we sold
-                // the supplier's fuel to their cardholder on their behalf, and the
-                // ticket is the paper trail for that draw-down.
-                for (const t of (breakdown.onecard_tickets || [])) {
-                  const litres = Number(t.litres || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
-                  const card = t.card_number ? ` · card ${t.card_number}` : '';
-                  const veh = t.vehicle ? ` · ${t.vehicle}` : '';
+                // At HQ, the stations' side: 1Card tickets (each lowers what we owe) and
+                // payments HQ made for a station.
+                for (const l of (breakdown.station_lines || [])) {
                   rows.push({
-                    kind: '1CARD', date: t.date, doc: t.invoice_number,
-                    reference: `1Card invoice @ ${t.branch_name} · ${t.customer_name || 'card holder'}${card}${veh} · ${litres} L${t.grade_name ? ` ${t.grade_name}` : ''}`,
-                    debit: parseFloat(t.amount) || 0, credit: 0,
-                  });
-                }
-                // Branch 1Card / HQ-paid auto-payments (settlement/credit side).
-                for (const p of (breakdown.branch_payments || [])) {
-                  const is1C = p.paid_from === '1Card';
-                  rows.push({
-                    kind: is1C ? '1CARD' : 'PAY', date: p.date, doc: p.payment_number,
-                    reference: `${is1C ? '1Card offset' : 'Paid by HQ'} @ ${p.branch_name}${p.description ? ` · ${String(p.description).replace(/^1Card Sale\s*[—-]\s*/i, '')}` : ''}`,
-                    debit: 0, credit: parseFloat(p.amount) || 0,
+                    kind: { offset: '1CARD', payment: 'PAY', credit: 'CN' }[l.kind] || 'INV', date: l.date, doc: l.ref,
+                    reference: `${l.what} @ ${l.branch_name}`,
+                    debit: parseFloat(l.owed) || 0, credit: parseFloat(l.paid) || 0,
                   });
                 }
                 rows.sort((a, b) => {
                   const ad = String(a.date || ''), bd = String(b.date || '');
                   if (ad !== bd) return ad < bd ? -1 : 1;
                   // Same day: invoices before credits so balance looks right.
-                  // Debit side first (INV / 1CARD-invoice), then CN, then PAY.
+                  // Debit side first (INV), then CN, then PAY / 1CARD.
                   const sideRank = (r) => r.debit ? 0 : (r.kind === 'CN' ? 1 : 2);
                   return sideRank(a) - sideRank(b);
                 });
@@ -782,9 +761,8 @@ const AccountPayables = () => {
                 let opening = 0;
                 for (const r of rows) {
                   const d = String(r.date || '').slice(0, 10);
-                  if (stmtFrom && d >= stmtFrom) break;
+                  if (!stmtFrom || d >= stmtFrom) break;   // all time: nothing comes before it
                   opening += r.debit - r.credit;
-                  if (stmtFrom && d < stmtFrom) continue;
                 }
                 let running = opening;
                 const walked = visible.map(r => { running += r.debit - r.credit; return { ...r, balance: running }; });

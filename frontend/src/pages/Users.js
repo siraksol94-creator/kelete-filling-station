@@ -10,6 +10,8 @@ import useModalScrollLock from '../utils/useModalScrollLock';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
 import { matchTokens } from '../utils/tokenSearch';
 import { useCurrency } from '../context/CurrencyContext';
+import { branchKind, hasForecourt } from '../ux/branchType';
+import { ACTIONS, allPageGroups, filterGroupsForContext, expandOldPerms } from '../ux/permissionPages';
 
 // 'Attendant' is fuel-station only: a pump attendant who opens/closes shifts.
 // The Attendant Shifts dropdown filters to this role, so shop-only tenants
@@ -18,180 +20,13 @@ const BASE_ROLES = ['Administrator', 'Manager', 'Cashier', 'Staff'];
 const roleColors = { Administrator: '#dc2626', Manager: '#2563eb', Cashier: '#16a34a', Staff: '#f59e0b', Attendant: '#0f766e' };
 const avatarColors = ['#dc2626', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#0891b2', '#be185d'];
 
-const ACTIONS = ['View', 'Add', 'Edit', 'Delete'];
-
-// v1.13.27 — each page carries a `context` tag matching where it renders
-// in the sidebar: 'hq' (only on the bare HQ host), 'branch' (only on a
-// per-branch subdomain), 'both' (renders in both places). The Permissions
-// modal filters the visible list based on isHqHost() so an HQ admin
-// doesn't see irrelevant branch toggles and vice versa.
-const PAGE_GROUPS = [
-  {
-    // HR & Payroll (2026-12-07): salaries, shortages deducted from pay,
-    // advances, leave. Nobody but Administrators unless ticked here.
-    group: 'HR',
-    pages: [
-      { key: 'HR', label: 'HR & Payroll (staff, salaries, payslips)', context: 'both' },
-      { key: 'HRApprove', label: 'HR & Payroll: approve the branches', context: 'hq' },
-      { key: 'HRPay', label: 'HR & Payroll: Accounts, pays what HQ approved', context: 'hq' },
-    ],
-  },
-  {
-    group: 'Dashboard',
-    pages: [
-      // Landing page for HQ operators — cross-branch snapshot. Ungated
-      // by default (visible to any HQ user); this permission lets an
-      // admin restrict it to specific staff (e.g. hide from stock-only
-      // clerks who shouldn't see cross-branch revenue).
-      { key: 'HQOverview', label: 'HQ Overview', context: 'hq' },
-    ],
-  },
-  {
-    group: 'Sales',
-    pages: [
-      // Branch-side
-      { key: 'POS',            label: 'POS (Point of Sale)',           context: 'branch' },
-      // Cashier/Dispatch appear only when workflow_mode enables the split.
-      { key: 'Cashier',        label: 'Cashier station',               context: 'branch' },
-      { key: 'Dispatch',       label: 'Dispatch station',              context: 'branch' },
-      { key: 'SalesReport',    label: 'Sales Report',                  context: 'branch' },
-      { key: 'SalesInventory', label: 'Sales Inventory',               context: 'branch' },
-      { key: 'CashReport',     label: 'Cash Report',                   context: 'branch' },
-      { key: 'SalesBinCard',   label: 'Sales Bin Card',                context: 'branch' },
-      // 2026-09-03 — these two rendered off SalesReport / Inventory, so they
-      // could not be granted or revoked on their own. Own keys now.
-      { key: 'VATReport',      label: 'VAT Transaction Report',        context: 'branch' },
-      { key: 'SalesStockCard', label: 'Sales Stock Card',              context: 'branch' },
-      // HQ-side
-      { key: 'HQSalesReport',  label: 'HQ Sales Report',               context: 'hq' },
-      { key: 'HQVatReport',    label: 'HQ VAT Transaction Report',     context: 'hq' },
-    ],
-  },
-  {
-    group: 'Store',
-    pages: [
-      // Shared master data — visible on both sides (HQ edits, branch reads).
-      { key: 'Items',                label: 'Items / Products',        context: 'both' },
-      { key: 'Categories',           label: 'Categories and Units',    context: 'hq' },
-      // Branch-side stock ops
-      // 2026-09-03 — the branch list now mirrors the branch sidebar exactly.
-      // Removed: SIV, Empty Returns, Bin Card, Stock Count, Expiry Report,
-      // Stock Adjustments, GRN (legacy) and Production — none of them render
-      // on a branch, so every tick against them did nothing.
-      // Added: Quick Price, Opening Balance, Empty Vouchers, Incoming Stock
-      // and Inter-Branch Transfers, which previously rode on Items/Inventory.
-      { key: 'QuickPrice',           label: 'Quick Price',             context: 'branch' },
-      { key: 'OpeningBalance',       label: 'Opening Balance',         context: 'branch' },
-      { key: 'SalesReturns',         label: 'Sales Damages',           context: 'branch' },
-      { key: 'EmptyVouchers',        label: 'Empty Vouchers',          context: 'branch' },
-      { key: 'StockReconciliation',  label: 'Stock Reconciliation',    context: 'branch' },
-      { key: 'IncomingStock',        label: 'Incoming Stock',          context: 'branch' },
-      { key: 'BranchTransfers',      label: 'Inter-Branch Transfers',  context: 'branch' },
-      // HQ-side procurement + supervision
-      { key: 'HQInventoryReport',    label: 'HQ Inventory',            context: 'hq' },
-      { key: 'HQPurchases',          label: 'HQ Purchases',            context: 'hq' },
-      { key: 'HQConfirmGrn',         label: 'Generate GRN (HQ)',       context: 'hq' },
-      { key: 'HQGrnArchive',         label: 'GRN Archive',             context: 'hq' },
-      { key: 'HQVariances',          label: 'Transit Variances',       context: 'hq' },
-      { key: 'HQConfirmDamages',     label: 'Confirm Damages',         context: 'hq' },
-    ],
-  },
-  {
-    group: 'Accounting',
-    pages: [
-      // HQ-only
-      { key: 'HQCashPosition',     label: 'HQ Cash Position',          context: 'hq' },
-      // 2026-09-15 — was open to every HQ user with no gate.
-      { key: 'HQConsolidatedProfit', label: 'HQ Consolidated Profit',  context: 'hq' },
-      { key: 'AccountPayables',    label: 'Account Payables (view)',   context: 'hq' },
-      // v1.13.30 — AP approval chain: 3 role-specific keys that gate the
-      // corresponding action button on the AP page. Accounts clerk gets
-      // APCheck, Finance Head gets APApprove, Main Cashier gets APPay.
-      // 2026-09-06 — the Store Manager's delivery confirmation, in front of
-      // the chain. Its own key so confirming and checking stay two people:
-      // the person who agrees the delivery against the supplier's invoice is
-      // not the person who then checks the payable.
-      { key: 'APConfirm',          label: 'AP — Confirm Delivery (Store)', context: 'hq' },
-      { key: 'APCheck',            label: 'AP — Check (Accounts)',     context: 'hq' },
-      { key: 'APApprove',          label: 'AP — Approve (Finance)',    context: 'hq' },
-      { key: 'APPay',              label: 'AP — Record Payment (Cashier)', context: 'hq' },
-      // 2026-08-30 — the two read-only AP views, gated separately. Paid and
-      // All expose what has already been settled and the full history across
-      // every stage, which is not something every clerk who checks invoices
-      // needs to see. Actions are unaffected: these two grant sight only.
-      { key: 'APPaid',             label: 'AP — Paid tab',             context: 'hq' },
-      { key: 'APAll',              label: 'AP — All tab',              context: 'hq' },
-      // Both (shared money-in / money-out ledgers)
-      { key: 'CashReceipt',        label: 'Cash Receipt (CR)',         context: 'both' },
-      { key: 'PaymentVoucher',     label: 'Payment Voucher (PV)',      context: 'both' },
-      { key: 'PvTypes',            label: 'PV Types',                  context: 'both' },
-      { key: 'CashBook',           label: 'Cash Book',                 context: 'both' },
-      // 2026-09-04 — a depot raises the credit note for damage it found on
-      // its own delivery, so this cannot stay Administrator-only.
-      { key: 'CreditNotes',        label: 'Credit Notes',              context: 'both' },
-      { key: 'HQDeposits',         label: 'HQ Deposits',               context: 'hq'   },
-      { key: 'CapitalAccount',     label: 'Capital Account',           context: 'hq'   },
-      { key: 'DividendAccount',    label: 'Dividend Account',          context: 'hq'   },
-      { key: 'Shareholders',       label: 'Shareholders',              context: 'hq'   },
-      { key: 'LoanAccount',        label: 'Loan Account',              context: 'hq'   },
-      // Branch-only
-      { key: 'AccountReceivables', label: 'Account Receivables',       context: 'branch' },
-      { key: 'ProfitReport',       label: 'Profit Report',             context: 'branch' },
-    ],
-  },
-  {
-    group: 'Suppliers & Customers',
-    pages: [
-      { key: 'HQSuppliers', label: 'HQ Suppliers', context: 'hq' },
-      { key: 'Customers',   label: 'Customers',    context: 'branch' },
-    ],
-  },
-];
-
-// Which pages are visible for the current context. Returns groups with
-// only the relevant `pages` array — empty groups are filtered out so the
-// modal doesn't render a stub header.
-const filterGroupsForContext = (groups, isHq) =>
-  groups
-    .map(g => ({ ...g, pages: g.pages.filter(p => p.context === 'both' || p.context === (isHq ? 'hq' : 'branch')) }))
-    .filter(g => g.pages.length > 0);
-
-// Expands old flat permissions (e.g. 'GRN', 'Accounting') to new 'Page:Action' format
-const LEGACY_EXPAND = {
-  POS:        ['POS'],
-  Sales:      ['SalesReport', 'SalesInventory', 'CashReport', 'SalesBinCard', 'HQSalesReport', 'HQVatReport'],
-  Reports:    ['SalesReport', 'SalesInventory', 'CashReport', 'SalesBinCard', 'HQSalesReport', 'HQVatReport'],
-  Stock:      ['Items', 'Categories', 'StockAdjustment', 'StockReconciliation', 'StockCount', 'Inventory', 'BinCard', 'ExpiryReport',
-               'HQInventoryReport', 'HQPurchases', 'HQConfirmGrn', 'HQGrnArchive', 'HQVariances', 'HQConfirmDamages'],
-  GRN:        ['GRN', 'ExpiryReport', 'HQConfirmGrn', 'HQGrnArchive'],
-  SIV:        ['SIV', 'Production', 'SalesReturns'],
-  Accounting: ['CashReceipt', 'PaymentVoucher', 'PvTypes', 'CashBook', 'HQDeposits', 'FxRates', 'AccountPayables', 'AccountReceivables',
-               'CapitalAccount', 'DividendAccount', 'Shareholders', 'LoanAccount', 'ProfitReport', 'HQCashPosition', 'HQConsolidatedProfit',
-               'APConfirm', 'APCheck', 'APApprove', 'APPay', 'APPaid', 'APAll'],
-  Suppliers:  ['Suppliers', 'HQSuppliers'],
-  Customers:  ['Customers'],
-};
-
-const expandOldPerms = (perms) => {
-  const result = new Set();
-  for (const perm of perms) {
-    if (perm.includes(':')) {
-      result.add(perm);
-    } else if (LEGACY_EXPAND[perm]) {
-      LEGACY_EXPAND[perm].forEach(page =>
-        ACTIONS.forEach(action => result.add(`${page}:${action}`))
-      );
-    }
-  }
-  return [...result];
-};
-
 const emptyForm = { firstName: '', lastName: '', email: '', password: '', phone: '', role: 'Cashier', status: 'Active', isRouteSeller: false };
 const getInitials = (first, last) => `${(first || '')[0] || ''}${(last || '')[0] || ''}`.toUpperCase() || '?';
 
 const Users = () => {
   const [dialog, ui] = useDialog();   // in-app boxes instead of browser pop-ups
-  const { businessType } = useCurrency();
+  const { businessType, currencyMode } = useCurrency();
+  const dualCurrency = /^USD\+FRA/.test(currencyMode || '');
   const ROLES = React.useMemo(
     () => (String(businessType || '').toLowerCase() === 'fuel' ? [...BASE_ROLES, 'Attendant'] : BASE_ROLES),
     [businessType]
@@ -378,7 +213,7 @@ const Users = () => {
       setBranchPermList([]);
     } else {
       setBranchAccessLevel('Custom');
-      setBranchPermList(Array.isArray(rule?.pages) ? [...rule.pages] : []);
+      setBranchPermList(expandOldPerms(Array.isArray(rule?.pages) ? rule.pages : []));
     }
     setPermModal(true);
   };
@@ -402,7 +237,7 @@ const Users = () => {
       setBranchPermList([]);
     } else {
       setBranchAccessLevel('Custom');
-      setBranchPermList(Array.isArray(rule?.pages) ? [...rule.pages] : []);
+      setBranchPermList(expandOldPerms(Array.isArray(rule?.pages) ? rule.pages : []));
     }
   };
 
@@ -834,7 +669,7 @@ const Users = () => {
                         ))}
                       </div>
 
-                      {filterGroupsForContext(PAGE_GROUPS, isHqHost()).map(({ group, pages }) => (
+                      {filterGroupsForContext(allPageGroups(), isHqHost(), { forecourt: hasForecourt(branchKind({ hq: isHqHost(), businessType })), dualCurrency, held: permList }).map(({ group, pages }) => (
                         <div key={group} style={{ marginBottom: 16 }}>
                           <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: 2, padding: '10px 8px 6px' }}>{group}</div>
                           {pages.map(({ key, label }) => {
@@ -922,7 +757,7 @@ const Users = () => {
                           <div key={a} style={{ fontSize: 12, color: '#64748b', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, textAlign: 'center' }}>{a}</div>
                         ))}
                       </div>
-                      {filterGroupsForContext(PAGE_GROUPS, false).map(({ group, pages }) => (
+                      {filterGroupsForContext(allPageGroups(), false, { dualCurrency, held: branchPermList }).map(({ group, pages }) => (
                         <div key={group} style={{ marginBottom: 16 }}>
                           <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: 2, padding: '10px 8px 6px' }}>{group}</div>
                           {pages.map(({ key, label }) => {

@@ -18,7 +18,7 @@ const get = async (p) => ok(await app.request('GET', p, { token: T() }), p);
 
 before(async () => {
   app = await startApp(); staff = await seedStaff(app); fuel = await seedFuel(app, T());
-  engen = ok(await app.request('POST', '/api/suppliers', { token: T(), body: { name: 'Engen Zambia', type: 'Fuel', phone: '', email: '', address: '', contact_person: '' } }), 'supplier');
+  engen = ok(await app.request('POST', '/api/suppliers', { token: T(), body: { name: 'Engen Zambia', type: 'Fuel', supplies: 'fuel', phone: '', email: '', address: '', contact_person: '' } }), 'supplier');
 });
 after(async () => { await app.close(); });
 
@@ -93,6 +93,8 @@ test('deleting the 1Card ticket brings the balance back', async () => {
 });
 
 test('a real supplier payment still goes through the Cash Book', async () => {
+  // Money must be in the bank before it can be paid out.
+  ok(await app.request('POST', '/api/cash-book/opening-balance', { token: T(), body: { bank: 60000, password: require('./helpers/fixtures').PASSWORD } }), 'money in the bank');
   ok(await app.request('POST', '/api/ap-payments', { token: T(), body: { supplier_id: engen.id, supplier_name: 'Engen Zambia', bank_amount: 50000, date: today() } }), 'payment');
   const d = today();
   const cb = await get(`/api/cash-book?from=${d}&to=${d}`);

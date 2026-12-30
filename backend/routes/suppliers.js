@@ -9,7 +9,7 @@ const { ledgerRows, ledgerTotals, supplierStatement, hasTable } = require('../se
 const { termsDays, dueBuckets } = require('../services/supplierDue');
 const { businessDate } = require('../config/businessTime');
 const { slugFromTenantId } = require('../services/customerPool');
-const { branchKindBySlug, listHqSuppliersForKind } = require('../services/supplierPool');
+const { branchKindBySlug, listHqSuppliersForKind, suppliersOfBranch, suppliesBranch, sameName } = require('../services/supplierPool');
 
 // 2026-11-28 — Suppliers rebuild. One cleaner for create and edit: name is
 // required and unique (ignoring case and spaces) among living suppliers;
@@ -102,6 +102,13 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
       outstanding: 0, last_purchase_date: null,
       _source: 'hq',
     })) : [];
+    // supplies_here — for the 1Card picker: only the suppliers HQ ticked for this
+    // branch. When the branch has its own record of one, that record is used (its
+    // deliveries are on it) and HQ's copy is not offered a second time, unless the
+    // branch's own is switched off or marked shop only.
+    const ticked = suppliersOfBranch(mySlug);
+    for (const s of local) s.supplies_here = suppliesBranch(mySlug, s, ticked);
+    for (const s of hqExtras) s.supplies_here = suppliesBranch(mySlug, s, ticked) && !(ticked.length && local.some((l) => sameName(l.name, s.name) && l.status !== 'Inactive' && l.supplies !== 'shop'));
     const all = [...local, ...hqExtras].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
     res.json(all);
   } catch (error) {
