@@ -342,6 +342,19 @@ export default function FuelCashReport() {
                             </div>
                           </label>
                           <div className={`k-cr-var${!counted ? ' is-waiting' : Math.abs(variance) < 0.01 ? ' is-even' : variance < 0 ? ' is-short' : ' is-over'}`}>
+                            {/* 2026-12-31 — reads at a glance: what the shift should
+                                have brought in vs. what actually came in (cash counted
+                                + mobile + swipes). Variance below is the same figure
+                                the cash-only line already shows, restated as whole-
+                                takings minus whole-receipts for clarity. */}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, opacity: 0.85, marginBottom: 2 }}>
+                              <span>Gross expected</span>
+                              <span className="k-fc-num" style={{ fontWeight: 700 }}>{fmtK(gross - credit - onecard)}</span>
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, opacity: 0.85, marginBottom: 6 }}>
+                              <span>Gross received</span>
+                              <span className="k-fc-num" style={{ fontWeight: 700 }}>{counted ? fmtK(Number(ip.payment_cash || 0) + mobileTotal + swipesTotal) : '—'}</span>
+                            </div>
                             <span>Variance</span>
                             <strong className="k-fc-num">{counted ? `${variance > 0.004 ? '+' : ''}${fmtK(variance)}` : '—'}</strong>
                             <em>{!counted ? 'enter the cash counted' : Math.abs(variance) < 0.01 ? 'balanced' : variance < 0 ? 'short — less cash than expected' : 'over — more cash than expected'}</em>
