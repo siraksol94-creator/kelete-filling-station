@@ -39,10 +39,23 @@ function recomputeGrnPayable(tenantDb, masterDb, grnSyncId) {
     ).get(grnSyncId);
     if (!snap && !newRow) return null;            // not an HQ-tracked GRN
 
-    const cnTotal = tenantDb.prepare(
-      `SELECT COALESCE(SUM(amount), 0) AS t FROM supplier_credit_notes
-        WHERE grn_sync_id = ? AND (deleted_at IS NULL OR deleted_at = '')`
-    ).get(grnSyncId)?.t || 0;
+    // 2026-12-31 — Kelete HQ writes HQ-raised CNs to the HQ default DB
+    // (kelete.db) via dbProxy, while depot-raised ones land in the tenant DB.
+    // The CN that reduces this GRN's payable can live in EITHER book, so sum
+    // both. tenantDb.defaultDb points at kelete.db on an HQ host; add nothing
+    // extra when it is the same handle as tenantDb.
+    const sumCn = (handle) => {
+      try {
+        return parseFloat(handle.prepare(
+          `SELECT COALESCE(SUM(amount), 0) AS t FROM supplier_credit_notes
+            WHERE grn_sync_id = ? AND (deleted_at IS NULL OR deleted_at = '')`
+        ).get(grnSyncId)?.t || 0) || 0;
+      } catch (_) { return 0; }
+    };
+    let cnTotal = sumCn(tenantDb);
+    if (tenantDb.defaultDb && tenantDb.defaultDb !== tenantDb) {
+      cnTotal += sumCn(tenantDb.defaultDb);
+    }
 
     const subtotal = parseFloat((snap || newRow).items_subtotal) || 0;
     // Never below zero: a credit worth more than the GRN would otherwise make
