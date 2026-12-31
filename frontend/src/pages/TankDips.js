@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import NumberField from '../ux/NumberField';
-import { FiActivity, FiRefreshCw, FiCheckCircle, FiClock } from 'react-icons/fi';
+import { FiActivity, FiRefreshCw, FiCheckCircle, FiClock, FiEdit2, FiLock } from 'react-icons/fi';
 import { getTankDips, saveTankDip } from '../services/fuelApi';
 import { useAuth } from '../context/AuthContext';
 import { S } from './fuelStyles';
@@ -11,6 +11,7 @@ import { Ring } from '../ux/ForecourtKit';
 import { dipBand, fmtSignedL } from '../ux/forecourt';
 import FuelLoader from '../ux/FuelLoader';
 import { stationClock } from '../utils/zambiaTime';
+import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
 
 const today = () => businessToday();
 const fmtL = n => Number(n || 0).toLocaleString('en-ZM', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' L';
@@ -30,6 +31,12 @@ export default function TankDips({ embedded = false } = {}) {
   const [msg, setMsg] = useState('');
   const [loaded, setLoaded] = useState(false);   // UX-1
   const [shiftApproved, setShiftApproved] = useState(false);
+  // 2026-12-31 — admin can re-open a saved (but not yet approved) dip row for
+  // editing. An unlock lasts for the current session only: refreshing or
+  // switching date/shift re-locks every row. An approved shift never unlocks
+  // from this page (the approval must be reversed on Fuel Cash Report first).
+  const [unlocked, setUnlocked] = useState(() => new Set());
+  const [editPrompt, setEditPrompt] = useState(null); // rowKey being unlocked, or null
 
   const rowKey = r => r.tank_ids.join('-');
   // UX-1 — a tank can't hold negative litres: say so at the box and don't send it.
@@ -64,7 +71,7 @@ export default function TankDips({ embedded = false } = {}) {
     } catch (e) { setMsg('Load failed: ' + (e.response?.data?.error || e.message)); }
     setLoaded(true);
   };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [date, shiftType]);
+  useEffect(() => { load(); setUnlocked(new Set()); /* eslint-disable-next-line */ }, [date, shiftType]);
 
   const save = async (row) => {
     const key = rowKey(row);
@@ -75,6 +82,14 @@ export default function TankDips({ embedded = false } = {}) {
     try {
       await saveTankDip({ tank_ids: row.tank_ids, shift_type: shiftType, dip_date: date, measured_litres: Number(ip.measured), notes: ip.notes || '' });
       await load();
+      // After a successful save, re-lock this row — the admin must enter
+      // the password again to make another edit. Same rule the Update
+      // button follows today, just made explicit.
+      setUnlocked(prev => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
       setMsg(`Dip saved for ${row.tank_code}.`);
     } catch (e) { setMsg('Save failed: ' + (e.response?.data?.error || e.message)); }
     finally { setSaving(null); }
@@ -151,14 +166,17 @@ export default function TankDips({ embedded = false } = {}) {
               const measured = Number(ip.measured);
               const liveVariance = isFinite(measured) && ip.measured !== '' ? (measured - Number(row.book_volume || 0)) : null;
               const band = liveVariance == null ? null : dipBand(liveVariance, row.book_volume);
-              // Treat a dipped row as Posted when EITHER every member has a
-              // posted ledger entry (variance != 0) OR the whole shift is
-              // approved (a zero-variance dip is "posted" conceptually: the
-              // shift has been signed off, there's just nothing to move).
-              const fullyPosted = (row.posted_count === row.member_count && row.member_count > 0)
+              // An approved shift is final — the row shows Posted ✓ and nothing
+              // on this page can change it (reverse the approval on Fuel Cash
+              // Report first). A saved-but-not-approved dip locks behind an
+              // admin password: the Edit button unlocks the row for this session.
+              const posted = (row.posted_count === row.member_count && row.member_count > 0)
                 || (shiftApproved && row.dip_rows.length > 0);
+              const hasSavedDip = row.dip_rows.length > 0;
+              const isUnlocked = unlocked.has(key);
+              const locked = posted || (hasSavedDip && !isUnlocked);
               return (
-                <tr key={key} style={{ borderBottom: '1px solid #f1f5f9', background: fullyPosted ? '#f8fafc' : '#fff' }}>
+                <tr key={key} style={{ borderBottom: '1px solid #f1f5f9', background: posted ? '#f8fafc' : (locked ? '#fafafa' : '#fff') }}>
                   <td style={{ ...S.td, whiteSpace: 'nowrap' }}>
                     <strong>{row.tank_code}</strong>
                     <div style={{ color: '#64748b', fontSize: 11, marginTop: 2 }}>{row.tank_name}</div>
@@ -167,7 +185,7 @@ export default function TankDips({ embedded = false } = {}) {
                   <td style={{ ...S.tdR, whiteSpace: 'nowrap' }}>{fmtL(row.book_volume)}</td>
                   <td style={S.tdR}>
                     <NumberField value={ip.measured || ''}
-                      disabled={fullyPosted}
+                      disabled={locked}
                       data-k-dip={idx}
                       aria-label={`Measured litres for ${row.tank_code}`}
                       aria-invalid={fieldError(ip.measured) ? 'true' : undefined}
@@ -178,7 +196,7 @@ export default function TankDips({ embedded = false } = {}) {
                         if (!fieldError(ip.measured) && ip.measured !== '' && saving !== key) save(row);
                         e.currentTarget.closest('table')?.querySelector(`[data-k-dip="${idx + 1}"]`)?.focus();
                       }}
-                      style={{ ...S.input, width: 140, textAlign: 'right', background: fullyPosted ? '#f1f5f9' : '#fff', borderColor: fieldError(ip.measured) ? '#b91c1c' : undefined }} />
+                      style={{ ...S.input, width: 140, textAlign: 'right', background: locked ? '#f1f5f9' : '#fff', borderColor: fieldError(ip.measured) ? '#b91c1c' : undefined }} />
                     {fieldError(ip.measured) && <div className="k-field-error" role="alert">{fieldError(ip.measured)}</div>}
                   </td>
                   <td style={{ ...S.tdR, fontWeight: 700, whiteSpace: 'nowrap' }}>
@@ -191,25 +209,40 @@ export default function TankDips({ embedded = false } = {}) {
                   </td>
                   <td style={S.td}>
                     <input value={ip.notes || ''}
-                      disabled={fullyPosted}
+                      disabled={locked}
                       onChange={e => setEdits({ ...edits, [key]: { ...ip, notes: e.target.value } })}
-                      style={{ ...S.input, minWidth: 160, background: fullyPosted ? '#f1f5f9' : '#fff' }}
+                      style={{ ...S.input, minWidth: 160, background: locked ? '#f1f5f9' : '#fff' }}
                       placeholder="Optional" />
                   </td>
                   <td style={S.td}>{row.taken_by_name || '-'}</td>
                   <td style={S.td}>
-                    {fullyPosted ? (
-                      <span style={{ ...S.pill('#16a34a'), display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        <FiCheckCircle size={12} /> Posted
-                      </span>
+                    {posted ? (
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <span style={{ ...S.pill('#16a34a'), display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <FiCheckCircle size={12} /> Posted
+                        </span>
+                        <span title="Shift approved — reverse the approval on Fuel Cash Report to edit" style={{ color: '#94a3b8', display: 'inline-flex', alignItems: 'center' }}>
+                          <FiLock size={12} />
+                        </span>
+                      </div>
+                    ) : locked ? (
+                      // Saved dip, shift not yet approved → Edit (admin password) to unlock.
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <button onClick={() => setEditPrompt(key)} style={{ ...S.btnSecondary, padding: '6px 10px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <FiEdit2 size={12} /> Edit
+                        </button>
+                        <span style={{ fontSize: 10, padding: '3px 7px', borderRadius: 10, background: '#fffbeb', color: '#92400e', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3, whiteSpace: 'nowrap' }}>
+                          <FiClock size={11} /> Pending day approval
+                        </span>
+                      </div>
                     ) : (
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                         <button onClick={() => save(row)} disabled={saving === key || !!fieldError(ip.measured)} style={{ ...S.btnPrimary, padding: '6px 10px', fontSize: 12 }}>
-                          {saving === key ? 'Saving…' : (row.dip_rows.length > 0 ? 'Update' : 'Save')}
+                          {saving === key ? 'Saving…' : (hasSavedDip ? 'Update' : 'Save')}
                         </button>
-                        {row.dip_rows.length > 0 && (
-                          <span style={{ fontSize: 10, padding: '3px 7px', borderRadius: 10, background: '#fffbeb', color: '#92400e', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3, whiteSpace: 'nowrap' }}>
-                            <FiClock size={11} /> Pending day approval
+                        {hasSavedDip && (
+                          <span style={{ fontSize: 10, padding: '3px 7px', borderRadius: 10, background: '#eff6ff', color: '#1e40af', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3, whiteSpace: 'nowrap' }}>
+                            Unlocked
                           </span>
                         )}
                       </div>
@@ -223,6 +256,17 @@ export default function TankDips({ embedded = false } = {}) {
         </table>
         )}
       </div>
+
+      <AdminPasswordPrompt
+        open={!!editPrompt}
+        subject={editPrompt ? `Edit the saved dip for ${(rows.find(r => rowKey(r) === editPrompt)?.tank_code) || 'this tank'}?` : ''}
+        actionLabel="Unlock for editing"
+        onConfirm={() => {
+          setUnlocked(prev => { const next = new Set(prev); next.add(editPrompt); return next; });
+          setEditPrompt(null);
+        }}
+        onCancel={() => setEditPrompt(null)}
+      />
     </>
   );
   return embedded ? body : <div style={S.page} className="k-page">{body}</div>;
