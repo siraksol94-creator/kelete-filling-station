@@ -143,6 +143,11 @@ const ItemDetails = () => {
   // Show only the items still missing a category (to clean up old ones).
   const [noCatOnly, setNoCatOnly] = useState(false);
   const [search, setSearch] = useState('');
+  // 2026-12-31 — type in `pendingSearch`, commit to `search` on Enter / Search
+  // button click. Searching on every keystroke made the 6k-row catalogue lag.
+  const [pendingSearch, setPendingSearch] = useState('');
+  const commitSearch = () => setSearch(pendingSearch);
+  const clearSearch  = () => { setPendingSearch(''); setSearch(''); };
   // 2026-09-12 — phone only: the full category filter sits behind "Filters".
   const [showPhoneFilters, setShowPhoneFilters] = useState(false);
   // 2026-09-13 — Sync Products to All, moved here from HQ Overview: products
@@ -284,6 +289,7 @@ const ItemDetails = () => {
       if (!code) return;
       const found = itemsRef.current.find(p => p.code && p.code.toLowerCase() === code.toLowerCase());
       if (found) {
+        setPendingSearch(found.name);
         setSearch(found.name);
       } else {
         // Open Add New with the scan pre-filled in BOTH the item code and
@@ -1006,8 +1012,19 @@ const ItemDetails = () => {
         <div className="nowrap-row" style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
           <div className="search-input-container" style={{ flex: 1, minWidth: 0, margin: 0 }}>
             <FiSearch style={{ color: '#64748b' }} />
-            <input type="text" placeholder={t('searchByItemOrCode')} value={search} onChange={e => setSearch(e.target.value)} />
+            <input type="text" placeholder={t('searchByItemOrCode')}
+              value={pendingSearch}
+              onChange={e => setPendingSearch(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commitSearch(); } }} />
+            {search && (
+              <button type="button" onClick={clearSearch} title="Clear search" aria-label="Clear search"
+                style={{ background: 'transparent', border: 'none', color: '#64748b', cursor: 'pointer', padding: '0 6px' }}>×</button>
+            )}
           </div>
+          <button type="button" onClick={commitSearch} title="Search" aria-label="Search"
+            style={{ width: 38, height: 38, flexShrink: 0, background: '#0f172a', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+            <FiSearch />
+          </button>
           {isHqHost() && (
             <button onClick={runMirror} disabled={mirroring} title="Sync Products to All" aria-label="Sync Products to All"
               style={{ width: 38, height: 38, flexShrink: 0, background: mirroring ? '#94a3b8' : '#16a34a', color: '#fff', border: 'none', borderRadius: 8, cursor: mirroring ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -1106,9 +1123,22 @@ const ItemDetails = () => {
           </div>
         );
       })()}
-      <div className="search-input-container desk-only">
-        <FiSearch style={{ color: '#64748b' }} />
-        <input type="text" placeholder={t('searchByItemOrCode')} value={search} onChange={e => setSearch(e.target.value)} />
+      <div className="desk-only" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <div className="search-input-container" style={{ flex: 1, margin: 0 }}>
+          <FiSearch style={{ color: '#64748b' }} />
+          <input type="text" placeholder={t('searchByItemOrCode')}
+            value={pendingSearch}
+            onChange={e => setPendingSearch(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commitSearch(); } }} />
+          {search && (
+            <button type="button" onClick={clearSearch} title="Clear search" aria-label="Clear search"
+              style={{ background: 'transparent', border: 'none', color: '#64748b', cursor: 'pointer', padding: '0 6px', fontSize: 18 }}>×</button>
+          )}
+        </div>
+        <button type="button" onClick={commitSearch}
+          style={{ padding: '8px 16px', background: '#0f172a', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <FiSearch /> Search
+        </button>
       </div>
 
       <div className="desk-only">
@@ -1214,7 +1244,10 @@ const ItemDetails = () => {
           </thead>
           <tbody>
             {display.map(item => (
-              <tr key={item.id}>
+              <tr key={item.id}
+                onDoubleClick={hasPermission('Items:Edit') ? () => openEdit(item) : undefined}
+                style={hasPermission('Items:Edit') ? { cursor: 'pointer' } : undefined}
+                title={hasPermission('Items:Edit') ? 'Double-click to edit' : undefined}>
                 <td>
                   {item.image_url ? (
                     <img src={`${API_BASE}${item.image_url}`} alt={item.name} style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 8, border: '1px solid #e2e8f0' }} />
