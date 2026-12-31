@@ -3121,25 +3121,50 @@ const POS = () => {
           </div>
 
           <div className="cart-customer">
-            {isFuelTill && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <span style={{ color: '#64748b' }} title="Open shift">⛽</span>
-                <select
-                  value={sellShiftId}
-                  onChange={e => setSellShiftId(e.target.value)}
-                  onFocus={refreshOpenShifts}
-                  style={{ flex: 1, padding: '6px 8px', border: '1px solid #e2e8f0', borderRadius: 8, background: sellShiftId ? '#fff' : '#fef3c7' }}
-                  title="Which attendant's open shift does this sale post under?"
-                >
-                  <option value="">— pick an open attendant shift —</option>
-                  {openShiftsPos.map(s => (
-                    <option key={s.id} value={s.id}>
-                      {s.attendant_name || `User #${s.attendant_user_id}`} (shift #{s.id})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+            {isFuelTill && (() => {
+              // 2026-12-31 — show the shift's trading day right under the
+              // picker. A back-dated shift (shift_date != today) stamps the
+              // sale on that day via orders.business_date on the backend, so
+              // the cashier must SEE which day they're selling into before
+              // they click Pay. Amber chip = back-dated; green = today.
+              const selShift = openShiftsPos.find(s => String(s.id) === String(sellShiftId));
+              const shiftDay = selShift ? (selShift.shift_date || String(selShift.opened_at || '').slice(0, 10)) : '';
+              const backDated = shiftDay && shiftDay !== todayStr();
+              return (
+                <div style={{ marginBottom: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ color: '#64748b' }} title="Open shift">⛽</span>
+                    <select
+                      value={sellShiftId}
+                      onChange={e => setSellShiftId(e.target.value)}
+                      onFocus={refreshOpenShifts}
+                      style={{ flex: 1, padding: '6px 8px', border: '1px solid #e2e8f0', borderRadius: 8, background: sellShiftId ? '#fff' : '#fef3c7' }}
+                      title="Which attendant's open shift does this sale post under?"
+                    >
+                      <option value="">— pick an open attendant shift —</option>
+                      {openShiftsPos.map(s => (
+                        <option key={s.id} value={s.id}>
+                          {s.attendant_name || `User #${s.attendant_user_id}`} (shift #{s.id})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {shiftDay && (
+                    <div style={{
+                      marginTop: 6, padding: '6px 10px', borderRadius: 8,
+                      background: backDated ? '#fef3c7' : '#ecfdf5',
+                      border: `1px solid ${backDated ? '#fcd34d' : '#a7f3d0'}`,
+                      color: backDated ? '#92400e' : '#065f46',
+                      fontSize: 12, fontWeight: 600,
+                      display: 'flex', alignItems: 'center', gap: 6,
+                    }}>
+                      📅 Posts to {shiftDay}
+                      {backDated && <span style={{ fontWeight: 500 }}>· back-dated shift (today is {todayStr()})</span>}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, position: 'relative' }}>
               <span style={{ color: '#64748b' }}>👤</span>
               <input

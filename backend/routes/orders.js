@@ -599,7 +599,7 @@ router.post('/', auth, async (req, res) => {
       let openShift;
       if (pickedShiftId) {
         openShift = db.prepare(
-          "SELECT id FROM attendant_shifts WHERE id = ? AND status = 'Open'"
+          "SELECT id, shift_date, opened_at FROM attendant_shifts WHERE id = ? AND status = 'Open'"
         ).get(pickedShiftId);
         if (!openShift) {
           return res.status(400).json({
@@ -609,7 +609,7 @@ router.post('/', auth, async (req, res) => {
         }
       } else {
         openShift = db.prepare(
-          "SELECT id FROM attendant_shifts WHERE attendant_user_id = ? AND status = 'Open' ORDER BY id DESC LIMIT 1"
+          "SELECT id, shift_date, opened_at FROM attendant_shifts WHERE attendant_user_id = ? AND status = 'Open' ORDER BY id DESC LIMIT 1"
         ).get(req.user.id);
         if (!openShift) {
           return res.status(400).json({
@@ -619,6 +619,12 @@ router.post('/', auth, async (req, res) => {
         }
       }
       req._keleteShiftId = openShift.id;
+      // 2026-12-31 — a back-dated shift's trading day wins over today's date.
+      // Without this, a lubricant sold into an open shift opened for e.g.
+      // 2026-12-28 was landing on today's Sales Report, scattering the
+      // attendant's numbers across two days.
+      req._keleteShiftDate = openShift.shift_date
+        || (openShift.opened_at ? String(openShift.opened_at).slice(0, 10) : null);
     }
     // v1.13.101 — T11A offline-block pre-flight. If the tenant has
     // enabled `zra_block_offline_sales` AND ZRA is on, ping VSDC before
@@ -966,8 +972,11 @@ router.post('/', auth, async (req, res) => {
       if (req._keleteShiftId) {
         try { db.prepare('UPDATE orders SET shift_id = ? WHERE id = ?').run(req._keleteShiftId, orderId); } catch (_) {}
       }
-      if (req._shopOpenDay) {
-        db.prepare('UPDATE orders SET business_date = ? WHERE id = ?').run(req._shopOpenDay, orderId);
+      // Business day priority: shift's trading day (back-dated or today) wins,
+      // then shop open-day, then whatever the trigger stamped from created_at.
+      const orderBusinessDay = req._keleteShiftDate || req._shopOpenDay;
+      if (orderBusinessDay) {
+        db.prepare('UPDATE orders SET business_date = ? WHERE id = ?').run(orderBusinessDay, orderId);
       }
 
       // v1.13.157 — persist a walk-in-typed TPIN/name/address so the
@@ -1211,9 +1220,10 @@ router.post('/', auth, async (req, res) => {
         }
       }
 
-      // Its stock movements belong to the same open day.
-      if (req._shopOpenDay) {
-        try { db.prepare('UPDATE stock_movements SET business_date = ? WHERE reference_sync_id = ?').run(req._shopOpenDay, orderSyncId); } catch (_) {}
+      // Its stock movements belong to the same trading day as the order.
+      const movementBusinessDay = req._keleteShiftDate || req._shopOpenDay;
+      if (movementBusinessDay) {
+        try { db.prepare('UPDATE stock_movements SET business_date = ? WHERE reference_sync_id = ?').run(movementBusinessDay, orderSyncId); } catch (_) {}
       }
       return db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
     })();
@@ -1222,7 +1232,7 @@ router.post('/', auth, async (req, res) => {
     // Both PENDING_PAYMENT (Cashier not collected) and pos_dispatch (goods
     // not released) defer the profit recalc.
     if (!deferStockAndProfit) {
-      const orderDate = overrideDate || req._shopOpenDay || require('../config/businessTime').businessDate();
+      const orderDate = overrideDate || req._keleteShiftDate || req._shopOpenDay || require('../config/businessTime').businessDate();
       recalculateDailyProfit(db, orderDate, req.user.tenantId);
     }
 
