@@ -6,9 +6,19 @@
 export const SOLD_AT = ['fuel', 'shop', 'both'];
 export const SOLD_AT_LABEL = { fuel: 'Fuel stations', shop: 'Shops', both: 'Fuel stations and shops' };
 
+// 2026-12-31 — accept any reasonable spelling the DB holds. The UI label is
+// 'Shops' / 'Fuel stations' / 'Fuel stations and shops', and earlier migrations
+// stored the plural label verbatim, so a strict s==='shop' check wrongly
+// collapsed every real shop category to 'both' and hid nothing at the till.
+// Rules: contains "and" (the "both" label) → 'both'; starts with "fuel" →
+// 'fuel'; starts with "shop" → 'shop'; blank / unknown → 'both'.
 export function soldAtOf(v) {
   const s = String(v || '').trim().toLowerCase();
-  return s === 'fuel' || s === 'shop' ? s : 'both';
+  if (!s) return 'both';
+  if (s.includes('and')) return 'both';
+  if (s.startsWith('fuel')) return 'fuel';
+  if (s.startsWith('shop')) return 'shop';
+  return 'both';
 }
 
 // Can an item sold at `soldAt` go to a branch of this kind ('fuel' | 'shop')?

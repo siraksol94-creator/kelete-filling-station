@@ -11,6 +11,12 @@ test('sold at: blank and unknown read as both', () => {
   assert.equal(soldAtOf('x'), 'both');
   assert.equal(soldAtOf('FUEL'), 'fuel');
   assert.equal(soldAtOf(' shop '), 'shop');
+  // 2026-12-31 — accept the UI label forms that earlier UPDATEs wrote
+  // verbatim into the categories table ('Shops', 'Fuel stations', …).
+  assert.equal(soldAtOf('Shops'), 'shop');
+  assert.equal(soldAtOf('shops'), 'shop');
+  assert.equal(soldAtOf('Fuel stations'), 'fuel');
+  assert.equal(soldAtOf('Fuel stations and shops'), 'both');
 });
 
 test('sold at: fits only the matching kind, both fits either', () => {
