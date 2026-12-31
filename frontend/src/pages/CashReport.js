@@ -838,7 +838,7 @@ const CashReport = () => {
     </style></head><body>
       <div style="border-bottom:3px solid #000;padding-bottom:12px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-start">
         <div>
-          <div style="font-size:14px;font-weight:700;letter-spacing:0.6px;color:#000;margin-bottom:2px">RED SEA IMPORT &amp; EXPORT (Z) LIMITED</div>
+          <div style="font-size:14px;font-weight:700;letter-spacing:0.6px;color:#000;margin-bottom:2px">KELETE INVESTMENT LTD</div>
           <div style="font-size:18px;font-weight:800;letter-spacing:0.3px;margin-bottom:4px">${bizName}</div>
           <div style="font-size:10px;line-height:1.7">${addr}</div>
         </div>

@@ -351,7 +351,7 @@ const OpeningBalance = () => {
   .empty { text-align: center; padding: 20mm; color: #475569; }
 </style></head><body>
   <div class="head">
-    <div class="co">RED SEA IMPORT AND EXPORT ZAMBIA LTD</div>
+    <div class="co">KELETE INVESTMENT LTD</div>
     <div class="doc"><span>OPENING BALANCE VERIFICATION</span><span>${esc(branch)}</span></div>
     <div class="meta">
       <span>Printed ${esc(stamp)}</span>
