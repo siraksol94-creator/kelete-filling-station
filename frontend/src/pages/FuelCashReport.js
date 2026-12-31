@@ -322,12 +322,12 @@ export default function FuelCashReport() {
                       <div className="k-cr-body">
                         <div className="k-cr-flow" aria-label="From sales to the cash that should be in hand">
                           <FlowRow label="Fuel sales (meters)" value={fuelGross} />
-                          <FlowRow label="Shop sales on this shift" hint="lubricants etc." value={posGross} sign="+" />
+                          <FlowRow label="Lubricants & other on this shift" hint="oils, drinks, snacks sold on the till" value={posGross} sign="+" />
                           <FlowRow label="Gross takings" value={gross} total />
                           <FlowRow label="Credit tickets" hint="automatic" value={credit} sign="−" />
                           <FlowRow label="1Card tickets" hint="automatic" value={onecard} sign="−" />
-                          <FlowRow label="Mobile money" hint={`${posMomo > 0 ? `+ ${fmtK(posMomo)} from the shop till · ` : ''}type the full amount received, even when a customer paid extra and got the difference back in cash`} sign="−" input value={ip.payment_mobile} onChange={set('payment_mobile')} locked={locked} />
-                          <FlowRow label="Swipes" hint={posBank > 0 ? `+ ${fmtK(posBank)} from the shop till` : null} sign="−" input value={ip.payment_swipes} onChange={set('payment_swipes')} locked={locked} />
+                          <FlowRow label="Mobile money" hint={`${posMomo > 0 ? `+ ${fmtK(posMomo)} from lubricants & other · ` : ''}type the full amount received, even when a customer paid extra and got the difference back in cash`} sign="−" input value={ip.payment_mobile} onChange={set('payment_mobile')} locked={locked} />
+                          <FlowRow label="Swipes" hint={posBank > 0 ? `+ ${fmtK(posBank)} from lubricants & other` : null} sign="−" input value={ip.payment_swipes} onChange={set('payment_swipes')} locked={locked} />
                           <FlowRow label="Cash that should be in hand" value={expected} total strong />
                         </div>
 
