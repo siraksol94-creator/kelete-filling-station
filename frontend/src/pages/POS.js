@@ -638,15 +638,25 @@ const POS = () => {
   // tag low-stock items so the tile renders in red. Threshold = product's
   // min_stock if set, else 10.
   // null = no narrowing, show all. Otherwise match by numeric category_id.
-  const activeCatIds = selCatIds === null ? null : new Set(selCatIds.map(String));
-  const filteredProducts = products.filter(p => {
+  // 2027-01-01 — memoize so unrelated re-renders (cart changes, modals,
+  // chip clicks) don't re-scan 6k products. Cap drawn tiles at 200.
+  const activeCatIds = React.useMemo(
+    () => (selCatIds === null ? null : new Set(selCatIds.map(String))),
+    [selCatIds]
+  );
+  const filteredProducts = React.useMemo(() => products.filter(p => {
     const hasSalesStock = parseFloat(p.sales_balance || 0) > 0;
     const matchCategory = activeCatIds === null
       ? true
       : p.category_id ? activeCatIds.has(String(p.category_id)) : false;
     const matchSearch = matchTokens(search, p.name, p.code, p.barcode, barcodeText(p));
     return matchCategory && matchSearch && hasSalesStock;
-  });
+  }), [products, activeCatIds, search]);
+  const POS_DISPLAY_CAP = 200;
+  const displayProducts = React.useMemo(
+    () => filteredProducts.slice(0, POS_DISPLAY_CAP),
+    [filteredProducts]
+  );
 
   // How many base units of `product` are currently committed across ALL cart
   // lines (same product, any unit). Used by the stock guard to know what's
@@ -3014,8 +3024,14 @@ const POS = () => {
             );
           })()}
 
+          {filteredProducts.length > POS_DISPLAY_CAP && (
+            <div style={{ margin: '4px 0 8px', padding: '6px 12px', borderRadius: 8, background: '#fef3c7', color: '#92400e', fontSize: 12, fontWeight: 600, border: '1px solid #fcd34d' }}>
+              Showing {POS_DISPLAY_CAP} of {filteredProducts.length} · refine search or pick a category to see more
+            </div>
+          )}
+
           <div className="product-grid">
-            {filteredProducts.map(product => {
+            {displayProducts.map(product => {
               const salesBalance = parseFloat(product.sales_balance || 0);
               const isQuick = quickSyncIds.has(product.sync_id);
               const units = unitsForProduct(product);
