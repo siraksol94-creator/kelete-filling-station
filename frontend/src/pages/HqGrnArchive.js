@@ -37,9 +37,15 @@ export default function HqGrnArchive() {
   // timeline for one GRN while 24 unrelated rows sat underneath meant the
   // list and the answer were about different things.
   const traceTerm = trace.q.trim().toLowerCase();
-  const visible = traceTerm.length < 2 ? rows : rows.filter(g =>
+  const matchesAp = (g) => apFilter === 'all'
+    || (apFilter === 'PAID'     && g.payment_status === 'PAID')
+    || (apFilter === 'PARTIAL'  && g.payment_status === 'PARTIAL')
+    || (apFilter === 'NOT_PAID' && g.payment_status === 'NOT_PAID')
+    || g.ap_status === apFilter;
+  const visible = (traceTerm.length < 2 ? rows : rows.filter(g =>
     [g.invoice_number, g.grn_number, g.po_number, g.supplier_name]
-      .some(v => String(v || '').toLowerCase().includes(traceTerm)));
+      .some(v => String(v || '').toLowerCase().includes(traceTerm))))
+    .filter(matchesAp);
   // Default order matches what the server returns: newest confirmation first.
   const sort = useSort(visible, 'confirmed_at', 'desc');
   const [totals, setTotals]   = useState({ count: 0, subtotal: 0, cn: 0, payable: 0 });
@@ -49,6 +55,10 @@ export default function HqGrnArchive() {
   const [supplier, setSupplier] = useState('all');
   const [from, setFrom]       = useState(monthAgoISO());
   const [to, setTo]           = useState(todayISO());
+  // 2026-12-31 — filter by AP stage (Checked / Approved / Paid / etc).
+  // Client-side on the already-fetched rows; archive endpoint enriches
+  // each row with ap_status.
+  const [apFilter, setApFilter] = useState('all');
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState('');
   const [viewing, setViewing] = useState(null); // { grn, items, loading } | null
@@ -190,6 +200,18 @@ export default function HqGrnArchive() {
         <div>
           <label style={lbl}>To</label>
           <input type="date" value={to} onChange={e => setTo(e.target.value)} style={inp} />
+        </div>
+        <div>
+          <label style={lbl}>AP Stage</label>
+          <select value={apFilter} onChange={e => setApFilter(e.target.value)} style={inp}>
+            <option value="all">All</option>
+            <option value="PENDING">Awaiting Check</option>
+            <option value="CHECKED">Checked</option>
+            <option value="APPROVED">Approved — awaiting payment</option>
+            <option value="PARTIAL">Partially Paid</option>
+            <option value="PAID">Paid</option>
+            <option value="NOT_PAID">Not Paid</option>
+          </select>
         </div>
       </div>
 

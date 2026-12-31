@@ -2095,6 +2095,7 @@ router.get('/archive', hqAuth, (req, res) => {
         invoice_number, NULL AS invoice_attachment,
         confirmed_by, confirmed_by_name, confirmed_at, notes,
         voided_at, voided_by_name, void_reason,
+        ap_status,
         'legacy' AS source
       FROM hq_confirmed_grn_totals
       WHERE ${legacyWhere.join(' AND ')}
@@ -2126,6 +2127,7 @@ router.get('/archive', hqAuth, (req, res) => {
         g.generated_at AS confirmed_at,
         g.notes,
         g.voided_at, g.voided_by_name, g.void_reason,
+        (SELECT ap_status FROM hq_confirmed_grn_totals t WHERE t.grn_sync_id = g.sync_id) AS ap_status,
         'hq' AS source
       FROM hq_grns g
       WHERE ${newWhere.join(' AND ')}

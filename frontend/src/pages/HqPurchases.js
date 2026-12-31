@@ -49,6 +49,10 @@ export default function HqPurchases() {
   // server: the list is already capped at 500 and destinations live on the
   // lines, not the header, so the server would have to join to filter.
   const [destFilter, setDestFilter] = useState('');
+  // 2026-12-31 — AP status filter (Checked / Approved / Partial / Paid).
+  // Client-side on the already-fetched rows; backend hqPurchases enriches
+  // each row with ap_status via its linked GRN.
+  const [apFilter, setApFilter] = useState('');
   // 2026-09-26 — date range, filtered on the SERVER (hqPurchases.js), unlike
   // the two filters above. The list arrives capped at the 500 newest, so a
   // date filter applied in the browser would return nothing for any range
@@ -66,7 +70,8 @@ export default function HqPurchases() {
   // A split purchase counts as this branch's if any one line goes there.
   const matchesDest = (p) => !destFilter ||
     String(p.dest_slugs || '').split(',').includes(destFilter);
-  const visible = purchases.filter(p => matchesTrace(p) && matchesDest(p));
+  const matchesAp = (p) => !apFilter || p.ap_status === apFilter;
+  const visible = purchases.filter(p => matchesTrace(p) && matchesDest(p) && matchesAp(p));
   // Newest first, and within a day the one just raised on top: several
   // purchases share a date every day, and the date alone cannot separate them.
   const sort = useSort(visible, 'date', 'desc', (a, b) =>
@@ -140,7 +145,7 @@ export default function HqPurchases() {
           </button>
         </div>
         <div className="cat-filter-row" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          {[['', 'All'], ['DRAFT', 'Draft'], ['OPEN', 'Open'], ['COMPLETED', 'Completed']].map(([v, label]) => {
+          {[['', 'All'], ['DRAFT', 'Draft'], ['OPEN', 'Open'], ['COMPLETED', 'GRN Generated'], ['CANCELLED', 'Cancelled']].map(([v, label]) => {
             const on = statusFilter === v;
             return (
               <button key={v || 'all'} type="button" onClick={() => setStatusFilter(v)}
@@ -194,7 +199,20 @@ export default function HqPurchases() {
             <option value="">All status</option>
             <option value="DRAFT">Draft (not raised)</option>
             <option value="OPEN">Open (pending lines)</option>
-            <option value="COMPLETED">Completed</option>
+            <option value="COMPLETED">GRN Generated</option>
+            <option value="CANCELLED">Cancelled</option>
+          </select>
+          {/* 2026-12-31 — AP (payment) status, read from the linked GRN's
+              hq_confirmed_grn_totals.ap_status via the trace endpoint data
+              already on each row. A purchase with no GRN yet is treated as
+              having no AP status and is hidden by every non-"all" choice. */}
+          <select value={apFilter} onChange={e => setApFilter(e.target.value)} style={{ ...inp, minWidth: 160 }}>
+            <option value="">All AP status</option>
+            <option value="PENDING">Awaiting Check</option>
+            <option value="CHECKED">Checked</option>
+            <option value="APPROVED">Approved — awaiting payment</option>
+            <option value="PARTIAL">Partially Paid</option>
+            <option value="PAID">Paid</option>
           </select>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span style={{ fontSize: 12, color: '#64748b', whiteSpace: 'nowrap' }}>From</span>

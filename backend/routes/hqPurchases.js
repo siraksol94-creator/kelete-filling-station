@@ -417,14 +417,20 @@ router.get('/', hqAuth, (req, res) => {
     // opening purchases one at a time. One query for the whole page rather
     // than one per row.
     const grnByPo = masterDb.prepare(
-      `SELECT po_sync_id, grn_number, supplier_invoice_number
+      `SELECT po_sync_id, grn_number, supplier_invoice_number, sync_id AS grn_sync_id
          FROM hq_grns WHERE deleted_at IS NULL AND po_sync_id IS NOT NULL
         ORDER BY generated_at ASC`
     ).all().reduce((acc, r) => { acc[r.po_sync_id] = r; return acc; }, {});
+    // 2026-12-31 — AP status of the GRN linked to each purchase, so the HQ
+    // Purchases list can filter by Checked / Approved / Partial / Paid.
+    const apByGrn = masterDb.prepare(
+      `SELECT grn_sync_id, ap_status FROM hq_confirmed_grn_totals`
+    ).all().reduce((acc, r) => { acc[r.grn_sync_id] = r.ap_status || 'PENDING'; return acc; }, {});
 
     const enriched = headers.map(h => ({
       ...h,
       grn_number: grnByPo[h.sync_id]?.grn_number || null,
+      ap_status:  apByGrn[grnByPo[h.sync_id]?.grn_sync_id] || null,
       // The depot's number wins — it is read off the paper that came with the
       // goods. HQ's is what the order was raised against, and is the only one
       // available until a depot confirms.
