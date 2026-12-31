@@ -336,6 +336,14 @@ const ItemDetails = () => {
     return matchSearch && matchCat;
   });
 
+  // 2026-12-31 — perf cap: rendering 6k+ rows at once kills the page.
+  // When no narrowing filter is active, only show the first DISPLAY_CAP rows;
+  // the search box / category filter expand to the full set.
+  const DISPLAY_CAP = 200;
+  const hasNarrowing = Boolean((search || '').trim()) || activeCatIds !== null || noCatOnly;
+  const display = hasNarrowing ? filtered : filtered.slice(0, DISPLAY_CAP);
+  const displayCapped = !hasNarrowing && filtered.length > DISPLAY_CAP;
+
   // v1.13.174 — every item code is RS + a four-digit number, assigned here
   // and not editable. The old generator built a prefix from the category name
   // (Beer -> BR001, no category -> IT001), which is why the catalogue drifted:
@@ -1139,11 +1147,19 @@ const ItemDetails = () => {
         </div>
       )}
 
+      {displayCapped && (
+        <div style={{ padding: '8px 12px', marginBottom: 10, background: '#fffbeb',
+                      border: '1px solid #fde68a', borderRadius: 8,
+                      fontSize: 12, color: '#78350f' }}>
+          Showing first {DISPLAY_CAP.toLocaleString()} of {filtered.length.toLocaleString()} items — type in the search box or pick a category to see the rest.
+        </div>
+      )}
+
       {/* 2026-09-12 — the phone list, as designed: one card per item. Name
           and selling price; main category · category · code; stock at a depot
           (HQ holds none). Tap to edit. */}
       <div className="phone-only">
-        {filtered.map(item => {
+        {display.map(item => {
           const main = dbMainCategories.find(m => String(m.id) === String(item.main_category_id));
           const sell = parseFloat(displayPriceInDefaultUnit(item.selling_price, item).price) || 0;
           const stock = displayInDefaultUnit(item.store_balance || 0, item);
@@ -1197,7 +1213,7 @@ const ItemDetails = () => {
             </tr>
           </thead>
           <tbody>
-            {filtered.map(item => (
+            {display.map(item => (
               <tr key={item.id}>
                 <td>
                   {item.image_url ? (
