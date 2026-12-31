@@ -45,6 +45,11 @@ const OpeningBalance = () => {
   const [loading, setLoading]   = useState(true);
   const [saving, setSaving]     = useState(false);
   const [search, setSearch]     = useState('');
+  // 2026-12-31 — type in `pendingSearch`, commit to `search` on Enter / Search
+  // button. Keeps the 6k-card grid from re-filtering on every keystroke.
+  const [pendingSearch, setPendingSearch] = useState('');
+  const commitSearch = () => setSearch(pendingSearch);
+  const clearSearch  = () => { setPendingSearch(''); setSearch(''); };
   const [onlyUnset, setOnlyUnset] = useState(false);
 
   // Three parallel maps keyed by product id, each with its "as loaded" twin so
@@ -452,9 +457,20 @@ const OpeningBalance = () => {
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', margin: '12px 0 18px', flexWrap: 'wrap' }}>
         <div style={{ position: 'relative', flex: '0 0 360px' }}>
           <FiSearch style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} size={15} />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search product name or code…"
+          <input value={pendingSearch}
+            onChange={e => setPendingSearch(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commitSearch(); } }}
+            placeholder="Search product name or code…"
             style={{ width: '100%', padding: '10px 12px 10px 36px', borderRadius: 10, border: '1.5px solid #e2e8f0', fontSize: 13, background: '#fff', outline: 'none' }} />
+          {search && (
+            <button type="button" onClick={clearSearch} title="Clear search" aria-label="Clear search"
+              style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', background: 'transparent', border: 'none', color: '#64748b', cursor: 'pointer', fontSize: 18, lineHeight: 1 }}>×</button>
+          )}
         </div>
+        <button type="button" onClick={commitSearch}
+          style={{ padding: '9px 16px', background: '#0f172a', color: '#fff', border: 'none', borderRadius: 10, cursor: 'pointer', fontWeight: 600, fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <FiSearch size={14} /> Search
+        </button>
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, color: '#334155', cursor: 'pointer', fontWeight: 600 }}>
           <input type="checkbox" checked={onlyUnset} onChange={e => setOnlyUnset(e.target.checked)} />
           Only items with no balance yet
