@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { isHqHost, getInventory, createOrder, getSettings, openCashDrawer, printReceipt, getQuickItems, addQuickItem, removeQuickItem, getCustomers, createCustomer, createDiscountRequest, getDiscountRequest, cancelDiscountRequest, getCurrentFxRate, triggerSyncNow, getEmptyVoucher, listEmptyVouchers, lookupZraCustomer, getMyCashDue } from '../services/api';
+import { isHqHost, getInventory, createOrder, getSettings, openCashDrawer, printReceipt, getQuickItems, addQuickItem, removeQuickItem, getCustomers, createCustomer, createDiscountRequest, getDiscountRequest, cancelDiscountRequest, getCurrentFxRate, triggerSyncNow, getEmptyVoucher, listEmptyVouchers, lookupZraCustomer, getMyCashDue, getCategories, getMainCategories } from '../services/api';
 import { getShifts } from '../services/fuelApi';
-import { isFuelSystemItem, isFuelItem, sellsHere } from '../ux/itemRules';
+import { isFuelSystemItem, isFuelItem, sellsHere, soldAtFits } from '../ux/itemRules';
+import CategoryFilter from '../components/CategoryFilter';
 import { branchKind } from '../ux/branchType';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
@@ -81,9 +82,15 @@ const POS = () => {
   const [allProducts, setProducts] = useState([]);
   const tillKind = branchKind({ hq: isHqHost(), businessType });
   const products = React.useMemo(() => allProducts.filter(p => sellsHere(p, tillKind)), [allProducts, tillKind]);
-  const [categories, setCategories] = useState([]);
+  // 2026-12-31 — POS category filter uses the same dropdown-checkbox
+  // component as Item Details / Sales Report. dbCategories + dbMainCategories
+  // are loaded from the API (not derived from products) so the picker shows
+  // every category + main category, even empty ones.
+  const [dbCategories, setDbCategories] = useState([]);
+  const [dbMainCategories, setDbMainCategories] = useState([]);
+  const [selMainIds, setSelMainIds] = useState(null); // null = "All"
+  const [selCatIds, setSelCatIds] = useState(null);
   const [cart, setCart] = useState([]);
-  const [selectedCategory, setSelectedCategory] = useState('All');
   const [search, setSearch] = useState('');
   const [customerName, setCustomerName] = useState('');
   // 2026-12-23 — fuel-station POS can pick which attendant's open shift the
@@ -523,10 +530,19 @@ const POS = () => {
             parseFloat(p.selling_price || 0) > 0
           );
           setProducts(sellable);
-          const unique = [...new Set(sellable.map(p => p.category_name).filter(Boolean))].sort();
-          setCategories(unique);
         }
       } catch (err) { /* use defaults */ }
+      // Categories + main categories feed the <CategoryFilter> dropdown.
+      // Loaded from the API (not derived from products) so empty categories
+      // still show up, matching Item Details / Sales Report behaviour.
+      try {
+        const cRes = await getCategories();
+        setDbCategories(cRes.data || []);
+      } catch (_) { /* leave empty */ }
+      try {
+        const mRes = await getMainCategories();
+        setDbMainCategories(mRes.data || []);
+      } catch (_) { /* leave empty */ }
       try {
         const res = await getSettings();
         if (res.data?.business?.business_name)    setBusinessName(res.data.business.business_name);
@@ -621,9 +637,13 @@ const POS = () => {
   // v1.6.7: hide items with no sales-floor stock (sales_balance <= 0) and
   // tag low-stock items so the tile renders in red. Threshold = product's
   // min_stock if set, else 10.
+  // null = no narrowing, show all. Otherwise match by numeric category_id.
+  const activeCatIds = selCatIds === null ? null : new Set(selCatIds.map(String));
   const filteredProducts = products.filter(p => {
     const hasSalesStock = parseFloat(p.sales_balance || 0) > 0;
-    const matchCategory = selectedCategory === 'All' || p.category_name === selectedCategory;
+    const matchCategory = activeCatIds === null
+      ? true
+      : p.category_id ? activeCatIds.has(String(p.category_id)) : false;
     const matchSearch = matchTokens(search, p.name, p.code, p.barcode, barcodeText(p));
     return matchCategory && matchSearch && hasSalesStock;
   });
@@ -2971,12 +2991,28 @@ const POS = () => {
             </div>
           )}
 
-          <div className={`category-filters${isTerminal58() ? ' one-line' : ''}`}>
-            {['All', ...categories.filter(c => products.some(p => p.category_name === c))].map(cat => (
-              <button key={cat} className={`category-btn ${selectedCategory === cat ? 'active' : ''}`}
-                onClick={() => setSelectedCategory(cat)}>{cat}</button>
-            ))}
-          </div>
+          {/* 2026-12-31 — dropdown-checkbox picker (same component Item Details uses).
+              Scope to categories/mains that fit this branch kind; HQ sees everything. */}
+          {(() => {
+            const cats  = branchKindHere === 'hq'
+              ? dbCategories
+              : dbCategories.filter(c => soldAtFits(c.sold_at, branchKindHere));
+            const keep  = new Set(cats.map(c => String(c.main_category_id)).filter(Boolean));
+            const mains = branchKindHere === 'hq'
+              ? dbMainCategories
+              : dbMainCategories.filter(m => keep.has(String(m.id)));
+            return (
+              <div className={`pos-cat-filter${isTerminal58() ? ' one-line' : ''}`} style={{ marginBottom: 8 }}>
+                <CategoryFilter
+                  categories={cats}
+                  mainCategories={mains}
+                  selectedMainIds={selMainIds}
+                  selectedCatIds={selCatIds}
+                  onChange={({ mainIds, catIds }) => { setSelMainIds(mainIds); setSelCatIds(catIds); }}
+                />
+              </div>
+            );
+          })()}
 
           <div className="product-grid">
             {filteredProducts.map(product => {

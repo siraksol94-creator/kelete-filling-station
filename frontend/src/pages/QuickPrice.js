@@ -158,6 +158,14 @@ const QuickPrice = () => {
     return products.filter(p => matchTokens(search, p.name, p.code, p.barcode));
   }, [products, search]);
 
+  // 2026-12-31 — perf cap: rendering 6k+ unit cards at once freezes the page.
+  // When no search is typed, only show the first DISPLAY_CAP; typing a search
+  // expands to the full match set.
+  const DISPLAY_CAP = 200;
+  const hasNarrowing = Boolean((search || '').trim());
+  const displayProducts = hasNarrowing ? filteredProducts : filteredProducts.slice(0, DISPLAY_CAP);
+  const displayCapped = !hasNarrowing && filteredProducts.length > DISPLAY_CAP;
+
   // Dirty when basePrice differs OR any unit override differs from initial.
   const dirtyIds = useMemo(() => {
     const out = new Set();
@@ -256,13 +264,19 @@ const QuickPrice = () => {
         <div style={{ fontSize: 12, color: '#64748b' }}>{filteredProducts.length} of {products.length} products</div>
       </div>
 
+      {displayCapped && (
+        <div style={{ margin: '0 0 10px', padding: '9px 12px', borderRadius: 8, background: '#fffbeb', border: '1px solid #fcd34d', color: '#78350f', fontSize: 13 }}>
+          Showing first <b>{DISPLAY_CAP}</b> of <b>{filteredProducts.length}</b> products. Type in the search box to see the rest.
+        </div>
+      )}
+
       {loading ? (
         <div style={{ padding: 60, textAlign: 'center', color: '#64748b' }}>Loading products…</div>
       ) : filteredProducts.length === 0 ? (
         <div style={{ padding: 40, textAlign: 'center', color: '#64748b', background: '#fff', borderRadius: 12 }}>No products match.</div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 14 }}>
-          {filteredProducts.map(p => {
+          {displayProducts.map(p => {
             const isDirty = dirtyIds.has(p.id);
             const dfltName = defaultUnitName(p);
             return (

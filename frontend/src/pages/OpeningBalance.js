@@ -149,6 +149,14 @@ const OpeningBalance = () => {
     return onlyUnset ? base.filter(p => num(initialQty[p.id]) === 0) : base;
   }, [products, search, onlyUnset, initialQty]);
 
+  // 2026-12-31 — perf cap: rendering 6k+ unit cards at once freezes the page.
+  // When no narrowing is active (no search, "only unset" off), only show the
+  // first DISPLAY_CAP; searching or filtering expands to the full set.
+  const DISPLAY_CAP = 200;
+  const hasNarrowing = Boolean((search || '').trim()) || onlyUnset;
+  const displayProducts = hasNarrowing ? filteredProducts : filteredProducts.slice(0, DISPLAY_CAP);
+  const displayCapped = !hasNarrowing && filteredProducts.length > DISPLAY_CAP;
+
   const dirtyIds = useMemo(() => {
     const out = new Set();
     const changed = (id) => {
@@ -456,13 +464,19 @@ const OpeningBalance = () => {
         </div>
       </div>
 
+      {displayCapped && (
+        <div style={{ margin: '0 0 10px', padding: '9px 12px', borderRadius: 8, background: '#fffbeb', border: '1px solid #fcd34d', color: '#78350f', fontSize: 13 }}>
+          Showing first <b>{DISPLAY_CAP}</b> of <b>{filteredProducts.length}</b> products. Search or toggle "Only items with no balance yet" to see the rest.
+        </div>
+      )}
+
       {loading ? (
         <div style={{ padding: 60, textAlign: 'center', color: '#64748b' }}>Loading items and balances…</div>
       ) : filteredProducts.length === 0 ? (
         <div style={{ padding: 40, textAlign: 'center', color: '#64748b', background: '#fff', borderRadius: 12 }}>No products match.</div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 14 }}>
-          {filteredProducts.map(p => {
+          {displayProducts.map(p => {
             const isDirty = dirtyIds.has(p.id);
             const dfltName = defaultUnitName(p);
             const baseUnitName = p._units[p._units.length - 1]?.name || '';
