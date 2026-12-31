@@ -150,48 +150,57 @@ html, body, #root, .app-layout {
    viewport. Narrowest supported: 320 px. */
 @media (max-width: 768px) {
   /* Fiscalising spinner, print preview cards, confirmation panels.
-     Any inline-styled card wider than the viewport is capped. */
-  [style*="minWidth: 3"],
-  [style*="minWidth:3"],
-  [style*="min-width: 3"],
-  [style*="min-width:3"],
-  [style*="minWidth: 4"],
-  [style*="minWidth:4"],
-  [style*="min-width: 4"],
-  [style*="min-width:4"],
-  [style*="minWidth: 5"],
-  [style*="minWidth:5"],
-  [style*="min-width: 5"],
-  [style*="min-width:5"] {
+     Only cap values ≥ 300 px (the viewport floor is 320). Selectors use
+     the full 3-digit prefix so a minWidth: 32 icon button isn't reset. */
+  [style*="minWidth: 300"], [style*="minWidth:300"],
+  [style*="minWidth: 320"], [style*="minWidth:320"],
+  [style*="minWidth: 340"], [style*="minWidth:340"],
+  [style*="minWidth: 360"], [style*="minWidth:360"],
+  [style*="minWidth: 380"], [style*="minWidth:380"],
+  [style*="minWidth: 400"], [style*="minWidth:400"],
+  [style*="minWidth: 420"], [style*="minWidth:420"],
+  [style*="minWidth: 450"], [style*="minWidth:450"],
+  [style*="minWidth: 500"], [style*="minWidth:500"],
+  [style*="minWidth: 600"], [style*="minWidth:600"],
+  [style*="minWidth: 700"], [style*="minWidth:700"],
+  [style*="minWidth: 800"], [style*="minWidth:800"],
+  [style*="minWidth: 820"], [style*="minWidth:820"],
+  [style*="minWidth: 900"], [style*="minWidth:900"],
+  [style*="min-width: 300"], [style*="min-width:300"],
+  [style*="min-width: 400"], [style*="min-width:400"],
+  [style*="min-width: 500"], [style*="min-width:500"],
+  [style*="min-width: 600"], [style*="min-width:600"],
+  [style*="min-width: 700"], [style*="min-width:700"],
+  [style*="min-width: 800"], [style*="min-width:800"] {
     min-width: 0 !important;
     max-width: 100% !important;
   }
-  /* Inline widths of 300+ px are reduced to 100% on phone. */
-  [style*="width: 400"],
-  [style*="width: 420"],
-  [style*="width: 500"],
-  [style*="width: 600"],
-  [style*="width: 700"],
-  [style*="width: 800"],
-  [style*="width: 820"],
-  [style*="width: 900"],
-  [style*="width:400"],
-  [style*="width:420"],
-  [style*="width:500"],
-  [style*="width:600"],
-  [style*="width:700"],
-  [style*="width:800"],
-  [style*="width:820"],
-  [style*="width:900"] {
+  /* Inline widths of 400+ px are reduced to 100% on phone. Matched with
+     the closing "px" so it does not catch width:40px icons etc. */
+  [style*="width: 400px"], [style*="width:400px"],
+  [style*="width: 420px"], [style*="width:420px"],
+  [style*="width: 450px"], [style*="width:450px"],
+  [style*="width: 500px"], [style*="width:500px"],
+  [style*="width: 560px"], [style*="width:560px"],
+  [style*="width: 600px"], [style*="width:600px"],
+  [style*="width: 640px"], [style*="width:640px"],
+  [style*="width: 700px"], [style*="width:700px"],
+  [style*="width: 720px"], [style*="width:720px"],
+  [style*="width: 800px"], [style*="width:800px"],
+  [style*="width: 820px"], [style*="width:820px"],
+  [style*="width: 900px"], [style*="width:900px"],
+  [style*="width: 960px"], [style*="width:960px"],
+  [style*="width: 1000px"], [style*="width:1000px"] {
     width: 100% !important;
     max-width: 100% !important;
   }
-  /* Fixed heights on list / card rows become min-heights so bigger fonts
-     don't clip ascenders. */
-  [style*="height: 60"],
-  [style*="height: 64"],
-  [style*="height: 72"],
-  [style*="height: 80"] {
+  /* Fixed row heights become min-heights so bigger fonts don't clip
+     ascenders. Only the common 60–80 px list-row sizes, matched with the
+     closing "px" to avoid catching 600 / 64vh / etc. */
+  [style*="height: 60px"], [style*="height:60px"],
+  [style*="height: 64px"], [style*="height:64px"],
+  [style*="height: 72px"], [style*="height:72px"],
+  [style*="height: 80px"], [style*="height:80px"] {
     height: auto !important;
     min-height: 40px;
   }
