@@ -10,12 +10,14 @@
 // editing Six Pack changed Bottle AND Box in lockstep — the bug the user
 // hit when trying to reprice Heineken Ordinary Six Pack.
 import React, { useEffect, useMemo, useState } from 'react';
-import { getProducts, bulkUpdatePrices } from '../services/api';
+import { getProducts, bulkUpdatePrices, isHqHost } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { FiSearch, FiSave, FiRefreshCw, FiDollarSign } from 'react-icons/fi';
 import { PageHero } from '../ux/ForecourtKit';
 import { matchTokens } from '../utils/tokenSearch';
+import { sellsHere } from '../ux/itemRules';
+import { branchKind } from '../ux/branchType';
 
 const fmt2 = (n) => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -30,7 +32,10 @@ const defaultUnitName = (product) => {
 
 const QuickPrice = () => {
   const { hasPermission } = useAuth();
-  const { symbol: curSym } = useCurrency();
+  const { symbol: curSym, businessType } = useCurrency();
+  // 2026-12-31 — branch kind: a shop only sees shop items, a fuel station
+  // only sees fuel/lubricant items; HQ sees everything (sellsHere rule).
+  const branchKindHere = branchKind({ hq: isHqHost(), businessType });
   const [products, setProducts] = useState([]);
   const [loading, setLoading]   = useState(true);
   const [saving, setSaving]     = useState(false);
@@ -159,9 +164,14 @@ const QuickPrice = () => {
     return base * c;
   };
 
+  // 2026-12-31 — branch-kind gate first; search narrows within that.
+  const branchProducts = useMemo(
+    () => products.filter(p => sellsHere(p, branchKindHere)),
+    [products, branchKindHere]
+  );
   const filteredProducts = useMemo(() => {
-    return products.filter(p => matchTokens(search, p.name, p.code, p.barcode));
-  }, [products, search]);
+    return branchProducts.filter(p => matchTokens(search, p.name, p.code, p.barcode));
+  }, [branchProducts, search]);
 
   // 2026-12-31 — perf cap: rendering 6k+ unit cards at once freezes the page.
   // When no search is typed, only show the first DISPLAY_CAP; typing a search
@@ -277,7 +287,7 @@ const QuickPrice = () => {
           style={{ padding: '9px 16px', background: '#0f172a', color: '#fff', border: 'none', borderRadius: 10, cursor: 'pointer', fontWeight: 600, fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <FiSearch size={14} /> Search
         </button>
-        <div style={{ fontSize: 12, color: '#64748b' }}>{filteredProducts.length} of {products.length} products</div>
+        <div style={{ fontSize: 12, color: '#64748b' }}>{filteredProducts.length} of {branchProducts.length} products</div>
       </div>
 
       {displayCapped && (

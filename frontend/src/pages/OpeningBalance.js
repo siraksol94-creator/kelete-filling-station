@@ -18,13 +18,15 @@ import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 // cascades to every packaging; editing another stores an override), because
 // the till reads its price out of units_json, not selling_price.
 import React, { useEffect, useMemo, useState } from 'react';
-import { getProducts, getOpeningBalances, saveOpeningBalances, getBranchSlug } from '../services/api';
+import { getProducts, getOpeningBalances, saveOpeningBalances, getBranchSlug, isHqHost } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { FiSearch, FiSave, FiRefreshCw, FiPackage, FiPrinter } from 'react-icons/fi';
 import { PageHero } from '../ux/ForecourtKit';
 import { matchTokens } from '../utils/tokenSearch';
 import { usePasswordDialog } from '../ux/PasswordDialog';
+import { sellsHere } from '../ux/itemRules';
+import { branchKind } from '../ux/branchType';
 
 const num = (v) => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
 
@@ -40,7 +42,10 @@ const defaultUnitName = (product) => {
 const OpeningBalance = () => {
   const { hasPermission, user } = useAuth();
   const [passwordDialog, askPassword] = usePasswordDialog();   // UX-3: masked, replaces window.prompt
-  const { symbol: curSym } = useCurrency();
+  const { symbol: curSym, businessType } = useCurrency();
+  // 2026-12-31 — branch kind so a shop only sees shop items, a fuel station
+  // only sees fuel/lubricant items; HQ sees everything (sellsHere rule).
+  const branchKindHere = branchKind({ hq: isHqHost(), businessType });
   const [products, setProducts] = useState([]);
   const [loading, setLoading]   = useState(true);
   const [saving, setSaving]     = useState(false);
@@ -149,10 +154,16 @@ const OpeningBalance = () => {
     }
   };
 
+  // 2026-12-31 — branch-kind gate first (shop items at a shop, fuel items at
+  // a fuel station; HQ sees all); then search + "only unset" narrow it.
+  const branchProducts = useMemo(
+    () => products.filter(p => sellsHere(p, branchKindHere)),
+    [products, branchKindHere]
+  );
   const filteredProducts = useMemo(() => {
-    const base = products.filter(p => matchTokens(search, p.name, p.code, p.barcode));
+    const base = branchProducts.filter(p => matchTokens(search, p.name, p.code, p.barcode));
     return onlyUnset ? base.filter(p => num(initialQty[p.id]) === 0) : base;
-  }, [products, search, onlyUnset, initialQty]);
+  }, [branchProducts, search, onlyUnset, initialQty]);
 
   // 2026-12-31 — perf cap: rendering 6k+ unit cards at once freezes the page.
   // When no narrowing is active (no search, "only unset" off), only show the
@@ -395,7 +406,10 @@ const OpeningBalance = () => {
     return <div style={{ padding: 40 }}><h2>Access denied</h2><p>You don't have permission to set opening balances.</p></div>;
   }
 
-  const declared = products.filter(p => num(initialQty[p.id]) > 0).length;
+  const declared = useMemo(
+    () => branchProducts.filter(p => num(initialQty[p.id]) > 0).length,
+    [branchProducts, initialQty]
+  );
   const dupes    = products.filter(p => p._dupes > 1);
 
   const numInput = (value, onChange, opts = {}) => (
@@ -476,7 +490,7 @@ const OpeningBalance = () => {
           Only items with no balance yet
         </label>
         <div style={{ fontSize: 12, color: '#64748b' }}>
-          {filteredProducts.length} of {products.length} products · <strong>{declared}</strong> already declared
+          {filteredProducts.length} of {branchProducts.length} products · <strong>{declared}</strong> already declared
         </div>
       </div>
 

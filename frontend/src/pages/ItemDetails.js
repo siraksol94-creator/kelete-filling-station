@@ -1,5 +1,5 @@
 import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { getProducts, createProduct, updateProduct, updateProductBarcode, deleteProduct, uploadProductImage, deleteProductImage, getSettings, getCategories, getMainCategories, getUnits, deleteAllProducts, importProducts, isHqHost, getZraItemClasses, getZraCodes, bulkPushPrices, mirrorHqToAllBranches } from '../services/api';
 import { shopItems, uncategorised, SOLD_AT_LABEL, soldAtOf, sellsHere, soldAtFits } from '../ux/itemRules';
 import { branchKind } from '../ux/branchType';
@@ -331,8 +331,14 @@ const ItemDetails = () => {
     } catch (err) { setItems([]); }
   };
 
-  const activeCatIds = selCatIds === null ? null : new Set(selCatIds.map(String));
-  const filtered = items.filter(i => {
+  // 2026-12-31 — every derived scan over `items` (~6k rows) is memoized so
+  // typing in `pendingSearch` only re-renders JSX; the heavy filter/map/set
+  // work only re-runs when the committed `search` / category / toggle change.
+  const activeCatIds = useMemo(
+    () => selCatIds === null ? null : new Set(selCatIds.map(String)),
+    [selCatIds]
+  );
+  const filtered = useMemo(() => items.filter(i => {
     const matchSearch = matchTokens(search, i.name, i.code, i.barcode);
     const matchCat = noCatOnly
       ? !i.category_id
@@ -340,15 +346,24 @@ const ItemDetails = () => {
         ? true
         : i.category_id ? activeCatIds.has(String(i.category_id)) : false;
     return matchSearch && matchCat;
-  });
+  }), [items, search, noCatOnly, activeCatIds]);
 
   // 2026-12-31 — perf cap: rendering 6k+ rows at once kills the page.
   // When no narrowing filter is active, only show the first DISPLAY_CAP rows;
   // the search box / category filter expand to the full set.
   const DISPLAY_CAP = 200;
   const hasNarrowing = Boolean((search || '').trim()) || activeCatIds !== null || noCatOnly;
-  const display = hasNarrowing ? filtered : filtered.slice(0, DISPLAY_CAP);
+  const display = useMemo(
+    () => hasNarrowing ? filtered : filtered.slice(0, DISPLAY_CAP),
+    [filtered, hasNarrowing]
+  );
   const displayCapped = !hasNarrowing && filtered.length > DISPLAY_CAP;
+  const uncategorisedCount = useMemo(() => uncategorised(items).length, [items]);
+  // Pre-tokenise the search once; the category-chip counts reuse this scan.
+  const searchedForChips = useMemo(
+    () => items.filter(i => matchTokens(search, i.name, i.code, i.barcode)),
+    [items, search]
+  );
 
   // v1.13.174 — every item code is RS + a four-digit number, assigned here
   // and not editable. The old generator built a prefix from the category name
@@ -731,11 +746,22 @@ const ItemDetails = () => {
   const labelSt = { display: 'block', fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 4 };
 
   // ── Print preview stats — follow the filter ──
-  const lowStockItems = filtered.filter(i => parseFloat(i.store_balance || 0) <= parseFloat(i.min_stock || 0));
-  const categories    = [...new Set(filtered.map(i => i.category_name).filter(Boolean))];
+  const lowStockItems = useMemo(
+    () => filtered.filter(i => parseFloat(i.store_balance || 0) <= parseFloat(i.min_stock || 0)),
+    [filtered]
+  );
+  const categories = useMemo(
+    () => [...new Set(filtered.map(i => i.category_name).filter(Boolean))],
+    [filtered]
+  );
+  // Average sell price over the filter (used in the count row).
+  const avgSellPrice = useMemo(() => {
+    if (!filtered.length) return 0;
+    return filtered.reduce((s, i) => s + (parseFloat(i.selling_price) || 0), 0) / filtered.length;
+  }, [filtered]);
 
   // Subtotals by main category (for display below the table)
-  const subtotalsByMain = (() => {
+  const subtotalsByMain = useMemo(() => {
     const map = new Map();
     for (const item of filtered) {
       const main = dbMainCategories.find(m => String(m.id) === String(item.main_category_id));
@@ -748,7 +774,7 @@ const ItemDetails = () => {
       entry.totalSell += parseFloat(item.selling_price || 0);
     }
     return Array.from(map.values()).sort((a, b) => b.count - a.count);
-  })();
+  }, [filtered, dbMainCategories]);
 
   const handlePrint = () => {
     const bizName = businessInfo.business_name || 'Business Name';
@@ -1044,8 +1070,9 @@ const ItemDetails = () => {
         </div>
         {(() => {
           // Counts per main category over everything the search matches, so
-          // a chip says how many items tapping it will show.
-          const searched = items.filter(i => matchTokens(search, i.name, i.code, i.barcode));
+          // a chip says how many items tapping it will show. `searchedForChips`
+          // is memoized above so we don't re-filter 6k items per keystroke.
+          const searched = searchedForChips;
           const count = (mainId) => searched.filter(i => mainId === '__unassigned__'
             ? !i.main_category_id : String(i.main_category_id) === String(mainId)).length;
           const mains = [...dbMainCategories, { id: '__unassigned__', name: 'Uncategorized' }]
@@ -1077,7 +1104,7 @@ const ItemDetails = () => {
         <div className="nowrap-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <span style={{ fontSize: 12, color: '#475569' }}>
             {filtered.length} item{filtered.length === 1 ? '' : 's'}
-            {filtered.length > 0 && <> · avg sell <b style={{ color: '#0f172a' }}>{curSym}{(filtered.reduce((s, i) => s + (parseFloat(i.selling_price) || 0), 0) / filtered.length).toFixed(2)}</b></>}
+            {filtered.length > 0 && <> · avg sell <b style={{ color: '#0f172a' }}>{curSym}{avgSellPrice.toFixed(2)}</b></>}
           </span>
           <button type="button" onClick={() => setShowPhoneFilters(v => !v)}
             style={{ padding: '6px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700, border: '1px solid #e2e8f0', background: showPhoneFilters ? '#e8edf7' : '#fff', color: '#13306b', cursor: 'pointer', whiteSpace: 'nowrap' }}>
@@ -1107,7 +1134,7 @@ const ItemDetails = () => {
       </div>
 
       {(() => {
-        const n = uncategorised(items).length;
+        const n = uncategorisedCount;
         if (!n && !noCatOnly) return null;
         return (
           <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', margin: '0 0 10px', padding: '9px 12px', borderRadius: 8, background: '#fffbeb', border: '1px solid #fcd34d', color: '#78350f', fontSize: 13 }}>
