@@ -471,6 +471,13 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
   }
   const gradeList = Object.values(byGrade).sort((a, b) => (a.grade_name || '').localeCompare(b.grade_name || ''));
 
+  // 2026-12-31 — day's lubricant / shop-till takings rolled up across every
+  // shift on this window. Same figure the per-shift card shows under "Shop
+  // sales on this shift"; surfaced here so the day summary carries the full
+  // total (fuel + lubricants), not fuel alone.
+  const posGrossDay = rows.reduce((s, r) => s + Number(r.pos_gross || 0), 0);
+  const grandTotal  = fuelTotal + posGrossDay;
+
   // UX-10b — the Forecourt kit look: soft cards, slate labels, tabular figures.
   const col = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 16, boxShadow: '0 1px 2px rgba(15,23,42,.04)' };
   const colTitle = { fontSize: 11, fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10, paddingBottom: 8, borderBottom: '2px solid #f1f5f9' };
@@ -812,7 +819,7 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
       <h3 className="k-cr-section" style={{ margin: '0 0 10px' }}>Day summary · {scopeLabel}</h3>
 
       {/* Per-grade totals banner — the 'how much Petrol / Diesel today' answer */}
-      {gradeList.length > 0 && (
+      {(gradeList.length > 0 || posGrossDay > 0) && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginBottom: 12 }}>
           {gradeList.map(g => (
             <div key={g.grade_id} className="k-cr-grade" style={{ '--k-g': g.grade_color || '#0e7490' }}>
@@ -821,6 +828,16 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
               <div className="k-cr-grade-k k-fc-num">{fmtK(g.amount)}</div>
             </div>
           ))}
+          {/* 2026-12-31 — lubricants & other shop-till sales attached to any
+              shift today. No litres line (amount only); amber accent so it
+              reads distinctly from the fuel-grade cards. */}
+          {posGrossDay > 0 && (
+            <div className="k-cr-grade" style={{ '--k-g': '#d97706' }}>
+              <div className="k-cr-grade-name"><i aria-hidden="true" />Lubricants & other</div>
+              <div className="k-cr-grade-l k-fc-num" style={{ color: '#64748b', fontSize: 12 }}>on shifts</div>
+              <div className="k-cr-grade-k k-fc-num">{fmtK(posGrossDay)}</div>
+            </div>
+          )}
         </div>
       )}
 
@@ -840,9 +857,22 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
               ))}
             </div>
           ))}
+          {/* 2026-12-31 — fuel-only subtotal, then the lubricant line, then
+              the grand total. Lubricant line only renders when it's non-zero
+              so a pure-fuel day keeps its old single-line look. */}
+          <div style={{ ...line, marginTop: 8, paddingTop: 8, borderTop: '1px dashed #e2e8f0', fontWeight: 700 }}>
+            <span>Fuel sales subtotal</span>
+            <span style={{ color: '#0f172a' }}>{fmtK(fuelTotal)}</span>
+          </div>
+          {posGrossDay > 0 && (
+            <div style={{ ...line, color: '#92400e' }}>
+              <span>+ Lubricants & other</span>
+              <span style={{ fontWeight: 700 }}>{fmtK(posGrossDay)}</span>
+            </div>
+          )}
           <div style={totLine}>
-            <span>TOTAL FUEL SALES</span>
-            <span style={{ color: '#0e7490' }}>{fmtK(fuelTotal)}</span>
+            <span>{posGrossDay > 0 ? 'TOTAL TAKINGS (today)' : 'TOTAL FUEL SALES'}</span>
+            <span style={{ color: '#0e7490' }}>{fmtK(grandTotal)}</span>
           </div>
         </div>
 
