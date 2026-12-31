@@ -18,12 +18,18 @@ const SHIFT_DATE_S = businessTime.shiftDateSql('s');  // FROM attendant_shifts s
 const fuelAccounting = require('../services/fuelAccounting');
 const { freezeShiftCost } = require('../services/fuelProfit');
 function refreshFuelReceipt(req, shift) {
-  const day = shift && (shift.shift_date || String(shift.opened_at || '').slice(0, 10));
-  if (!day) return;
+  if (!shift || !shift.id) return;
   const cfg = syncConfig.getConfig() || {};
-  fuelAccounting.syncFuelDayReceipt(db, {
-    date: day, tenantId: (req.user && req.user.tenantId) || cfg.tenantId,
-    userId: (req.user && req.user.id) || null, branchId: cfg.branchId || null, deviceId: cfg.deviceId || null,
+  // 2027-01-01 — per-shift × per-method receipts (replaces the old day-level
+  // Mixed row). syncShiftReceipts writes/updates/voids this ONE shift's
+  // Cash / Mobile Money / Bank rows; other shifts of the same day are
+  // untouched and stay owned by their own cashier.
+  fuelAccounting.syncShiftReceipts(db, {
+    shift,
+    tenantId: (req.user && req.user.tenantId) || cfg.tenantId,
+    userId: (req.user && req.user.id) || null,
+    branchId: cfg.branchId || null,
+    deviceId: cfg.deviceId || null,
   });
 }
 const { auth, hasActiveRole, SUPERVISOR_ROLES } = require('../middleware/auth');
