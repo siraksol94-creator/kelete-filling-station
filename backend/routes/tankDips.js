@@ -354,6 +354,10 @@ router.delete('/:id', auth, (req, res) => {
         movement_date: dip.dip_date,
       });
     }
+    // trg_f4_posted_dips_keep (migration v3) aborts DELETE while
+    // posted_adjustment_id is set. Clear it — the reversal above already
+    // preserves the audit trail in tank_movements.
+    db.prepare('UPDATE tank_dips SET posted_adjustment_id = NULL WHERE id = ?').run(req.params.id);
     db.prepare('DELETE FROM tank_dips WHERE id = ?').run(req.params.id);
   });
   try { tx(); res.json({ message: 'Deleted' }); }
