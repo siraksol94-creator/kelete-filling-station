@@ -1633,9 +1633,15 @@ const POS = () => {
     } catch (err) {
       const data = err.response?.data || {};
       const msg = data.error || err.message || 'Unknown error';
-      // 2026-12-12 — shop till blocked by an unsaved earlier-day Cash Report.
-      // Offer a one-click jump to the Cash Report page so the cashier can
-      // count the drawer without hunting through the menu.
+      // 2027-01-01 — drop the "Saving sale" overlay BEFORE showing any
+      // confirm/alert dialog. Otherwise the spinner (and its seconds
+      // counter) sits on top of the dialog the cashier needs to click,
+      // counting toward infinity.
+      setFiscalising(null);
+      // 2026-12-12 — shop till blocked by an unsaved earlier-day Cash Report
+      // or (2027-01-01) no open shift on this cashier. Offer a one-click
+      // jump to the Cash Report page so the cashier can sort it out
+      // without hunting through the menu.
       if (data.code === 'CASH_REPORT_DUE' || data.code === 'NO_OPEN_SHOP_SHIFT') {
         if (await ui.confirm({ title: data.code === 'NO_OPEN_SHOP_SHIFT' ? 'Shift not open' : 'Cash Report not saved', text: msg, okLabel: 'Go to Cash Report', cancelLabel: 'Stay here', danger: true })) {
           window.location.href = '/pos/cash-report';
