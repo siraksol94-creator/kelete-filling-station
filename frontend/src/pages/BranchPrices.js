@@ -123,6 +123,12 @@ const BranchPrices = () => {
   const differing = useMemo(
     () => rows.filter(r => r.diff !== null && Math.abs(num(r.diff)) > 0.005).length, [rows]);
 
+  // 6k+ catalogue × an input per row melts the phone. Cap the rendered list;
+  // the user narrows with search and scrolls what they need. Same treatment
+  // POS and Item Details use.
+  const DISPLAY_CAP = 200;
+  const displayed = useMemo(() => visible.slice(0, DISPLAY_CAP), [visible]);
+
   const handleSave = async () => {
     if (dirty.size === 0) return;
     const branchName = branches.find(b => b.slug === branch)?.name || branch;
@@ -252,6 +258,12 @@ const BranchPrices = () => {
 
         <div style={{ fontSize: 12, color: '#64748b' }}>
           {visible.length} of {rows.length} · <strong>{differing}</strong> differ from HQ
+          {visible.length > DISPLAY_CAP && (
+            <span style={{ marginLeft: 8, padding: '2px 8px', borderRadius: 999,
+                           background: '#fef3c7', color: '#92400e', fontWeight: 700, fontSize: 11 }}>
+              Showing {DISPLAY_CAP} of {visible.length} — narrow with search
+            </span>
+          )}
         </div>
       </div>
 
@@ -287,7 +299,7 @@ const BranchPrices = () => {
               </tr>
             </thead>
             <tbody>
-              {visible.map(r => {
+              {displayed.map(r => {
                 const isDirty = dirty.has(r.sync_id);
                 const cur = num(prices[r.sync_id]);
                 // On HQ, comparing against hq_price would always be zero — you
