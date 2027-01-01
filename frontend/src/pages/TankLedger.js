@@ -83,17 +83,23 @@ export default function TankLedger({ embedded = false } = {}) {
     return out;
   }, [tanks]);
 
-  // When viewing a plumbed group, collapse rows that share the same date
-  // AND type into one aggregated row (the dip adjustment Group C posted
-  // as -48.51 L on T5 and -51.49 L on T6 becomes one -100.00 L row).
-  // Running balance is recomputed over the collapsed list.
+  // When viewing a plumbed group we STILL collapse non-sale rows that share
+  // date+type (a dip adjustment posted as -48.51 L on T5 and -51.49 L on T6
+  // is one logical event and should read as one −100.00 L line). Sales,
+  // however, stay one row per (shift, attendant, nozzle) so the operator
+  // can see who pumped what on which meter — merging them was hiding that
+  // detail. The bucket key carries ref_id + attendant + nozzle for sales so
+  // different meters never land in the same bucket.
   const displayRows = (() => {
     const rows = data?.rows || [];
     if (!data?.tank?.group_code) return rows;
     const buckets = new Map();
     const order = [];
     for (const r of rows) {
-      const key = `${(r.movement_date || '').slice(0, 10)}|${r.type}`;
+      const day = (r.movement_date || '').slice(0, 10);
+      const key = r.type === 'sale'
+        ? `${day}|sale|${r.ref_id || ''}|${r.attendant_name || ''}|${r.nozzle_number || ''}`
+        : `${day}|${r.type}`;
       if (!buckets.has(key)) {
         buckets.set(key, { ...r, litres: 0, tank_codes: new Set(), notes_set: new Set(), by_set: new Set() });
         order.push(key);
@@ -173,15 +179,16 @@ export default function TankLedger({ embedded = false } = {}) {
           })()}
 
           <div style={{ ...S.card, overflowX: 'auto' }}>
-            <table style={{ ...S.table, minWidth: 760 }}>
+            <table style={{ ...S.table, minWidth: 900 }} className="phone-cards">
               <thead><tr>
                 <th style={{ ...S.th, whiteSpace: 'nowrap' }}>Date</th>
                 {data.tank?.group_code && <th style={{ ...S.th, whiteSpace: 'nowrap' }}>Tank</th>}
                 <th style={{ ...S.th, whiteSpace: 'nowrap' }}>Type</th>
+                <th style={{ ...S.th, whiteSpace: 'nowrap' }}>Reference</th>
                 <th style={{ ...S.th, textAlign: 'right', whiteSpace: 'nowrap' }}>Change</th>
                 <th style={{ ...S.th, textAlign: 'right', whiteSpace: 'nowrap' }}>Balance</th>
-                <th style={S.th}>Notes</th>
-                <th style={{ ...S.th, whiteSpace: 'nowrap' }}>By</th>
+                <th style={{ ...S.th, whiteSpace: 'nowrap' }}>Attendant</th>
+                <th style={{ ...S.th, whiteSpace: 'nowrap' }}>Nozzle</th>
               </tr></thead>
               <tbody>
                 {/* Pre-range starting line: shows OPENING BEFORE as the
@@ -190,15 +197,16 @@ export default function TankLedger({ embedded = false } = {}) {
                     with historical stock looked empty. */}
                 {Number(data.opening_before) !== 0 && (
                   <tr style={{ borderBottom: '1px solid #f1f5f9', background: '#f8fafc' }}>
-                    <td style={{ ...S.td, whiteSpace: 'nowrap', color: '#64748b', fontStyle: 'italic' }}>&lt; {fmtDate(from)}</td>
-                    {data.tank?.group_code && <td style={S.td}>—</td>}
-                    <td style={S.td}>
+                    <td style={{ ...S.td, whiteSpace: 'nowrap', color: '#64748b', fontStyle: 'italic' }} data-label="Date">&lt; {fmtDate(from)}</td>
+                    {data.tank?.group_code && <td style={S.td} data-label="Tank">—</td>}
+                    <td style={S.td} data-label="Type">
                       <span style={{ fontSize: 10, fontWeight: 700, padding: '3px 7px', borderRadius: 10, background: '#eef2ff', color: '#4338ca', letterSpacing: '0.5px', whiteSpace: 'nowrap' }}>OPENING BEFORE</span>
                     </td>
-                    <td style={{ ...S.tdR, whiteSpace: 'nowrap', color: '#64748b' }}>—</td>
-                    <td style={{ ...S.tdR, whiteSpace: 'nowrap', fontWeight: 700 }}>{fmtL(data.opening_before)}</td>
-                    <td style={{ ...S.td, color: '#64748b', fontStyle: 'italic' }}>Carried over from before this date range</td>
-                    <td style={S.td}>—</td>
+                    <td style={{ ...S.td, color: '#64748b', fontStyle: 'italic' }} data-label="Reference">Carried over from before this date range</td>
+                    <td style={{ ...S.tdR, whiteSpace: 'nowrap', color: '#64748b' }} data-label="Change">—</td>
+                    <td style={{ ...S.tdR, whiteSpace: 'nowrap', fontWeight: 700 }} data-label="Balance">{fmtL(data.opening_before)}</td>
+                    <td style={S.td} data-label="Attendant">—</td>
+                    <td style={S.td} data-label="Nozzle">—</td>
                   </tr>
                 )}
                 {displayRows.map((r, idx) => {
@@ -208,11 +216,21 @@ export default function TankLedger({ embedded = false } = {}) {
                   // Pull measured/book figures out of the auto-generated note so
                   // the variance reads as a proper figure, not buried in prose.
                   const dipParts = isDip ? parseDipNote(r.notes) : null;
+                  const referenceCell = isDip && dipParts ? (
+                    <div style={{ fontSize: 12, lineHeight: 1.4 }}>
+                      <div><strong>Variance:</strong> <span style={{ color: positive ? '#1e40af' : '#9a3412', fontWeight: 700 }}>{fmtSignedL(r.litres, 2)}</span></div>
+                      <div style={{ color: '#475569' }}>
+                        Measured <strong>{fmtL(dipParts.measured)}</strong> vs Book <strong>{fmtL(dipParts.book)}</strong>
+                        {dipParts.tankCount > 1 && <span style={{ color: '#64748b' }}> ({dipParts.tankCount} tanks combined)</span>}
+                        {dipParts.when ? ` · ${dipParts.when}` : ''}
+                      </div>
+                    </div>
+                  ) : (r.reference || r.notes || '—');
                   return (
                     <tr key={r.id ?? `agg-${idx}`} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={{ ...S.td, whiteSpace: 'nowrap' }}>{fmtDate(r.movement_date)}</td>
-                      {data.tank?.group_code && <td style={{ ...S.td, whiteSpace: 'nowrap', color: '#64748b', fontSize: 12 }}>{r.tank_code || '—'}</td>}
-                      <td style={S.td}>
+                      <td style={{ ...S.td, whiteSpace: 'nowrap' }} data-label="Date">{fmtDate(r.movement_date)}</td>
+                      {data.tank?.group_code && <td style={{ ...S.td, whiteSpace: 'nowrap', color: '#64748b', fontSize: 12 }} data-label="Tank">{r.tank_code || '—'}</td>}
+                      <td style={S.td} data-label="Type">
                         <span style={{ fontSize: 10, fontWeight: 700, padding: '3px 7px', borderRadius: 10, background: t.bg, color: t.fg, letterSpacing: '0.5px', whiteSpace: 'nowrap' }}>{t.label}</span>
                         {isDip && (
                           <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, padding: '3px 7px', borderRadius: 10, background: positive ? '#eff6ff' : '#fff7ed', color: positive ? '#1e40af' : '#9a3412', letterSpacing: '0.5px', whiteSpace: 'nowrap' }}>
@@ -220,28 +238,18 @@ export default function TankLedger({ embedded = false } = {}) {
                           </span>
                         )}
                       </td>
-                      <td style={{ ...S.tdR, whiteSpace: 'nowrap', color: positive ? '#15803d' : '#dc2626', fontWeight: 600 }}>
+                      <td style={{ ...S.td, fontSize: 12, color: '#475569' }} data-label="Reference">{referenceCell}</td>
+                      <td style={{ ...S.tdR, whiteSpace: 'nowrap', color: positive ? '#15803d' : '#dc2626', fontWeight: 600 }} data-label="Change">
                         {positive ? '+' : ''}{fmtL(r.litres)}
                       </td>
-                      <td style={{ ...S.tdR, whiteSpace: 'nowrap', fontWeight: 700 }}>{fmtL(r.balance_after)}</td>
-                      <td style={S.td}>
-                        {isDip && dipParts ? (
-                          <div style={{ fontSize: 12, lineHeight: 1.4 }}>
-                            <div><strong>Variance:</strong> <span style={{ color: positive ? '#1e40af' : '#9a3412', fontWeight: 700 }}>{fmtSignedL(r.litres, 2)}</span></div>
-                            <div style={{ color: '#475569' }}>
-                              Measured <strong>{fmtL(dipParts.measured)}</strong> vs Book <strong>{fmtL(dipParts.book)}</strong>
-                              {dipParts.tankCount > 1 && <span style={{ color: '#64748b' }}> ({dipParts.tankCount} tanks combined)</span>}
-                              {dipParts.when ? ` · ${dipParts.when}` : ''}
-                            </div>
-                          </div>
-                        ) : (r.notes || '—')}
-                      </td>
-                      <td style={{ ...S.td, whiteSpace: 'nowrap', color: '#64748b', fontSize: 12 }}>{r.created_by_name || '—'}</td>
+                      <td style={{ ...S.tdR, whiteSpace: 'nowrap', fontWeight: 700 }} data-label="Balance">{fmtL(r.balance_after)}</td>
+                      <td style={{ ...S.td, whiteSpace: 'nowrap', color: '#334155', fontSize: 12 }} data-label="Attendant">{r.attendant_name || r.created_by_name || '—'}</td>
+                      <td style={{ ...S.td, whiteSpace: 'nowrap', color: '#334155', fontSize: 12 }} data-label="Nozzle">{r.nozzle_number || '—'}</td>
                     </tr>
                   );
                 })}
                 {displayRows.length === 0 && Number(data.opening_before) === 0 && (
-                  <tr><td colSpan={data.tank?.group_code ? 7 : 6} style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>No movements in this date range.</td></tr>
+                  <tr><td colSpan={data.tank?.group_code ? 8 : 7} style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>No movements in this date range.</td></tr>
                 )}
               </tbody>
             </table>

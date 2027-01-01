@@ -7,6 +7,98 @@ const { auth, adminOnly, isActiveAdmin } = require('../middleware/auth');
 // screens show prices, nozzles and tank levels).
 const { recordTankMovement } = require('../config/fuelSchema');
 
+// Ledger enrichment: attach `attendant_name`, `nozzle_number`, and a
+// shortened `reference` to each tank_movements row. Used by the per-tank
+// and per-group bin-card endpoints so the Tank Ledger UI can render a
+// proper Attendant + Nozzle column set without parsing notes client-side.
+//
+// Sale rows carry the nozzle id at the tail of `notes` ("Shift #37 close ·
+// nozzle 33") — we pull it out once, then batch-resolve to the nozzle's
+// `code` for display. Attendant for a sale comes from the shift, for a
+// dip from `tank_dips.taken_by_user_id`, and for a delivery from
+// `fuel_deliveries.received_by`; everything else falls back to
+// `created_by_name` (already joined by the callers).
+function nozzleIdFromSaleNote(notes) {
+  const m = /nozzle\s+(\d+)/i.exec(String(notes || ''));
+  return m ? Number(m[1]) : null;
+}
+function enrichMovements(movements) {
+  const uniq = (arr) => Array.from(new Set(arr.filter(Boolean)));
+  const shiftIds = uniq(movements.filter(m => m.ref_table === 'attendant_shifts').map(m => m.ref_id));
+  const dipIds   = uniq(movements.filter(m => m.ref_table === 'tank_dips').map(m => m.ref_id));
+  const delIds   = uniq(movements.filter(m => m.ref_table === 'fuel_deliveries').map(m => m.ref_id));
+  const nozIds   = uniq(movements.filter(m => m.type === 'sale' && m.ref_table === 'attendant_shifts').map(m => nozzleIdFromSaleNote(m.notes)));
+
+  const shiftMap = {};
+  if (shiftIds.length) {
+    const list = shiftIds.map(() => '?').join(',');
+    const rows = db.prepare(`
+      SELECT s.id, s.shift_type,
+             COALESCE(u.first_name || ' ' || u.last_name, u.first_name, u.last_name, 'Attendant') AS name
+        FROM attendant_shifts s
+        LEFT JOIN users u ON u.id = s.attendant_user_id
+       WHERE s.id IN (${list})
+    `).all(...shiftIds);
+    for (const r of rows) shiftMap[r.id] = { name: r.name, shift_type: r.shift_type };
+  }
+  const dipMap = {};
+  if (dipIds.length) {
+    const list = dipIds.map(() => '?').join(',');
+    const rows = db.prepare(`
+      SELECT d.id, d.dip_date, d.shift_type,
+             COALESCE(u.first_name || ' ' || u.last_name, u.first_name, u.last_name, NULL) AS name
+        FROM tank_dips d
+        LEFT JOIN users u ON u.id = d.taken_by_user_id
+       WHERE d.id IN (${list})
+    `).all(...dipIds);
+    for (const r of rows) dipMap[r.id] = { name: r.name, dip_date: r.dip_date, shift_type: r.shift_type };
+  }
+  const delMap = {};
+  if (delIds.length) {
+    const list = delIds.map(() => '?').join(',');
+    const rows = db.prepare(`
+      SELECT d.id, d.delivery_number,
+             COALESCE(u.first_name || ' ' || u.last_name, u.first_name, u.last_name, NULL) AS name
+        FROM fuel_deliveries d
+        LEFT JOIN users u ON u.id = d.received_by
+       WHERE d.id IN (${list})
+    `).all(...delIds);
+    for (const r of rows) delMap[r.id] = { name: r.name, delivery_number: r.delivery_number };
+  }
+  const nozMap = {};
+  if (nozIds.length) {
+    const list = nozIds.map(() => '?').join(',');
+    const rows = db.prepare(`SELECT id, code FROM nozzles WHERE id IN (${list})`).all(...nozIds);
+    for (const r of rows) nozMap[r.id] = r.code;
+  }
+
+  return movements.map(m => {
+    let attendant_name = null, nozzle_number = null, reference = null;
+    if (m.ref_table === 'attendant_shifts' && m.ref_id) {
+      const si = shiftMap[m.ref_id] || {};
+      attendant_name = si.name || m.created_by_name || null;
+      reference = `Shift #${m.ref_id}${si.shift_type ? ' ' + si.shift_type : ''}`;
+      if (m.type === 'sale') {
+        const id = nozzleIdFromSaleNote(m.notes);
+        if (id != null) nozzle_number = nozMap[id] != null ? String(nozMap[id]) : String(id);
+      }
+    } else if (m.ref_table === 'tank_dips' && m.ref_id) {
+      const di = dipMap[m.ref_id] || {};
+      attendant_name = di.name || m.created_by_name || null;
+      const when = di.dip_date || '';
+      reference = when ? `Dip ${when}${di.shift_type ? ' ' + di.shift_type : ''}` : `Dip ${m.ref_id}`;
+    } else if (m.ref_table === 'fuel_deliveries' && m.ref_id) {
+      const de = delMap[m.ref_id] || {};
+      attendant_name = de.name || m.created_by_name || null;
+      reference = de.delivery_number || `FD-${m.ref_id}`;
+    } else {
+      attendant_name = m.created_by_name || null;
+      reference = m.ref_table ? `${m.ref_table}:${m.ref_id || '—'}` : null;
+    }
+    return { ...m, attendant_name, nozzle_number, reference };
+  });
+}
+
 router.get('/', auth, (req, res) => {
   try {
     // By default only Active tanks are returned so pickers / grids /
@@ -246,7 +338,8 @@ router.get('/:id/bin-card', auth, (req, res) => {
       `).get(tank.id, from).t;
     }
     let running = Number(openingBefore);
-    const rows = movements.map(m => {
+    const enriched = enrichMovements(movements);
+    const rows = enriched.map(m => {
       running += Number(m.litres);
       return { ...m, balance_after: Number(running.toFixed(2)) };
     });
@@ -286,7 +379,8 @@ router.get('/group/:code/bin-card', auth, (req, res) => {
       `).get(...ids, from).t;
     }
     let running = Number(openingBefore);
-    const rows = movements.map(m => {
+    const enriched = enrichMovements(movements);
+    const rows = enriched.map(m => {
       running += Number(m.litres);
       return { ...m, balance_after: Number(running.toFixed(2)) };
     });
