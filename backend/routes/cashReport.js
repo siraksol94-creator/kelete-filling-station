@@ -88,8 +88,12 @@ router.get('/users', auth, readOnlyGuard, (req, res) => {
 // credit ticket (order numbered FUEL-…) is fuel on account, counted in Credit
 // Sales and the Fuel Cash Report. Counting them here too expected the same
 // money twice, so whichever report was counted second looked short.
+// 2027-01-01 — shop shifts also stamp shift_id now. A shift whose business_type
+// is 'shop' belongs in the shop drawer, not the fuel one; only FUEL shifts
+// route a sale away from here.
 const SHOP_DRAWER = (alias = '') =>
-  ` AND ${alias}shift_id IS NULL AND COALESCE(${alias}order_number, '') NOT LIKE 'FUEL-%'`;
+  ` AND (${alias}shift_id IS NULL OR ${alias}shift_id IN (SELECT id FROM attendant_shifts WHERE business_type = 'shop'))`
+  + ` AND COALESCE(${alias}order_number, '') NOT LIKE 'FUEL-%'`;
 
 // 2026-12-09 — shop cashier-days still open: sold on, no cash report yet
 // (services/shopDay.js). Empty at a fuel station, where pump shifts do this.
@@ -168,10 +172,15 @@ router.get('/daily', auth, readOnlyGuard, (req, res) => {
     const userFilter = (cashierId > 0 ? ' AND created_by = ?' : '') + SHOP_DRAWER();
     const baseParams = cashierId > 0 ? [...orderDateParams, tenantId, cashierId] : [...orderDateParams, tenantId];
     // What was left out, so the report can say where it is counted instead.
+    // 2027-01-01 — shop shifts also use shift_id; only FUEL pump shifts are
+    // "counted elsewhere". A shift row with business_type='shop' stays in
+    // the shop drawer.
+    const PUMP_SHIFT_COND = `shift_id IS NOT NULL AND COALESCE(order_number, '') NOT LIKE 'FUEL-%'
+       AND shift_id NOT IN (SELECT id FROM attendant_shifts WHERE business_type = 'shop')`;
     const leftOut = db.prepare(
       `SELECT
-         COALESCE(SUM(CASE WHEN shift_id IS NOT NULL AND COALESCE(order_number, '') NOT LIKE 'FUEL-%' THEN total_amount ELSE 0 END), 0) AS pump_shift_sales,
-         COUNT(CASE WHEN shift_id IS NOT NULL AND COALESCE(order_number, '') NOT LIKE 'FUEL-%' THEN 1 END) AS pump_shift_count,
+         COALESCE(SUM(CASE WHEN ${PUMP_SHIFT_COND} THEN total_amount ELSE 0 END), 0) AS pump_shift_sales,
+         COUNT(CASE WHEN ${PUMP_SHIFT_COND} THEN 1 END) AS pump_shift_count,
          COALESCE(SUM(CASE WHEN COALESCE(order_number, '') LIKE 'FUEL-%' THEN total_amount ELSE 0 END), 0) AS fuel_tickets
        FROM orders WHERE ${orderDateClause} AND deleted_at IS NULL AND tenant_id = ?
        AND (status IS NULL OR status != 'Reversed')${cashierId > 0 ? ' AND created_by = ?' : ''}`
