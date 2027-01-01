@@ -94,6 +94,12 @@ const CostPrices = ({ readOnly = false }) => {
   const missing = useMemo(
     () => rows.filter(r => num(costs[r.sync_id]) <= 0).length, [rows, costs]);
 
+  // Same 200-row cap POS, Item Details and Branch Prices use. Without it, a
+  // 6k-row catalogue paints an input per row on every keystroke and typing
+  // in the search box lags hard on phones.
+  const DISPLAY_CAP = 200;
+  const displayed = useMemo(() => visible.slice(0, DISPLAY_CAP), [visible]);
+
   const changedUpdates = () => Array.from(dirty)
     .map(sync_id => ({ sync_id, cost_price: num(costs[sync_id]) }));
 
@@ -183,6 +189,12 @@ const CostPrices = ({ readOnly = false }) => {
         </label>
         <div style={{ fontSize: 12.5, color: '#64748b' }}>
           {visible.length} of {rows.length} · <strong>{missing}</strong> with no cost
+          {visible.length > DISPLAY_CAP && (
+            <span style={{ marginLeft: 8, padding: '2px 8px', borderRadius: 999,
+                           background: '#fef3c7', color: '#92400e', fontWeight: 700, fontSize: 11 }}>
+              Showing {DISPLAY_CAP} of {visible.length} — narrow with search
+            </span>
+          )}
         </div>
       </div>
 
@@ -203,7 +215,7 @@ const CostPrices = ({ readOnly = false }) => {
                 {rows.length === 0 ? 'No items.' : 'Nothing matches.'}
               </td></tr>
             )}
-            {!loading && visible.map(r => {
+            {!loading && displayed.map(r => {
               const wac = num(r.avg_cost_price);
               const changed = dirty.has(r.sync_id);
               return (
