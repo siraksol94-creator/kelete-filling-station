@@ -1044,35 +1044,41 @@ try {
   // Fingerprint the synced tables' columns. When the shape changes, clear the
   // pull cursor so the next pull is a full one and every row is re-read with
   // the new columns in place. Cheap: it happens once per schema change.
-  try {
-    const shape = MASTER_SYNC_TABLES.map(t => {
-      let cols = [];
-      try { cols = masterDb.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name).sort(); }
-      catch (_) { /* table absent on this install */ }
-      return t + ':' + cols.join(',');
-    }).join('|');
-    const fingerprint = require('crypto').createHash('sha1').update(shape).digest('hex').slice(0, 16);
+  // database.js requires masterDb.js at module load, so reading defaultDb
+  // synchronously here hits a circular-dep hole (undefined → "Cannot read
+  // properties of undefined (reading 'prepare')", logged on every restart).
+  // Deferring to setImmediate lets the require chain finish first.
+  setImmediate(() => {
+    try {
+      const shape = MASTER_SYNC_TABLES.map(t => {
+        let cols = [];
+        try { cols = masterDb.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name).sort(); }
+        catch (_) { /* table absent on this install */ }
+        return t + ':' + cols.join(',');
+      }).join('|');
+      const fingerprint = require('crypto').createHash('sha1').update(shape).digest('hex').slice(0, 16);
 
-    const { defaultDb } = require('./database');
-    const prev = defaultDb.prepare(
-      "SELECT value FROM sync_config WHERE key = 'master_schema_fingerprint' LIMIT 1"
-    ).get()?.value || null;
+      const { defaultDb } = require('./database');
+      const prev = defaultDb.prepare(
+        "SELECT value FROM sync_config WHERE key = 'master_schema_fingerprint' LIMIT 1"
+      ).get()?.value || null;
 
-    if (prev !== fingerprint) {
-      defaultDb.prepare(
-        `INSERT INTO sync_config (key, value) VALUES ('master_schema_fingerprint', ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value`
-      ).run(fingerprint);
-      if (prev) {
-        // Only on a CHANGE, not on first run — a fresh install pulls
-        // everything anyway.
-        defaultDb.prepare("DELETE FROM sync_config WHERE key = 'last_master_pull_time'").run();
-        console.log('[master] synced-table columns changed — next pull will be a full one');
+      if (prev !== fingerprint) {
+        defaultDb.prepare(
+          `INSERT INTO sync_config (key, value) VALUES ('master_schema_fingerprint', ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+        ).run(fingerprint);
+        if (prev) {
+          // Only on a CHANGE, not on first run — a fresh install pulls
+          // everything anyway.
+          defaultDb.prepare("DELETE FROM sync_config WHERE key = 'last_master_pull_time'").run();
+          console.log('[master] synced-table columns changed — next pull will be a full one');
+        }
       }
+    } catch (e) {
+      console.warn('[master] schema fingerprint check skipped:', e.message);
     }
-  } catch (e) {
-    console.warn('[master] schema fingerprint check skipped:', e.message);
-  }
+  });
 
   console.log('[master] Master DB ready:', masterDbPath);
 } catch (e) {
