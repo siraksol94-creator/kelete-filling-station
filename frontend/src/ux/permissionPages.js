@@ -47,6 +47,8 @@ export const PAGE_GROUPS = [
       { key: 'FleetCustomers',  label: 'Fleet Customers (credit account holders)',                    context: 'branch', forecourt: true },
       { key: 'FuelCard',        label: '1Card Sales',                                                 context: 'branch', forecourt: true },
       { key: 'FuelDiscount',    label: 'Discount Sales (cut-price fuel, no receivable)',              context: 'branch', forecourt: true },
+      { key: 'FuelInternal',    label: 'Internal Use (fuel for station — genset, workshop, demos)',   context: 'branch', forecourt: true },
+      { key: 'FuelRtt',         label: 'RTT Returns (calibration test — pump out and back)',          context: 'branch', forecourt: true },
       { key: 'FuelCashReport',  label: 'Fuel Cash Report',                                            context: 'branch', forecourt: true },
       { key: 'FuelDeliveries',  label: 'Fuel Deliveries (Managers and Supervisors only)',             context: 'branch', forecourt: true },
       { key: 'TankDips',        label: 'Tank Dips (daily dip readings)',                              context: 'branch', forecourt: true },
@@ -224,7 +226,7 @@ export const filterGroupsForContext = (groups, isHq, { forecourt = true, dualCur
     }))
     .filter(g => g.pages.length > 0);
 
-export const FUEL_PAGES = ['FuelShifts', 'CreditSales', 'FleetCustomers', 'FuelCard', 'FuelDiscount', 'FuelCashReport', 'FuelDeliveries', 'TankDips', 'TankLedger', 'FuelBinCard', 'TankConfig', 'FuelPumps'];
+export const FUEL_PAGES = ['FuelShifts', 'CreditSales', 'FleetCustomers', 'FuelCard', 'FuelDiscount', 'FuelInternal', 'FuelRtt', 'FuelCashReport', 'FuelDeliveries', 'TankDips', 'TankLedger', 'FuelBinCard', 'TankConfig', 'FuelPumps'];
 
 // Expands old flat permissions (e.g. 'GRN', 'Accounting') to new 'Page:Action' format
 const LEGACY_EXPAND = {

@@ -43,10 +43,12 @@ const canReadShifts = (req, res, next) => (shiftAuth.hasActiveRole(req, shiftAut
   ? next() : shiftAuth.requirePagePerm('Fuel', 'FuelShifts', 'FuelCredit', 'FuelCard', 'FuelCashReport', 'FuelDeliveries', 'FuelTanks', 'FuelPumps')(req, res, next));
 // 2026-12-30 — credit and 1Card tickets share an address but are two pages, each
 // with its own right. 2027-01-01 — add Discount (fuel sold at a cut price to
-// walk-in or named customers; saved paid, no AR).
+// walk-in or named customers; saved paid, no AR), Internal (fuel for station's
+// own use — genset, workshop, demos) and RTT (calibration test: fuel pumped
+// out then poured back into the same tank).
 const { holdsPage } = require('../middleware/permissions');
-const TICKET_PAGE = { Credit: 'FuelCredit', '1Card': 'FuelCard', Discount: 'FuelDiscount' };
-const TICKET_LABEL = { Credit: 'credit', '1Card': '1Card', Discount: 'discount' };
+const TICKET_PAGE = { Credit: 'FuelCredit', '1Card': 'FuelCard', Discount: 'FuelDiscount', Internal: 'FuelInternal', RTT: 'FuelRtt' };
+const TICKET_LABEL = { Credit: 'credit', '1Card': '1Card', Discount: 'discount', Internal: 'internal-use', RTT: 'RTT' };
 const mayTicket = (req, res, next, method) => (holdsPage(req, TICKET_PAGE[method] || 'FuelCredit') ? next()
   : res.status(403).json({ error: `You do not have permission for ${TICKET_LABEL[method] || 'credit'} tickets.`, code: 'PERMISSION_DENIED' }));
 const canAddTicket = (req, res, next) => mayTicket(req, res, next, String((req.body || {}).payment_method || 'Credit').trim());
@@ -172,6 +174,10 @@ router.get('/daily-rollup', auth, (req, res) => {
       s.onecard_total = db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = '1Card'").get(s.id).t;
       // 2027-01-01 — Discount-method tickets: K discounted on this shift.
       s.discount_total = db.prepare("SELECT COALESCE(SUM(discount_amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = 'Discount'").get(s.id).t;
+      // 2027-01-01 — Internal Use tickets: K fuel drawn for station's own use.
+      s.internal_total = db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = 'Internal'").get(s.id).t;
+      // 2027-01-01 — RTT tickets: K pumped out and returned to the tank.
+      s.rtt_total = db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = 'RTT'").get(s.id).t;
 
       // POS sales rolled up per shift (services/shiftPos — the same count the
       // server uses for expected cash).
@@ -396,6 +402,32 @@ router.get('/day-summary', auth, (req, res) => {
        ORDER BY customer_name
     `).all(...shiftIds);
 
+    // 2027-01-01 — Internal Use tickets per purpose (Genset, Workshop, …):
+    // fuel drawn for the station's own consumption; deduct from expected cash.
+    const internals = shiftIds.length === 0 ? [] : db.prepare(`
+      SELECT COALESCE(purpose, '—') AS purpose,
+             COALESCE(SUM(litres), 0) AS litres,
+             COALESCE(SUM(amount), 0) AS total
+        FROM shift_credit_sales
+       WHERE shift_id IN (${placeholders}) AND payment_method = 'Internal'
+       GROUP BY COALESCE(purpose, '—')
+       ORDER BY purpose
+    `).all(...shiftIds);
+
+    // 2027-01-01 — RTT tickets per inspector body (ZMBS, ERB, …): litres
+    // pumped out and returned to the tank during a calibration test.
+    const rtts = shiftIds.length === 0 ? [] : db.prepare(`
+      SELECT COALESCE(inspector_body, '—') AS body,
+             COALESCE(inspector_name, '—') AS inspector,
+             COALESCE(doc_ref, '—') AS doc_ref,
+             COALESCE(SUM(litres), 0) AS litres,
+             COALESCE(SUM(amount), 0) AS total
+        FROM shift_credit_sales
+       WHERE shift_id IN (${placeholders}) AND payment_method = 'RTT'
+       GROUP BY COALESCE(inspector_body, '—'), COALESCE(inspector_name, '—'), COALESCE(doc_ref, '—')
+       ORDER BY body
+    `).all(...shiftIds);
+
     // Totals
     const grossRow = shiftIds.length === 0 ? { t: 0 } : db.prepare(`
       SELECT COALESCE(SUM(expected_cash), 0) AS t
@@ -409,18 +441,22 @@ router.get('/day-summary', auth, (req, res) => {
     const onecardTotal = onecards.reduce((s, r) => s + Number(r.total), 0);
     // 2027-01-01 — K given away on Discount tickets for these shifts.
     const discountTotal = discounts.reduce((s, r) => s + Number(r.total), 0);
+    // 2027-01-01 — K fuel drawn for station's own use (Internal) and K pumped
+    // out + returned during calibration (RTT): both come off expected cash.
+    const internalTotal = internals.reduce((s, r) => s + Number(r.total), 0);
+    const rttTotal      = rtts.reduce((s, r) => s + Number(r.total), 0);
     const otherTotal  = shifts.reduce((s, x) => s + Number(x.payment_other || 0), 0); // "Other" tender
     // till sales on these shifts (lubricants etc.): in the takings, and their
     // non-cash part off the cash (as the Fuel Cash Report)
     const pos = posOnShifts(db, shiftIds);
-    const totalDeductions = mobileMoney + swipes + otherTotal + creditTotal + onecardTotal + discountTotal + pos.credit + pos.momo + pos.bank;
+    const totalDeductions = mobileMoney + swipes + otherTotal + creditTotal + onecardTotal + discountTotal + internalTotal + rttTotal + pos.credit + pos.momo + pos.bank;
     const expectedCash = Math.max(0, Number((gross + pos.gross - totalDeductions).toFixed(2)));
     const cashInHand   = shifts.reduce((s, x) => s + Number(x.payment_cash || 0), 0);
     const variance     = Number((cashInHand - expectedCash).toFixed(2));
 
     res.json({
-      pumpGrades, dips, tank_dips_detail: tankDipsDetail, credits, onecards, discounts,
-      deductions: { mobile_money: mobileMoney + pos.momo, swipes: swipes + pos.bank, other: otherTotal, onecard_total: onecardTotal, credit_total: creditTotal + pos.credit, discount_total: discountTotal, total: totalDeductions },
+      pumpGrades, dips, tank_dips_detail: tankDipsDetail, credits, onecards, discounts, internals, rtts,
+      deductions: { mobile_money: mobileMoney + pos.momo, swipes: swipes + pos.bank, other: otherTotal, onecard_total: onecardTotal, credit_total: creditTotal + pos.credit, discount_total: discountTotal, internal_total: internalTotal, rtt_total: rttTotal, total: totalDeductions },
       totals: { gross: Number((gross + pos.gross).toFixed(2)), fuel_gross: gross, pos_gross: pos.gross, expected_cash: expectedCash, cash_in_hand: cashInHand, variance },
     });
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -611,16 +647,33 @@ router.post('/:id/credit-sales', auth, canAddTicket, (req, res) => {
             customer_name, card_number = '',
             supplier_id = null,
             vehicle_registration = '', fuel_grade_id = null,
+            tank_id = null,
             litres, price_per_litre, amount = null,
             discount_per_litre = 0,
+            purpose = '', inspector_name = '', inspector_body = '', doc_ref = '',
             receipt_number = '', notes = '', date = null } = req.body;
     const method = String(payment_method).trim() || 'Credit';
-    // 2027-01-01 — Discount tickets may be walk-in: customer_name is optional
-    // (defaults to 'Walk-in'). Credit / 1Card still demand it for the audit
-    // trail (who got the fuel on account / on the card).
-    const name = String(customer_name || '').trim()
-      || (method === 'Discount' ? 'Walk-in' : '');
+    // 2027-01-01 — Discount / Internal / RTT tickets may be walk-in: customer_name
+    // is optional (defaults to a method-specific label). Credit / 1Card still
+    // demand it for the audit trail (who got the fuel on account / on the card).
+    const defaultName = method === 'Discount' ? 'Walk-in'
+      : method === 'Internal' ? 'Internal Use'
+      : method === 'RTT' ? 'RTT Calibration'
+      : '';
+    const name = String(customer_name || '').trim() || defaultName;
     if (!name || !(Number(litres) > 0)) throw new Error('customer_name and litres are required');
+    // 2027-01-01 — Internal tickets must name WHY the fuel was drawn, so the
+    // accounting side has a cost-centre to post against.
+    if (method === 'Internal' && !String(purpose || '').trim()) {
+      throw Object.assign(new Error('An Internal Use ticket must name the purpose (Genset, Workshop, Staff vehicle, …).'), { status: 400 });
+    }
+    // 2027-01-01 — RTT tickets are a regulatory record: who inspected, which
+    // body, which doc.
+    if (method === 'RTT') {
+      if (!String(inspector_name || '').trim()) throw Object.assign(new Error('An RTT ticket must name the inspector.'), { status: 400 });
+      if (!String(inspector_body || '').trim()) throw Object.assign(new Error('An RTT ticket must name the body (ZMBS, ERB, …).'), { status: 400 });
+      if (!String(doc_ref || '').trim())        throw Object.assign(new Error('An RTT ticket must carry the inspection reference document number.'), { status: 400 });
+    }
     // 2026-12-29 — credit + 1Card tickets must land on the shift's trading
     // day, not on the clock-day of the save: a shift opened on the 28th but
     // reported on the 29th was filing its tickets under the 29th and
@@ -829,8 +882,9 @@ router.post('/:id/credit-sales', auth, canAddTicket, (req, res) => {
         supplier_id, supplier_sync_id,
         linked_ap_payment_id, linked_ap_payment_sync_id,
         discount_per_litre, discount_amount,
+        purpose, inspector_name, inspector_body, doc_ref,
         date
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     `).run(req.params.id, method, customer?.id || null, customer?.sync_id || null, name,
            card_number, vehicle_registration, fuel_grade_id,
            qty, ppl, amt, receipt_number, notes,
@@ -843,9 +897,40 @@ router.post('/:id/credit-sales', auth, canAddTicket, (req, res) => {
            supplier?.sync_id || null,
            linkedApPaymentId, linkedApPaymentSyncId,
            discPerL, discAmt,
+           method === 'Internal' ? String(purpose || '').trim() : null,
+           method === 'RTT' ? String(inspector_name || '').trim() : null,
+           method === 'RTT' ? String(inspector_body || '').trim() : null,
+           method === 'RTT' ? String(doc_ref || '').trim() : null,
            date || shiftDay);
+    const ticketId = info.lastInsertRowid;
 
-    return db.prepare('SELECT * FROM shift_credit_sales WHERE id = ?').get(info.lastInsertRowid);
+    // 2027-01-01 — RTT tickets: the calibration litres were pumped out (the
+    // nozzle close already dropped the tank) AND poured straight back into
+    // the SAME tank. Post a +litres return_to_tank movement so the net tank
+    // change is zero; the ledger shows both rows so the audit trail is
+    // honest (totaliser moved, physical stock unchanged). Tank is resolved
+    // either from the explicit tank_id (if the caller sent one) or from the
+    // fuel grade — pick the FIRST active tank of that grade at this branch.
+    // Internal tickets deliberately do NOT post a second movement: the fuel
+    // really did leave the tank (and the nozzle close already debited it).
+    if (method === 'RTT' && qty > 0) {
+      let rttTankId = tank_id ? Number(tank_id) : null;
+      if (!rttTankId && fuel_grade_id) {
+        const firstTank = db.prepare(`SELECT id FROM tanks WHERE fuel_grade_id = ? AND COALESCE(status, 'Active') = 'Active' ORDER BY id LIMIT 1`).get(fuel_grade_id);
+        if (firstTank) rttTankId = firstTank.id;
+      }
+      if (rttTankId) {
+        recordTankMovement(db, {
+          tank_id: rttTankId, litres: qty, type: 'return_to_tank',
+          ref_table: 'shift_credit_sales', ref_id: ticketId,
+          notes: `RTT return: ${String(inspector_body || '').trim()} inspection ${String(doc_ref || '').trim()} — ${qty}L pumped out and poured back`,
+          created_by: req.user?.id || null,
+          movement_date: date || shiftDay,
+        });
+      }
+    }
+
+    return db.prepare('SELECT * FROM shift_credit_sales WHERE id = ?').get(ticketId);
   });
   try { res.status(201).json(tx()); } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 });
@@ -874,9 +959,13 @@ router.post('/:id/finalize', auth, (req, res) => {
     // stored discount_amount (already litres × disc/L) across this shift and
     // feed it to shiftExpectedCash as another non-cash deduction.
     const discount = db.prepare("SELECT COALESCE(SUM(discount_amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = 'Discount'").get(req.params.id).t;
+    // 2027-01-01 — Internal Use + RTT tickets: drawer doesn't hold this fuel's
+    // cash value either, so both come off expected cash.
+    const internal = db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = 'Internal'").get(req.params.id).t;
+    const rtt      = db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = 'RTT'").get(req.params.id).t;
     // Decision 2026-11-18: "Other" tender reduces expected cash (the stored value when none is sent).
     const other = payment_other == null ? Number(shift.payment_other || 0) : Number(payment_other || 0);
-    const expectedCash = shiftExpectedCash({ fuelGross: gross, credit, onecard, discount, mobile: payment_mobile, swipes: payment_swipes, other, pos: posOnShifts(db, [req.params.id]) });
+    const expectedCash = shiftExpectedCash({ fuelGross: gross, credit, onecard, discount, internal, rtt, mobile: payment_mobile, swipes: payment_swipes, other, pos: posOnShifts(db, [req.params.id]) });
     const variance = Number((Number(payment_cash) - expectedCash).toFixed(2));
     db.prepare(`
       UPDATE attendant_shifts
@@ -1026,6 +1115,26 @@ router.delete('/credit-sales/:cid', auth, canDeleteTicket, (req, res) => {
     if (cs.linked_ap_payment_id) {
       db.prepare("UPDATE ap_payments SET deleted_at = datetime('now'), updated_at = datetime('now'), synced = 0 WHERE id = ?")
         .run(cs.linked_ap_payment_id);
+    }
+    // 2027-01-01 — RTT tickets posted a +litres return_to_tank movement so the
+    // tank wouldn't appear to have lost the calibration fuel. Deleting the
+    // ticket means the physical fuel really did leave (or the ticket was
+    // wrong): reverse the return by posting a matching negative movement.
+    if (cs.payment_method === 'RTT' && Number(cs.litres) > 0) {
+      const ret = db.prepare(`
+        SELECT id, tank_id, litres FROM tank_movements
+         WHERE ref_table = 'shift_credit_sales' AND ref_id = ? AND type = 'return_to_tank'
+         LIMIT 1
+      `).get(cs.id);
+      if (ret) {
+        recordTankMovement(db, {
+          tank_id: ret.tank_id, litres: -Number(ret.litres), type: 'reversal',
+          ref_table: 'shift_credit_sales', ref_id: cs.id,
+          notes: `RTT ticket deleted — reversing the ${ret.litres}L return`,
+          created_by: req.user?.id || null,
+          movement_date: cs.date || null,
+        });
+      }
     }
     db.prepare('DELETE FROM shift_credit_sales WHERE id = ?').run(req.params.cid);
     return { message: 'Deleted' };
@@ -1180,13 +1289,17 @@ router.post('/:id/close', auth, (req, res) => {
     const onecardTotal = db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = '1Card'").get(req.params.id).t;
     // 2027-01-01 — total K discounted across Discount-method tickets on this shift.
     const discountTotal = db.prepare("SELECT COALESCE(SUM(discount_amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = 'Discount'").get(req.params.id).t;
+    // 2027-01-01 — Internal Use + RTT: non-cash deductions like Discount.
+    const internalTotal = db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = 'Internal'").get(req.params.id).t;
+    const rttTotal      = db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = 'RTT'").get(req.params.id).t;
 
     // 5. Expected cash = gross - all non-cash deductions. Only Mobile Money
-    //    and Swipes come in as typed numbers; Credit + 1Card + Discount are
-    //    computed from shift_credit_sales.
+    //    and Swipes come in as typed numbers; Credit + 1Card + Discount +
+    //    Internal + RTT are computed from shift_credit_sales.
     // Decision 2026-11-18: an "Other" tender (e.g. vouchers) also reduces expected cash.
     // Till sales made on this shift are in it too (services/shiftPos).
     const expectedCash = shiftExpectedCash({ fuelGross: grossSales, credit: creditTotal, onecard: onecardTotal, discount: discountTotal,
+      internal: internalTotal, rtt: rttTotal,
       mobile: payment_mobile || 0, swipes: payment_swipes || 0, other: payment_other || 0, pos: posOnShifts(db, [req.params.id]) });
     const variance = Number((Number(payment_cash || 0) - expectedCash).toFixed(2));
 

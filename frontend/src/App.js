@@ -104,6 +104,8 @@ const AttendantShifts = lazyPage(() => import('./pages/AttendantShifts'));
 const CreditSales = lazyPage(() => import('./pages/CreditSales'));
 const OneCardSales = lazyPage(() => import('./pages/OneCardSales'));
 const DiscountSales = lazyPage(() => import('./pages/DiscountSales'));
+const InternalUse = lazyPage(() => import('./pages/InternalUse'));
+const RttReturns = lazyPage(() => import('./pages/RttReturns'));
 const FuelCashReport = lazyPage(() => import('./pages/FuelCashReport'));
 // FuelPOS removed — fuel sales happen at shift close, not per-transaction
 
@@ -180,6 +182,8 @@ const CUSTOM_PRIORITY = [
   { page: 'FleetCustomers',   path: '/fuel/fleet' },
   { page: 'FuelCard',         path: '/fuel/onecard-sales' },
   { page: 'FuelDiscount',     path: '/fuel/discount-sales' },
+  { page: 'FuelInternal',     path: '/fuel/internal-use' },
+  { page: 'FuelRtt',          path: '/fuel/rtt-returns' },
   { page: 'FuelCashReport',   path: '/fuel/cash-report' },
   { page: 'TankDips',         path: '/fuel/tank-dips' },
   { page: 'TankLedger',       path: '/fuel/tank-ledger' },
@@ -486,6 +490,8 @@ function AppRoutes() {
         <Route path="fuel/credit-sales"  element={<PermRoute perms={['CreditSales', 'CreditSales:View', 'CreditSales:Add', 'CreditSales:Edit', 'CreditSales:Delete']}><CreditSales /></PermRoute>} />
         <Route path="fuel/onecard-sales" element={<PermRoute perms={['FuelCard', 'FuelCard:View', 'FuelCard:Add', 'FuelCard:Edit', 'FuelCard:Delete']}><OneCardSales /></PermRoute>} />
         <Route path="fuel/discount-sales" element={<PermRoute perms={['FuelDiscount', 'FuelDiscount:View', 'FuelDiscount:Add', 'FuelDiscount:Edit', 'FuelDiscount:Delete']}><DiscountSales /></PermRoute>} />
+        <Route path="fuel/internal-use"   element={<PermRoute perms={['FuelInternal', 'FuelInternal:View', 'FuelInternal:Add', 'FuelInternal:Edit', 'FuelInternal:Delete']}><InternalUse /></PermRoute>} />
+        <Route path="fuel/rtt-returns"    element={<PermRoute perms={['FuelRtt', 'FuelRtt:View', 'FuelRtt:Add', 'FuelRtt:Edit', 'FuelRtt:Delete']}><RttReturns /></PermRoute>} />
         <Route path="fuel/cash-report"   element={<PermRoute perms={['FuelCashReport', 'FuelCashReport:View', 'FuelCashReport:Add', 'FuelCashReport:Edit', 'FuelCashReport:Delete']}><FuelCashReport /></PermRoute>} />
         {/* Tank Dips and Tank Ledger URLs are bookmarkable but render
             the Tanks page (which detects the path and opens the right tab). */}

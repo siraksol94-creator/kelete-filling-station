@@ -9,6 +9,8 @@
   "FleetCustomers": "Fuel",
   "FuelCard": "Fuel",
   "FuelDiscount": "Fuel",
+  "FuelInternal": "Fuel",
+  "FuelRtt": "Fuel",
   "FuelCashReport": "Fuel",
   "FuelDeliveries": "Fuel",
   "TankDips": "Fuel",
@@ -51,7 +53,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 520,
+ "endpoint_count": 521,
  "endpoints": [
   {
    "method": "GET",
@@ -371,6 +373,16 @@
     "FuelDiscount:Delete",
     "FuelDiscount:Edit",
     "FuelDiscount:View",
+    "FuelInternal",
+    "FuelInternal:Add",
+    "FuelInternal:Delete",
+    "FuelInternal:Edit",
+    "FuelInternal:View",
+    "FuelRtt",
+    "FuelRtt:Add",
+    "FuelRtt:Delete",
+    "FuelRtt:Edit",
+    "FuelRtt:View",
     "FuelShifts",
     "FuelShifts:Add",
     "FuelShifts:Delete",
@@ -380,7 +392,9 @@
    "screens": [
     "fuel/credit-sales",
     "fuel/discount-sales",
+    "fuel/internal-use",
     "fuel/onecard-sales",
+    "fuel/rtt-returns",
     "fuel/shifts"
    ]
   },
@@ -458,12 +472,24 @@
     "FuelDiscount:Add",
     "FuelDiscount:Delete",
     "FuelDiscount:Edit",
-    "FuelDiscount:View"
+    "FuelDiscount:View",
+    "FuelInternal",
+    "FuelInternal:Add",
+    "FuelInternal:Delete",
+    "FuelInternal:Edit",
+    "FuelInternal:View",
+    "FuelRtt",
+    "FuelRtt:Add",
+    "FuelRtt:Delete",
+    "FuelRtt:Edit",
+    "FuelRtt:View"
    ],
    "screens": [
     "fuel/credit-sales",
     "fuel/discount-sales",
-    "fuel/onecard-sales"
+    "fuel/internal-use",
+    "fuel/onecard-sales",
+    "fuel/rtt-returns"
    ]
   },
   {
@@ -484,12 +510,24 @@
     "FuelDiscount:Add",
     "FuelDiscount:Delete",
     "FuelDiscount:Edit",
-    "FuelDiscount:View"
+    "FuelDiscount:View",
+    "FuelInternal",
+    "FuelInternal:Add",
+    "FuelInternal:Delete",
+    "FuelInternal:Edit",
+    "FuelInternal:View",
+    "FuelRtt",
+    "FuelRtt:Add",
+    "FuelRtt:Delete",
+    "FuelRtt:Edit",
+    "FuelRtt:View"
    ],
    "screens": [
     "fuel/credit-sales",
     "fuel/discount-sales",
-    "fuel/onecard-sales"
+    "fuel/internal-use",
+    "fuel/onecard-sales",
+    "fuel/rtt-returns"
    ]
   },
   {
@@ -572,6 +610,16 @@
     "FuelDiscount:Delete",
     "FuelDiscount:Edit",
     "FuelDiscount:View",
+    "FuelInternal",
+    "FuelInternal:Add",
+    "FuelInternal:Delete",
+    "FuelInternal:Edit",
+    "FuelInternal:View",
+    "FuelRtt",
+    "FuelRtt:Add",
+    "FuelRtt:Delete",
+    "FuelRtt:Edit",
+    "FuelRtt:View",
     "FuelShifts",
     "FuelShifts:Add",
     "FuelShifts:Delete",
@@ -588,7 +636,9 @@
     "fuel/cash-report",
     "fuel/credit-sales",
     "fuel/discount-sales",
+    "fuel/internal-use",
     "fuel/onecard-sales",
+    "fuel/rtt-returns",
     "fuel/shifts",
     "pos"
    ]
@@ -2091,7 +2141,9 @@
     "accounting/account-receivables",
     "fuel/credit-sales",
     "fuel/discount-sales",
+    "fuel/internal-use",
     "fuel/onecard-sales",
+    "fuel/rtt-returns",
     "fuel/shifts",
     "pos",
     "suppliers-customers/customers",
@@ -6956,6 +7008,16 @@
     "FuelDiscount:Delete",
     "FuelDiscount:Edit",
     "FuelDiscount:View",
+    "FuelInternal",
+    "FuelInternal:Add",
+    "FuelInternal:Delete",
+    "FuelInternal:Edit",
+    "FuelInternal:View",
+    "FuelRtt",
+    "FuelRtt:Add",
+    "FuelRtt:Delete",
+    "FuelRtt:Edit",
+    "FuelRtt:View",
     "FuelShifts",
     "FuelShifts:Add",
     "FuelShifts:Delete",
@@ -6965,7 +7027,9 @@
    "screens": [
     "fuel/credit-sales",
     "fuel/discount-sales",
+    "fuel/internal-use",
     "fuel/onecard-sales",
+    "fuel/rtt-returns",
     "fuel/shifts"
    ]
   },
@@ -7352,7 +7416,9 @@
     "fuel/cash-report",
     "fuel/credit-sales",
     "fuel/discount-sales",
+    "fuel/internal-use",
     "fuel/onecard-sales",
+    "fuel/rtt-returns",
     "fuel/tank-dips",
     "fuel/tank-ledger",
     "fuel/tanks",
@@ -7902,7 +7968,9 @@
     "fuel/credit-sales",
     "fuel/deliveries",
     "fuel/discount-sales",
+    "fuel/internal-use",
     "fuel/onecard-sales",
+    "fuel/rtt-returns",
     "stock/empty-returns",
     "stock/grn",
     "suppliers-customers/suppliers"
@@ -8047,6 +8115,38 @@
    "admin": true,
    "screens": [
     "settings/backups"
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/tank-dips/:p",
+   "perms": [
+    "FuelBinCard",
+    "FuelBinCard:Add",
+    "FuelBinCard:Delete",
+    "FuelBinCard:Edit",
+    "FuelBinCard:View",
+    "TankConfig",
+    "TankConfig:Add",
+    "TankConfig:Delete",
+    "TankConfig:Edit",
+    "TankConfig:View",
+    "TankDips",
+    "TankDips:Add",
+    "TankDips:Delete",
+    "TankDips:Edit",
+    "TankDips:View",
+    "TankLedger",
+    "TankLedger:Add",
+    "TankLedger:Delete",
+    "TankLedger:Edit",
+    "TankLedger:View"
+   ],
+   "screens": [
+    "fuel/bin-card",
+    "fuel/tank-dips",
+    "fuel/tank-ledger",
+    "fuel/tanks"
    ]
   },
   {
@@ -8599,6 +8699,16 @@
     "FuelDiscount:Delete",
     "FuelDiscount:Edit",
     "FuelDiscount:View",
+    "FuelInternal",
+    "FuelInternal:Add",
+    "FuelInternal:Delete",
+    "FuelInternal:Edit",
+    "FuelInternal:View",
+    "FuelRtt",
+    "FuelRtt:Add",
+    "FuelRtt:Delete",
+    "FuelRtt:Edit",
+    "FuelRtt:View",
     "FuelShifts",
     "FuelShifts:Add",
     "FuelShifts:Delete",
@@ -8610,7 +8720,9 @@
    "screens": [
     "fuel/credit-sales",
     "fuel/discount-sales",
+    "fuel/internal-use",
     "fuel/onecard-sales",
+    "fuel/rtt-returns",
     "fuel/shifts",
     "pos/cash-report",
     "settings/users"

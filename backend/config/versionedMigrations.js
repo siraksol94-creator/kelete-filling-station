@@ -797,4 +797,34 @@ module.exports = [
       }
     },
   },
+  {
+    version: 37,
+    name: 'shift_credit_sales_internal_and_rtt',
+    // 2027-01-01 — two more ticket types on shift_credit_sales:
+    //   payment_method='Internal'  — fuel drawn for station's own use (genset,
+    //     workshop, staff vehicle, demo). No cash, no revenue, no customer.
+    //     Stock already dropped by the nozzle close; ticket is the cash-side
+    //     story (deduct from expected cash) and the cost-side story (posted
+    //     as an expense against the grade's WAC when the shift is approved).
+    //   payment_method='RTT'       — Return To Tank: calibration test by a
+    //     weights-and-measures inspector. Fuel pumped into a jerrycan then
+    //     poured back into the same tank. Nozzle close posts the sale row;
+    //     THIS ticket also posts a +litres return_to_tank movement so the
+    //     net tank change is zero. Expected cash is deducted (the money
+    //     never reached the drawer) but nothing hits an expense account.
+    // Columns (all NULL-defaulted so Credit / 1Card / Discount / Cash rows
+    // are unaffected):
+    //   purpose         text — required on Internal tickets (free text: Genset, Workshop, …)
+    //   inspector_name  text — required on RTT tickets
+    //   inspector_body  text — required on RTT tickets (ZMBS, ERB, …)
+    //   doc_ref         text — required on RTT tickets (inspection-form number)
+    up(db) {
+      const cols = db.prepare('PRAGMA table_info(shift_credit_sales)').all().map((c) => c.name);
+      if (cols.length === 0) return; // shop-only branch
+      if (!cols.includes('purpose'))        db.exec('ALTER TABLE shift_credit_sales ADD COLUMN purpose TEXT');
+      if (!cols.includes('inspector_name')) db.exec('ALTER TABLE shift_credit_sales ADD COLUMN inspector_name TEXT');
+      if (!cols.includes('inspector_body')) db.exec('ALTER TABLE shift_credit_sales ADD COLUMN inspector_body TEXT');
+      if (!cols.includes('doc_ref'))        db.exec('ALTER TABLE shift_credit_sales ADD COLUMN doc_ref TEXT');
+    },
+  },
 ];

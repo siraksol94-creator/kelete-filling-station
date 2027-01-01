@@ -155,13 +155,20 @@ function syncFuelDayReceipt(db, { date, tenantId, userId = null, branchId = null
 // less every shift's discount_amount: Discount tickets sold fuel at a cut
 // price, so gross nozzle receipts over-state what the business actually earned.
 function fuelRevenueByDay(db, fromDate, toDate) {
+  // 2027-01-01 — also less every shift's Internal + RTT ticket value:
+  //   Internal tickets are fuel drawn for the station's own use (no revenue),
+  //   RTT tickets are litres pumped out and poured back into the tank (no
+  //   revenue either). Both inflate gross nozzle receipts but neither earns
+  //   the business a kwacha, so strip them off the day's revenue figure.
   const rows = db.prepare(`
     SELECT ${SHIFT_DAY} AS day,
            COALESCE(SUM((SELECT COALESCE(SUM(r.expected_cash), 0) FROM shift_nozzle_readings r WHERE r.shift_id = s.id)), 0)
          - COALESCE(SUM((SELECT COALESCE(SUM(c.amount), 0) FROM shift_credit_sales c
                           WHERE c.shift_id = s.id AND COALESCE(c.payment_method, 'Credit') = 'Credit')), 0)
          - COALESCE(SUM((SELECT COALESCE(SUM(c.discount_amount), 0) FROM shift_credit_sales c
-                          WHERE c.shift_id = s.id AND c.payment_method = 'Discount')), 0) AS revenue
+                          WHERE c.shift_id = s.id AND c.payment_method = 'Discount')), 0)
+         - COALESCE(SUM((SELECT COALESCE(SUM(c.amount), 0) FROM shift_credit_sales c
+                          WHERE c.shift_id = s.id AND c.payment_method IN ('Internal', 'RTT'))), 0) AS revenue
       FROM attendant_shifts s
      WHERE s.status = 'Closed' AND ${SHIFT_DAY} >= ? AND ${SHIFT_DAY} <= ?
      GROUP BY day

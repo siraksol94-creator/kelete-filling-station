@@ -56,13 +56,17 @@ function posOnShifts(db, shiftIds) {
 // Expected cash for a shift: fuel at the meters + till sales, less every
 // non-cash tender (typed mobile money / swipes / other are the fuel part; the
 // till's own mobile money, card and credit sales are added from the orders).
-function shiftExpectedCash({ fuelGross, credit = 0, onecard = 0, discount = 0, mobile = 0, swipes = 0, other = 0, pos }) {
+function shiftExpectedCash({ fuelGross, credit = 0, onecard = 0, discount = 0, internal = 0, rtt = 0, mobile = 0, swipes = 0, other = 0, pos }) {
   const p = pos || { gross: 0, credit: 0, momo: 0, bank: 0 };
-  // discount = total K discounted across Discount-method tickets on this shift.
-  // The attendant sold fuel at a lower price, so the drawer holds the net, not
-  // the posted gross — treat the discount exactly like any other non-cash
-  // tender: subtract it from the shift's expected cash.
-  const nonCash = Number(mobile) + Number(swipes) + Number(other) + Number(credit) + Number(onecard) + Number(discount) + p.credit + p.momo + p.bank;
+  // discount  = K given away on Discount tickets (gross − net).
+  // internal  = K fuel value drawn for station's own use (Internal tickets) —
+  //             no cash came in, so treat it as a non-cash tender.
+  // rtt       = K fuel value pumped out + returned to the same tank during a
+  //             calibration test. Same deduction logic: drawer doesn't hold it.
+  const nonCash = Number(mobile) + Number(swipes) + Number(other)
+    + Number(credit) + Number(onecard) + Number(discount)
+    + Number(internal) + Number(rtt)
+    + p.credit + p.momo + p.bank;
   return Number((Number(fuelGross) + p.gross - nonCash).toFixed(2));
 }
 

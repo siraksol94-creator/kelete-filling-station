@@ -285,11 +285,13 @@ export default function FuelCashReport() {
                   const credit = Number(s.credit_total || 0) + Number(s.pos_credit || 0);
                   const onecard = Number(s.onecard_total || 0);
                   const discount = Number(s.discount_total || 0);
+                  const internalUse = Number(s.internal_total || 0);
+                  const rtt = Number(s.rtt_total || 0);
                   const posMomo  = Number(s.pos_momo || 0);
                   const posBank  = Number(s.pos_bank || 0);
                   const mobileTotal = Number(ip.payment_mobile || 0) + posMomo;
                   const swipesTotal = Number(ip.payment_swipes || 0) + posBank;
-                  const nonCash = mobileTotal + swipesTotal + credit + onecard + discount;
+                  const nonCash = mobileTotal + swipesTotal + credit + onecard + discount + internalUse + rtt;
                   const expected = Math.max(0, gross - nonCash);
                   const variance = Number(ip.payment_cash || 0) - expected;
                   const closed = s.status === 'Closed';
@@ -299,6 +301,8 @@ export default function FuelCashReport() {
                   const split = [
                     { k: 'Credit', v: credit, c: '#7c3aed' }, { k: '1Card', v: onecard, c: '#0e7490' },
                     { k: 'Discounts', v: discount, c: '#db2777' },
+                    { k: 'Internal use', v: internalUse, c: '#9333ea' },
+                    { k: 'RTT', v: rtt, c: '#0891b2' },
                     { k: 'Mobile money', v: mobileTotal, c: '#ca8a04' }, { k: 'Swipes', v: swipesTotal, c: '#2563eb' },
                     { k: 'Cash expected', v: expected, c: '#15803d' },
                   ].filter(x => x.v > 0.004);
@@ -329,6 +333,8 @@ export default function FuelCashReport() {
                           <FlowRow label="Credit tickets" hint="automatic" value={credit} sign="−" />
                           <FlowRow label="1Card tickets" hint="automatic" value={onecard} sign="−" />
                           <FlowRow label="Discounts given" hint="automatic — cut-price fuel on Discount tickets" value={discount} sign="−" />
+                          <FlowRow label="Internal use" hint="automatic — fuel drawn for the station (genset, workshop, demos)" value={internalUse} sign="−" />
+                          <FlowRow label="RTT (calibration)" hint="automatic — fuel pumped out for a calibration test and returned to tank" value={rtt} sign="−" />
                           <FlowRow label="Mobile money" hint={`${posMomo > 0 ? `+ ${fmtK(posMomo)} from lubricants & other · ` : ''}type the full amount received, even when a customer paid extra and got the difference back in cash`} sign="−" input value={ip.payment_mobile} onChange={set('payment_mobile')} locked={locked} />
                           <FlowRow label="Swipes" hint={posBank > 0 ? `+ ${fmtK(posBank)} from lubricants & other` : null} sign="−" input value={ip.payment_swipes} onChange={set('payment_swipes')} locked={locked} />
                           <FlowRow label="Cash that should be in hand" value={expected} total strong />
@@ -352,7 +358,7 @@ export default function FuelCashReport() {
                                 takings minus whole-receipts for clarity. */}
                             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, opacity: 0.85, marginBottom: 2 }}>
                               <span>Gross expected</span>
-                              <span className="k-fc-num" style={{ fontWeight: 700 }}>{fmtK(gross - credit - onecard)}</span>
+                              <span className="k-fc-num" style={{ fontWeight: 700 }}>{fmtK(gross - credit - onecard - discount - internalUse - rtt)}</span>
                             </div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, opacity: 0.85, marginBottom: 6 }}>
                               <span>Gross received</span>
@@ -444,7 +450,7 @@ function approvalBlockers({ windowShifts, shiftType }) {
 }
 
 function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs = {}, date, businessInfo = {}, logoUrl = '', printFnRef, onReady }) {
-  const { pumpGrades = [], dips = [], credits = [], onecards = [], discounts = [], deductions = {}, totals = {} } = summary;
+  const { pumpGrades = [], dips = [], credits = [], onecards = [], discounts = [], internals = [], rtts = [], deductions = {}, totals = {} } = summary;
 
   // Swap in the live typed amounts (if any) and recompute totals so the
   // panel updates as the operator types mobile/swipes/actual-cash per shift.
@@ -461,7 +467,9 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
   const creditTotal = Number(deductions.credit_total || 0);
   const onecardTotal = Number(deductions.onecard_total || 0);
   const discountTotal = Number(deductions.discount_total || 0);
-  const totalDeductions = mobileMoney + swipesAmt + otherAmt + creditTotal + onecardTotal + discountTotal;
+  const internalTotal = Number(deductions.internal_total || 0);
+  const rttTotal = Number(deductions.rtt_total || 0);
+  const totalDeductions = mobileMoney + swipesAmt + otherAmt + creditTotal + onecardTotal + discountTotal + internalTotal + rttTotal;
   const gross = Number(totals.gross || 0);
   const expectedCash = Math.max(0, gross - totalDeductions);
   const variance = Number((cashInHand - expectedCash).toFixed(2));
@@ -564,17 +572,19 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
       const credit    = Number(s.credit_total || 0) + Number(s.pos_credit || 0);
       const onecard   = Number(s.onecard_total || 0);
       const discount  = Number(s.discount_total || 0);
+      const internal  = Number(s.internal_total || 0);
+      const rtt       = Number(s.rtt_total || 0);
       const posMomo   = Number(s.pos_momo || 0);
       const posBank   = Number(s.pos_bank || 0);
       const mobile    = (ip.payment_mobile !== '' && ip.payment_mobile != null ? Number(ip.payment_mobile) : Number(s.payment_mobile || 0)) + posMomo;
       const swipes    = (ip.payment_swipes !== '' && ip.payment_swipes != null ? Number(ip.payment_swipes) : Number(s.payment_swipes || 0)) + posBank;
       const other     = ip.payment_other !== '' && ip.payment_other != null ? Number(ip.payment_other) : Number(s.payment_other || 0);
-      const nonCash   = mobile + swipes + other + credit + onecard + discount;
+      const nonCash   = mobile + swipes + other + credit + onecard + discount + internal + rtt;
       const expected  = Math.max(0, gr - nonCash);
       const counted   = ip.payment_cash !== '' && ip.payment_cash != null ? Number(ip.payment_cash) : Number(s.payment_cash || 0);
       const vari      = counted - expected;
       const vCls      = Math.abs(vari) < 0.5 ? 'vok' : (vari >= 0 ? 'vpos' : 'vneg');
-      return { s, gr, credit, onecard, discount, mobile, swipes, other, expected, counted, vari, vCls };
+      return { s, gr, credit, onecard, discount, internal, rtt, mobile, swipes, other, expected, counted, vari, vCls };
     };
 
     // The browser uses <title> as the default filename on "Save as PDF".
@@ -682,6 +692,7 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
           <thead><tr>
             <th>Shift</th><th>Attendant</th><th>Status</th>
             <th class="n">Gross</th><th class="n">Credit</th><th class="n">1Card</th><th class="n">Discount</th>
+            <th class="n">Internal</th><th class="n">RTT</th>
             <th class="n">Mobile</th><th class="n">Swipes</th>
             <th class="n">Expected</th><th class="n">Counted</th><th class="n">Variance</th>
           </tr></thead>
@@ -694,6 +705,8 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
               <td class="n">${x.credit > 0 ? fmtK(x.credit) : '—'}</td>
               <td class="n">${x.onecard > 0 ? fmtK(x.onecard) : '—'}</td>
               <td class="n">${x.discount > 0 ? fmtK(x.discount) : '—'}</td>
+              <td class="n">${x.internal > 0 ? fmtK(x.internal) : '—'}</td>
+              <td class="n">${x.rtt > 0 ? fmtK(x.rtt) : '—'}</td>
               <td class="n">${x.mobile > 0 ? fmtK(x.mobile) : '—'}</td>
               <td class="n">${x.swipes > 0 ? fmtK(x.swipes) : '—'}</td>
               <td class="n"><b>${fmtK(x.expected)}</b></td>
@@ -752,6 +765,8 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
           <tr><td>Credit tickets</td><td class="n">−${fmtK(creditTotal)}</td></tr>
           <tr><td>1Card tickets</td><td class="n">−${fmtK(onecardTotal)}</td></tr>
           <tr><td>Discounts given</td><td class="n">−${fmtK(discountTotal)}</td></tr>
+          <tr><td>Internal use</td><td class="n">−${fmtK(internalTotal)}</td></tr>
+          <tr><td>RTT (calibration)</td><td class="n">−${fmtK(rttTotal)}</td></tr>
           <tr><td>Mobile money</td><td class="n">−${fmtK(mobileMoney)}</td></tr>
           <tr><td>Swipes</td><td class="n">−${fmtK(swipesAmt)}</td></tr>
           <tr class="tot"><td>Cash that should be in hand</td><td class="n">${fmtK(expectedCash)}</td></tr>
@@ -1034,6 +1049,30 @@ function DaySummaryPanel({ summary, liveOverride, shiftFilter, rows = [], inputs
               {discounts.map((d, i) => (
                 <div key={i} style={{ ...line, paddingLeft: 10, fontSize: 12, color: '#475569' }}>
                   <span>{d.customer_name}</span>
+                  <span>{fmtK(d.total)}</span>
+                </div>
+              ))}
+            </>
+          )}
+
+          {internalTotal > 0 && (
+            <>
+              <div style={{ ...line, marginTop: 6, color: '#475569', fontWeight: 600 }}><span>Internal use</span><span>{fmtK(internalTotal)}</span></div>
+              {internals.map((d, i) => (
+                <div key={i} style={{ ...line, paddingLeft: 10, fontSize: 12, color: '#475569' }}>
+                  <span>{d.purpose || d.customer_name || 'Internal'}</span>
+                  <span>{fmtK(d.total)}</span>
+                </div>
+              ))}
+            </>
+          )}
+
+          {rttTotal > 0 && (
+            <>
+              <div style={{ ...line, marginTop: 6, color: '#475569', fontWeight: 600 }}><span>RTT (calibration)</span><span>{fmtK(rttTotal)}</span></div>
+              {rtts.map((d, i) => (
+                <div key={i} style={{ ...line, paddingLeft: 10, fontSize: 12, color: '#475569' }}>
+                  <span>{d.inspector_body || d.inspector_name || d.doc_ref || 'RTT'}</span>
                   <span>{fmtK(d.total)}</span>
                 </div>
               ))}
