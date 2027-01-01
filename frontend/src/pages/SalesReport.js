@@ -201,13 +201,17 @@ const SalesReport = () => {
     getSalesCashiers(null, dateFrom, dateTo)
       .then(r => setUsers(r.data || []))
       .catch(() => setUsers([]));
-    // 2027-01-01 — load shop shifts that overlap the chosen range so the
-    // picker shows every shift a cashier could have run. Silent on tenants
-    // that don't expose the endpoint (fuel-only).
-    listAllShopShifts({ from: dateFrom, to: dateTo })
+  }, [dateFrom, dateTo]);
+
+  // 2027-01-02 — load shop shifts ONCE on mount. Was tied to [dateFrom,
+  // dateTo] which added a needless /shop-shifts/all round-trip on every
+  // date-pill click, noticeably slowing the report. Shifts don't change
+  // during a browsing session; no need to refetch per date change.
+  useEffect(() => {
+    listAllShopShifts({})
       .then(r => setShiftsList(r.data?.shifts || []))
       .catch(() => setShiftsList([]));
-  }, [dateFrom, dateTo]);
+  }, []);
 
   // 2026-09-01 — was gated on activeTab === 'byItem'. Excel and CSV are now
   // by-item like the PDF, so the summary has to exist before the By Item tab

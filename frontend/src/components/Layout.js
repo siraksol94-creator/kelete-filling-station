@@ -445,12 +445,12 @@ const Layout = () => {
 
   const navigate = useNavigate();
   const location = useLocation();
-  // shopShift effect — refetch current shift whenever the route changes so
-  // an Open/Close/Save on Cash Report reflects immediately on the banner.
-  // 2027-01-01 — shop-only: skip the fetch on fuel tenants, no shop shifts
-  // there to surface. Also listens for kelete:shop-shift-changed so a
-  // save-on-same-page (which auto-closes the shift) updates the banner
-  // without waiting for a route change.
+  // shopShift effect — fetch once on mount and only refetch on the
+  // kelete:shop-shift-changed event (fired by Cash Report open/save).
+  // 2027-01-02 — used to refetch on every location.pathname change which
+  // added a needless /shop-shifts/current round-trip on every nav and
+  // was the main cause of the report pages feeling slow since the shift
+  // logic shipped.
   useEffect(() => {
     if (hq || businessType !== 'grocery') return undefined;
     let live = true;
@@ -465,7 +465,7 @@ const Layout = () => {
       live = false;
       window.removeEventListener('kelete:shop-shift-changed', refetch);
     };
-  }, [hq, businessType, location.pathname]);
+  }, [hq, businessType]);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showLangMenu, setShowLangMenu] = useState(false);
