@@ -9,7 +9,7 @@ import Portal from '../utils/Portal';
 import useModalScrollLock from '../utils/useModalScrollLock';
 import PaymentVoucherFormModal from '../components/PaymentVoucherFormModal';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
-import { getOpenCashDays, getPaymentVouchers, getSettings, createCashReceipt, updateCashReceipt, checkSalesCashReceipt, getSalesCashiers, getCurrencyExchangesNet, getCurrentFxRate, deleteCashReport, getExpenseRequests, getMissingCashReports, getCurrentShopShift, openShopShift } from '../services/api';
+import { getOpenCashDays, getPaymentVouchers, getSettings, createCashReceipt, updateCashReceipt, checkSalesCashReceipt, getSalesCashiers, getCurrencyExchangesNet, getCurrentFxRate, deleteCashReport, getExpenseRequests, getMissingCashReports, getCurrentShopShift, openShopShift, listAllShopShifts, reopenShopShift } from '../services/api';
 import CurrencyExchangePanel from '../components/CurrencyExchangePanel';
 import useDepositTarget from '../utils/useDepositTarget';
 import { PageHero, useDialog } from '../ux/ForecourtKit';
@@ -41,7 +41,8 @@ const getStatus = (diff) => {
 };
 
 const CashReport = () => {
-  const { user: authUser } = useAuth();
+  const { user: authUser, hasPermission } = useAuth();
+  const canReopenShift = hasPermission('ReopenShopShift');
   const { symbol: curSym, currencyMode, isLiquorStyle, methodShown, autoDeposit, businessType } = useCurrency();
   const isShopTenant = businessType === 'grocery';
   // 2026-09-11 — Auto deposit (System Settings): saving, editing or deleting
@@ -1277,6 +1278,42 @@ const CashReport = () => {
             )}
             {/* v1.10.9 — Admin-only delete of the saved snapshot. After delete,
                 the bottom per-currency cards fall back to live daily figures. */}
+            {!editMode && savedReportId && isShopTenant && canReopenShift && (
+              <button
+                className="btn"
+                onClick={async () => {
+                  try {
+                    const cid = selectedCashier ? parseInt(selectedCashier, 10) : authUser?.id;
+                    // Find the cashier's most recent closed shift on this date.
+                    const r = await listAllShopShifts({ from: date, to: date });
+                    const shifts = r.data?.shifts || [];
+                    const target = shifts.find(s =>
+                      Number(s.attendant_user_id) === Number(cid) && s.status === 'Closed'
+                    );
+                    if (!target) {
+                      await ui.alert({ title: 'No closed shift', text: 'No closed shift found for this cashier on this date.' });
+                      return;
+                    }
+                    const ok = await ui.confirm({
+                      title: `Reopen shift #${target.id}?`,
+                      text: 'The cashier will be able to keep selling under this shift. You can only reopen if the cashier has no other open shift.',
+                      okLabel: 'Reopen shift',
+                    });
+                    if (!ok) return;
+                    await reopenShopShift(target.id);
+                    try { window.dispatchEvent(new Event('kelete:shop-shift-changed')); } catch (_) {}
+                    await refreshShopShift();
+                    await ui.alert({ title: 'Shift reopened', text: `Shift #${target.id} is open again.` });
+                  } catch (e) {
+                    await ui.alert({ title: 'Could not reopen shift', text: e.response?.data?.error || e.message || 'Reopen failed' });
+                  }
+                }}
+                style={{ background: '#fff', color: '#166534', border: '1px solid #bbf7d0' }}
+                title="Reopen the cashier's closed shift for this day"
+              >
+                Reopen shift
+              </button>
+            )}
             {!editMode && savedReportId && (
               <button
                 className="btn"

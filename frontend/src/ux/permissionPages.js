@@ -69,6 +69,11 @@ export const PAGE_GROUPS = [
       { key: 'SalesReport',    label: 'Sales Report',                  context: 'branch' },
       { key: 'SalesInventory', label: 'Sales Inventory',               context: 'branch' },
       { key: 'CashReport',     label: 'Cash Report',                   context: 'branch' },
+      // 2027-01-02 — reopen a closed shop shift (e.g., cashier saved the
+      // Cash Report by mistake and wants to keep selling under the same
+      // shift). Separate grant because the default cashier should not
+      // have it; admin / manager do.
+      { key: 'ReopenShopShift', label: 'Reopen closed shop shift',      context: 'branch' },
       { key: 'SalesBinCard',   label: 'Sales Bin Card',                context: 'branch' },
       // 2026-09-03 — these two rendered off SalesReport / Inventory, so they
       // could not be granted or revoked on their own. Own keys now.

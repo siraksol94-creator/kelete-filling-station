@@ -779,6 +779,8 @@ export const openShopShift = () => api.post('/shop-shifts/open');
 export const closeShopShift = (id) => api.post(`/shop-shifts/${id}/close`);
 export const listMyShopShifts = () => api.get('/shop-shifts');
 export const listAllShopShifts = (params = {}) => api.get('/shop-shifts/all', { params });
+// 2027-01-02 — reopen a closed shop shift. Backend-gated by ReopenShopShift.
+export const reopenShopShift = (id) => api.post(`/shop-shifts/${id}/reopen`);
 
 // Users
 export const getUsers = () => api.get('/users');

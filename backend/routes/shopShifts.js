@@ -15,7 +15,7 @@
 
 const router = require('express').Router();
 const db = require('../config/database');
-const { auth } = require('../middleware/auth');
+const { auth, requirePagePerm } = require('../middleware/auth');
 
 function currentOpenFor(userId) {
   return db.prepare(
@@ -67,6 +67,44 @@ router.post('/:id/close', auth, (req, res) => {
 
   const updated = db.prepare('SELECT * FROM attendant_shifts WHERE id = ?').get(id);
   res.json({ shift: updated });
+});
+
+// ── POST /:id/reopen ──────────────────────────────────────────────────────
+// 2027-01-02 — reopen a Closed shop shift. Usually because the cashier saved
+// the Cash Report by mistake and wants to keep selling under the same shift.
+// Gated on the ReopenShopShift permission (typically admin / manager).
+// Guard: the shift's cashier must NOT already have another Open shop shift;
+// one open shift per cashier, ever.
+router.post('/:id/reopen', auth, requirePagePerm('ReopenShopShift'), (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const shift = db.prepare("SELECT * FROM attendant_shifts WHERE id = ? AND business_type = 'shop'").get(id);
+    if (!shift) return res.status(404).json({ error: 'shift not found' });
+    if (shift.status === 'Open') return res.status(409).json({ error: 'shift is already open' });
+
+    const conflict = db.prepare(
+      "SELECT id FROM attendant_shifts WHERE attendant_user_id = ? AND status = 'Open' AND business_type = 'shop' LIMIT 1"
+    ).get(shift.attendant_user_id);
+    if (conflict) {
+      return res.status(409).json({
+        error: `That cashier already has an open shop shift (#${conflict.id}). Close it before reopening a different one.`,
+        code: 'CASHIER_HAS_OPEN_SHIFT',
+      });
+    }
+
+    db.prepare(`
+      UPDATE attendant_shifts
+         SET status     = 'Open',
+             closed_at  = NULL,
+             closed_by  = NULL,
+             updated_at = datetime('now')
+       WHERE id = ?
+    `).run(id);
+    const updated = db.prepare('SELECT * FROM attendant_shifts WHERE id = ?').get(id);
+    res.json({ shift: updated });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 // ── GET / — this cashier's shifts, latest first ───────────────────────────
