@@ -201,6 +201,11 @@ router.get('/overview', hqAuth, requirePagePerm('HQOverview'), (req, res) => {
         // database without the column still loads (default: fuel station).
         const bt = String(tryGet(db, 'SELECT business_type FROM business_settings ORDER BY id ASC LIMIT 1')?.business_type || 'fuel').toLowerCase();
 
+        // UX-4 — fuel and shop takings, the week, and the forecourt. Pulled
+        // here up-front so fuel_stock_value can roll into stock_value below.
+        const bd = branchDayOrEmpty(db, todayPrefix);
+        const fuelStock = Number(bd.fuel_stock_value) || 0;
+
         branches.push({
           slug: t.slug,
           name: settings.business_name || t.business_name || t.slug,
@@ -211,11 +216,14 @@ router.get('/overview', hqAuth, requirePagePerm('HQOverview'), (req, res) => {
           mtd:   { revenue: salesMTD.revenue,   orders: salesMTD.orders },
           pending_payment:   pendingPayment,
           awaiting_dispatch: awaitingDispatch,
-          stock_value:       stockValue,
+          // Shop inventory at cost + fuel in tanks at cost. For a shop branch
+          // fuelStock is 0 (no tanks), so the number is shop-only; for a
+          // filling station it is the real stock value including the forecourt.
+          stock_value:       stockValue + fuelStock,
+          shop_stock_value:  stockValue,
           stock_low_count:   stockLowCount,
           ar_outstanding:    Math.max(0, arOutstanding),
-          // UX-4 — fuel and shop takings, the week, and the forecourt.
-          ...branchDayOrEmpty(db, todayPrefix),
+          ...bd,
         });
       } catch (e) {
         branches.push({ slug: t.slug, name: t.business_name || t.slug, error: e.message });
