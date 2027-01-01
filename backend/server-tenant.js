@@ -156,6 +156,7 @@ app.use('/api/pumps',            require('./routes/pumps'));
 app.use('/api/fleet-customers',  require('./routes/fleetCustomers'));
 app.use('/api/fuel-deliveries',  require('./routes/fuelDeliveries'));
 app.use('/api/attendant-shifts', require('./routes/attendantShifts'));
+app.use('/api/shop-shifts',      require('./routes/shopShifts'));
 app.use('/api/fuel-sales',       require('./routes/fuelSales'));
 
 app.get('/api/health', (req, res) => {

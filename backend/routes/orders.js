@@ -589,6 +589,21 @@ router.post('/', auth, async (req, res) => {
         req._shopOpenDay = require('../config/businessTime').businessDate();
       } catch (_) { req._shopOpenDay = null; }
     }
+    // 2027-01-01 — shop-shift gate. Every shop sale must sit under an open
+    // shop shift on the signed-in cashier. Same DAY/NIGHT model as fuel;
+    // the Cash Report page is where shifts are opened and closed.
+    if (isShop && req.headers['x-skip-shift-gate'] !== '1' && !(req.body && req.body.sale_date)) {
+      const shopShift = db.prepare(
+        "SELECT id, shift_date FROM attendant_shifts WHERE attendant_user_id = ? AND status = 'Open' AND business_type = 'shop' ORDER BY id DESC LIMIT 1"
+      ).get(req.user.id);
+      if (!shopShift) {
+        return res.status(400).json({
+          error: 'Open your shift on Cash Report first. No shift, no sale.',
+          code: 'NO_OPEN_SHOP_SHIFT',
+        });
+      }
+      req._keleteShiftId = shopShift.id;
+    }
     if (req.headers['x-skip-shift-gate'] !== '1' && !isShop) {
       // 2026-12-23 — when the till is being run by a branch manager / admin
       // who is not the attendant, the client (fuel POS) sends body.shift_id

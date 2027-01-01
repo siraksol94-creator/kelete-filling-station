@@ -827,4 +827,22 @@ module.exports = [
       if (!cols.includes('doc_ref'))        db.exec('ALTER TABLE shift_credit_sales ADD COLUMN doc_ref TEXT');
     },
   },
+  {
+    version: 38,
+    name: 'attendant_shifts_business_type',
+    // 2027-01-01 — extend attendant_shifts to cover shop tills.
+    //   business_type = 'fuel' (default, existing rows unchanged) | 'shop'
+    // A shop shift has no nozzle readings, no dips and no fuel credit-sale
+    // tickets — just opened_at / closed_at / shift_type (DAY/NIGHT) and the
+    // cash count entered at close. Expected cash is computed from orders
+    // rung against the shift_id in that window.
+    up(db) {
+      const cols = db.prepare('PRAGMA table_info(attendant_shifts)').all().map((c) => c.name);
+      if (cols.length === 0) return;
+      if (!cols.includes('business_type')) {
+        db.exec("ALTER TABLE attendant_shifts ADD COLUMN business_type TEXT NOT NULL DEFAULT 'fuel'");
+      }
+      db.exec('CREATE INDEX IF NOT EXISTS idx_attendant_shifts_business_user_status ON attendant_shifts (business_type, attendant_user_id, status)');
+    },
+  },
 ];
