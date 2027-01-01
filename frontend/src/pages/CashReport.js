@@ -1047,27 +1047,27 @@ const CashReport = () => {
       {dialog}
       {/* ── Page Header ─────────────────────────────────────────── */}
       <div className="no-print">
-        <PageHero icon={<FiSave />} title={t('cashReport')} subtitle={t('cashReportSubtitle')}
-          actions={<button type="button" className="k-fc-btn-hero" onClick={openPrintPreview}><FiPrinter size={15} /> {t('print')}</button>} />
-
-        {/* ── Shop shift banner (2027-01-01) ─────────────────────────
-             Cashiers must open a shift here before they can sell on
-             POS. NO_OPEN_SHOP_SHIFT on the backend enforces it. */}
-        {/* When no shift is open, the Cash Report still works (for viewing
-            past reports) but prompts the cashier to open one. When a shift
-            IS open the global banner in Layout already says so, so there
-            is nothing to repeat here. Saving a Cash Report auto-closes
+        {/* 2027-01-01 — Open Shift sits next to Print in the orange hero when
+            no shift is open, so the "no shift" note does not eat a whole row
+            above the totals. The global shift banner in Layout already tells
+            the cashier when one IS open. Saving a Cash Report auto-closes
             whichever shift the cashier currently has open. */}
-        {!shopShift && (
-          <div role="status" style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', fontSize: 13, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, justifyContent: 'space-between' }}>
-            <span><b>No shift open.</b> Open a shift to start ringing sales.</span>
-            <button type="button" className="k-fc-btn-hero"
-              onClick={doOpenShift}
-              disabled={shiftBusy}>
-              {shiftBusy ? 'Opening…' : 'Open Shift'}
-            </button>
-          </div>
-        )}
+        <PageHero icon={<FiSave />} title={t('cashReport')} subtitle={t('cashReportSubtitle')}
+          actions={
+            <>
+              {!shopShift && (
+                <button type="button" className="k-fc-btn-hero"
+                  onClick={doOpenShift}
+                  disabled={shiftBusy}
+                  style={{ marginRight: 8 }}>
+                  {shiftBusy ? 'Opening…' : 'Open Shift'}
+                </button>
+              )}
+              <button type="button" className="k-fc-btn-hero" onClick={openPrintPreview}>
+                <FiPrinter size={15} /> {t('print')}
+              </button>
+            </>
+          } />
         {shiftMsg && (
           <div role={shiftMsg.kind === 'err' ? 'alert' : 'status'}
             style={{ margin: '0 0 12px', padding: '8px 12px', borderRadius: 8, fontSize: 12.5,
