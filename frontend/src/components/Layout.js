@@ -802,8 +802,9 @@ const Layout = () => {
       '/hr': 'HR & Payroll',
       // UX-6 — pages that showed "Dashboard" as their title.
       '/fuel/shifts': 'Attendant Shifts', '/fuel/credit-sales': 'Credit Sales', '/fuel/onecard-sales': '1Card Sales',
-      '/fuel/cash-report': 'Fuel Cash Report', '/fuel/deliveries': 'Fuel Deliveries', '/fuel/tanks': 'Tanks',
-      '/fuel/tank-dips': 'Tanks', '/fuel/tank-ledger': 'Tanks', '/fuel/pumps': 'Pumps & Nozzles', '/fuel/grades': 'Fuel Grades',
+      '/fuel/cash-report': 'Fuel Cash Report', '/fuel/deliveries': 'Fuel Deliveries', '/fuel/tanks': 'Tanks Setup',
+      '/fuel/tank-dips': 'Tank Dips', '/fuel/tank-ledger': 'Tank Ledger', '/fuel/bin-card': 'Fuel Bin Card',
+      '/fuel/pumps': 'Pumps & Nozzles', '/fuel/grades': 'Fuel Grades',
       '/fuel/fleet': 'Fleet Customers',
       '/stock/quick-price': 'Quick Price', '/stock/opening-balance': 'Opening Balance', '/stock/branch-prices': 'Branch Prices',
       '/stock/empty-returns': 'Empty Vouchers', '/stock/reconciliation': 'Stock Reconciliation', '/stock/bin-card': t('binCard'),
@@ -912,9 +913,14 @@ const Layout = () => {
                     <FiClipboard className="nav-icon" /> <span>Attendant Shifts</span>
                   </div>
                   )}
-                  {!hq && hasPageAccess('FuelCredit') && (
+                  {!hq && hasPageAccess('CreditSales') && (
                   <div className={`nav-item ${isActive('/fuel/credit-sales') ? 'active' : ''}`} onClick={() => navigate('/fuel/credit-sales')}>
                     <FiCreditCard className="nav-icon" /> <span>Credit Sales</span>
+                  </div>
+                  )}
+                  {!hq && hasPageAccess('FleetCustomers') && (
+                  <div className={`nav-item ${isActive('/fuel/fleet') ? 'active' : ''}`} onClick={() => navigate('/fuel/fleet')}>
+                    <FiUsers className="nav-icon" /> <span>Fleet Customers</span>
                   </div>
                   )}
                   {!hq && hasPageAccess('FuelCard') && (
@@ -933,9 +939,24 @@ const Layout = () => {
                     {badges.fuel_deliveries_pending > 0 && <SidebarBadge n={badges.fuel_deliveries_pending} />}
                   </div>
                   )}
-                  {!hq && hasPageAccess('FuelTanks') && (
-                  <div className={`nav-item ${isActive('/fuel/tanks') || isActive('/fuel/tank-dips') ? 'active' : ''}`} onClick={() => navigate('/fuel/tanks')}>
-                    <FiHardDrive className="nav-icon" /> <span>Tanks</span>
+                  {!hq && hasPageAccess('TankDips') && (
+                  <div className={`nav-item ${isActive('/fuel/tank-dips') ? 'active' : ''}`} onClick={() => navigate('/fuel/tank-dips')}>
+                    <FiHardDrive className="nav-icon" /> <span>Tank Dips</span>
+                  </div>
+                  )}
+                  {!hq && hasPageAccess('TankLedger') && (
+                  <div className={`nav-item ${isActive('/fuel/tank-ledger') ? 'active' : ''}`} onClick={() => navigate('/fuel/tank-ledger')}>
+                    <FiHardDrive className="nav-icon" /> <span>Tank Ledger</span>
+                  </div>
+                  )}
+                  {!hq && hasPageAccess('FuelBinCard') && (
+                  <div className={`nav-item ${isActive('/fuel/bin-card') ? 'active' : ''}`} onClick={() => navigate('/fuel/bin-card')}>
+                    <FiHardDrive className="nav-icon" /> <span>Fuel Bin Card</span>
+                  </div>
+                  )}
+                  {!hq && hasPageAccess('TankConfig') && (
+                  <div className={`nav-item ${isActive('/fuel/tanks') ? 'active' : ''}`} onClick={() => navigate('/fuel/tanks')}>
+                    <FiHardDrive className="nav-icon" /> <span>Tanks Setup</span>
                   </div>
                   )}
                   {!hq && ['Administrator', 'Manager', 'Supervisor'].includes(user?.role) && hasPageAccess('FuelPumps') && (

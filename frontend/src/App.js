@@ -175,10 +175,14 @@ const CUSTOM_PRIORITY = [
   { page: 'POS',              path: '/pos' },
   // A fuel attendant (no till) starts on the first fuel page they have.
   { page: 'FuelShifts',       path: '/fuel/shifts' },
-  { page: 'FuelCredit',       path: '/fuel/credit-sales' },
+  { page: 'CreditSales',      path: '/fuel/credit-sales' },
+  { page: 'FleetCustomers',   path: '/fuel/fleet' },
   { page: 'FuelCard',         path: '/fuel/onecard-sales' },
   { page: 'FuelCashReport',   path: '/fuel/cash-report' },
-  { page: 'FuelTanks',        path: '/fuel/tanks' },
+  { page: 'TankDips',         path: '/fuel/tank-dips' },
+  { page: 'TankLedger',       path: '/fuel/tank-ledger' },
+  { page: 'FuelBinCard',      path: '/fuel/bin-card' },
+  { page: 'TankConfig',       path: '/fuel/tanks' },
   { page: 'SalesReport',      path: '/pos/sales-report' },
   { page: 'SalesInventory',   path: '/pos/sales-inventory' },
   { page: 'SalesStockCard',   path: '/pos/sales-stock-card' },
@@ -477,23 +481,23 @@ function AppRoutes() {
             Permissions; Administrators have them all): a shop cashier without one never sees it.
             The rights are written out in full so ops/permissions/build-matrix.js reads them. */}
         <Route path="fuel/shifts"        element={<PermRoute perms={['FuelShifts', 'FuelShifts:View', 'FuelShifts:Add', 'FuelShifts:Edit', 'FuelShifts:Delete']}><AttendantShifts /></PermRoute>} />
-        <Route path="fuel/credit-sales"  element={<PermRoute perms={['FuelCredit', 'FuelCredit:View', 'FuelCredit:Add', 'FuelCredit:Edit', 'FuelCredit:Delete']}><CreditSales /></PermRoute>} />
+        <Route path="fuel/credit-sales"  element={<PermRoute perms={['CreditSales', 'CreditSales:View', 'CreditSales:Add', 'CreditSales:Edit', 'CreditSales:Delete']}><CreditSales /></PermRoute>} />
         <Route path="fuel/onecard-sales" element={<PermRoute perms={['FuelCard', 'FuelCard:View', 'FuelCard:Add', 'FuelCard:Edit', 'FuelCard:Delete']}><OneCardSales /></PermRoute>} />
         <Route path="fuel/cash-report"   element={<PermRoute perms={['FuelCashReport', 'FuelCashReport:View', 'FuelCashReport:Add', 'FuelCashReport:Edit', 'FuelCashReport:Delete']}><FuelCashReport /></PermRoute>} />
         {/* Tank Dips and Tank Ledger URLs are bookmarkable but render
             the Tanks page (which detects the path and opens the right tab). */}
-        <Route path="fuel/tank-dips"     element={<PermRoute perms={['FuelTanks', 'FuelTanks:View', 'FuelTanks:Add', 'FuelTanks:Edit', 'FuelTanks:Delete']}><Tanks /></PermRoute>} />
-        <Route path="fuel/tank-ledger"   element={<PermRoute perms={['FuelTanks', 'FuelTanks:View', 'FuelTanks:Add', 'FuelTanks:Edit', 'FuelTanks:Delete']}><Tanks /></PermRoute>} />
-        <Route path="fuel/bin-card"      element={<PermRoute perms={['FuelTanks', 'FuelTanks:View', 'FuelTanks:Add', 'FuelTanks:Edit', 'FuelTanks:Delete']}><Tanks /></PermRoute>} />
+        <Route path="fuel/tank-dips"     element={<PermRoute perms={['TankDips', 'TankDips:View', 'TankDips:Add', 'TankDips:Edit', 'TankDips:Delete']}><Tanks /></PermRoute>} />
+        <Route path="fuel/tank-ledger"   element={<PermRoute perms={['TankLedger', 'TankLedger:View', 'TankLedger:Add', 'TankLedger:Edit', 'TankLedger:Delete']}><Tanks /></PermRoute>} />
+        <Route path="fuel/bin-card"      element={<PermRoute perms={['FuelBinCard', 'FuelBinCard:View', 'FuelBinCard:Add', 'FuelBinCard:Edit', 'FuelBinCard:Delete']}><Tanks /></PermRoute>} />
         {/* Fuel Station access (decision 2026-11-18): deliveries for Managers / Supervisors /
             Administrators; prices (grades) for Administrators; Pumps & Nozzles opens for
             Managers / Supervisors in meter-correction-only mode (set-up is Administrator-only).
             Tanks: tank management for Administrators only (dips and ledger as before). */}
         <Route path="fuel/deliveries"    element={<PermRoute perms={['FuelDeliveries', 'FuelDeliveries:View', 'FuelDeliveries:Add', 'FuelDeliveries:Edit', 'FuelDeliveries:Delete']}><RoleRoute roles={SUPERVISOR_ROLES}><FuelDeliveries /></RoleRoute></PermRoute>} />
-        <Route path="fuel/tanks"         element={<PermRoute perms={['FuelTanks', 'FuelTanks:View', 'FuelTanks:Add', 'FuelTanks:Edit', 'FuelTanks:Delete']}><Tanks /></PermRoute>} />
+        <Route path="fuel/tanks"         element={<PermRoute perms={['TankConfig', 'TankConfig:View', 'TankConfig:Add', 'TankConfig:Edit', 'TankConfig:Delete']}><Tanks /></PermRoute>} />
         <Route path="fuel/pumps"         element={<PermRoute perms={['FuelPumps', 'FuelPumps:View', 'FuelPumps:Add', 'FuelPumps:Edit', 'FuelPumps:Delete']}><RoleRoute roles={SUPERVISOR_ROLES}><PumpsNozzles /></RoleRoute></PermRoute>} />
         <Route path="fuel/grades"        element={<PermRoute adminOnly><FuelGrades /></PermRoute>} />   {/* prices: Administrators only (they have every right) */}
-        <Route path="fuel/fleet"         element={<PermRoute perms={['FuelCredit', 'FuelCredit:View', 'FuelCredit:Add', 'FuelCredit:Edit', 'FuelCredit:Delete']}><FleetCustomers /></PermRoute>} />
+        <Route path="fuel/fleet"         element={<PermRoute perms={['FleetCustomers', 'FleetCustomers:View', 'FleetCustomers:Add', 'FleetCustomers:Edit', 'FleetCustomers:Delete']}><FleetCustomers /></PermRoute>} />
         <Route path="no-access" element={
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '60vh', color: '#64748b', textAlign: 'center' }}>
             <div style={{ fontSize: 48, marginBottom: 16 }}>🔒</div>

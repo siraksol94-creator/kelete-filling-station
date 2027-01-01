@@ -5,11 +5,15 @@
   "POS": "POS",
   "Fuel": "Fuel",
   "FuelShifts": "Fuel",
-  "FuelCredit": "Fuel",
+  "CreditSales": "Fuel",
+  "FleetCustomers": "Fuel",
   "FuelCard": "Fuel",
   "FuelCashReport": "Fuel",
   "FuelDeliveries": "Fuel",
-  "FuelTanks": "Fuel",
+  "TankDips": "Fuel",
+  "TankLedger": "Fuel",
+  "FuelBinCard": "Fuel",
+  "TankConfig": "Fuel",
   "FuelPumps": "Fuel",
   "SalesReport": "Sales",
   "SalesInventory": "Sales",
@@ -46,7 +50,7 @@
   "EmptyVouchers": "GRN",
   "StockReconciliation": "Stock"
  },
- "endpoint_count": 519,
+ "endpoint_count": 520,
  "endpoints": [
   {
    "method": "GET",
@@ -351,16 +355,16 @@
    "method": "POST",
    "path": "/attendant-shifts/:p/credit-sales",
    "perms": [
+    "CreditSales",
+    "CreditSales:Add",
+    "CreditSales:Delete",
+    "CreditSales:Edit",
+    "CreditSales:View",
     "FuelCard",
     "FuelCard:Add",
     "FuelCard:Delete",
     "FuelCard:Edit",
     "FuelCard:View",
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View",
     "FuelShifts",
     "FuelShifts:Add",
     "FuelShifts:Delete",
@@ -433,16 +437,16 @@
    "method": "GET",
    "path": "/attendant-shifts/all-tickets",
    "perms": [
+    "CreditSales",
+    "CreditSales:Add",
+    "CreditSales:Delete",
+    "CreditSales:Edit",
+    "CreditSales:View",
     "FuelCard",
     "FuelCard:Add",
     "FuelCard:Delete",
     "FuelCard:Edit",
-    "FuelCard:View",
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View"
+    "FuelCard:View"
    ],
    "screens": [
     "fuel/credit-sales",
@@ -453,16 +457,16 @@
    "method": "DELETE",
    "path": "/attendant-shifts/credit-sales/:p",
    "perms": [
+    "CreditSales",
+    "CreditSales:Add",
+    "CreditSales:Delete",
+    "CreditSales:Edit",
+    "CreditSales:View",
     "FuelCard",
     "FuelCard:Add",
     "FuelCard:Delete",
     "FuelCard:Edit",
-    "FuelCard:View",
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View"
+    "FuelCard:View"
    ],
    "screens": [
     "fuel/credit-sales",
@@ -529,6 +533,11 @@
    "method": "GET",
    "path": "/attendant-shifts",
    "perms": [
+    "CreditSales",
+    "CreditSales:Add",
+    "CreditSales:Delete",
+    "CreditSales:Edit",
+    "CreditSales:View",
     "FuelCard",
     "FuelCard:Add",
     "FuelCard:Delete",
@@ -539,11 +548,6 @@
     "FuelCashReport:Delete",
     "FuelCashReport:Edit",
     "FuelCashReport:View",
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View",
     "FuelShifts",
     "FuelShifts:Add",
     "FuelShifts:Delete",
@@ -778,6 +782,11 @@
     "DividendAccount:Delete",
     "DividendAccount:Edit",
     "DividendAccount:View",
+    "FuelBinCard",
+    "FuelBinCard:Add",
+    "FuelBinCard:Delete",
+    "FuelBinCard:Edit",
+    "FuelBinCard:View",
     "GRN",
     "GRN:Add",
     "GRN:Delete",
@@ -827,7 +836,22 @@
     "Suppliers:Add",
     "Suppliers:Delete",
     "Suppliers:Edit",
-    "Suppliers:View"
+    "Suppliers:View",
+    "TankConfig",
+    "TankConfig:Add",
+    "TankConfig:Delete",
+    "TankConfig:Edit",
+    "TankConfig:View",
+    "TankDips",
+    "TankDips:Add",
+    "TankDips:Delete",
+    "TankDips:Edit",
+    "TankDips:View",
+    "TankLedger",
+    "TankLedger:Add",
+    "TankLedger:Delete",
+    "TankLedger:Edit",
+    "TankLedger:View"
    ],
    "allAccess": true,
    "screens": [
@@ -842,6 +866,10 @@
     "accounting/loans",
     "accounting/payment-vouchers",
     "accounting/shareholders",
+    "fuel/bin-card",
+    "fuel/tank-dips",
+    "fuel/tank-ledger",
+    "fuel/tanks",
     "pos/cash-report",
     "pos/sales-report",
     "settings/system",
@@ -1466,6 +1494,11 @@
     "Items:Delete",
     "Items:Edit",
     "Items:View",
+    "POS",
+    "POS:Add",
+    "POS:Delete",
+    "POS:Edit",
+    "POS:View",
     "Reports",
     "SIV",
     "SIV:Add",
@@ -1488,6 +1521,7 @@
     "Stock"
    ],
    "screens": [
+    "pos",
     "pos/sales-inventory",
     "pos/sales-report",
     "pos/sales-stock-card",
@@ -2392,11 +2426,11 @@
    "method": "POST",
    "path": "/fleet-customers/:p/vehicles",
    "perms": [
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View"
+    "FleetCustomers",
+    "FleetCustomers:Add",
+    "FleetCustomers:Delete",
+    "FleetCustomers:Edit",
+    "FleetCustomers:View"
    ],
    "screens": [
     "fuel/fleet"
@@ -2406,11 +2440,11 @@
    "method": "DELETE",
    "path": "/fleet-customers/:p",
    "perms": [
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View"
+    "FleetCustomers",
+    "FleetCustomers:Add",
+    "FleetCustomers:Delete",
+    "FleetCustomers:Edit",
+    "FleetCustomers:View"
    ],
    "screens": [
     "fuel/fleet"
@@ -2420,11 +2454,11 @@
    "method": "GET",
    "path": "/fleet-customers/:p",
    "perms": [
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View"
+    "FleetCustomers",
+    "FleetCustomers:Add",
+    "FleetCustomers:Delete",
+    "FleetCustomers:Edit",
+    "FleetCustomers:View"
    ],
    "screens": [
     "fuel/fleet"
@@ -2434,11 +2468,11 @@
    "method": "PUT",
    "path": "/fleet-customers/:p",
    "perms": [
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View"
+    "FleetCustomers",
+    "FleetCustomers:Add",
+    "FleetCustomers:Delete",
+    "FleetCustomers:Edit",
+    "FleetCustomers:View"
    ],
    "screens": [
     "fuel/fleet"
@@ -2448,11 +2482,11 @@
    "method": "POST",
    "path": "/fleet-customers/merge/apply",
    "perms": [
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View"
+    "FleetCustomers",
+    "FleetCustomers:Add",
+    "FleetCustomers:Delete",
+    "FleetCustomers:Edit",
+    "FleetCustomers:View"
    ],
    "screens": [
     "fuel/fleet"
@@ -2462,11 +2496,11 @@
    "method": "GET",
    "path": "/fleet-customers/merge/log",
    "perms": [
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View"
+    "FleetCustomers",
+    "FleetCustomers:Add",
+    "FleetCustomers:Delete",
+    "FleetCustomers:Edit",
+    "FleetCustomers:View"
    ],
    "screens": [
     "fuel/fleet"
@@ -2476,11 +2510,11 @@
    "method": "GET",
    "path": "/fleet-customers/merge/plan",
    "perms": [
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View"
+    "FleetCustomers",
+    "FleetCustomers:Add",
+    "FleetCustomers:Delete",
+    "FleetCustomers:Edit",
+    "FleetCustomers:View"
    ],
    "screens": [
     "fuel/fleet"
@@ -2490,11 +2524,11 @@
    "method": "POST",
    "path": "/fleet-customers/merge/undo",
    "perms": [
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View"
+    "FleetCustomers",
+    "FleetCustomers:Add",
+    "FleetCustomers:Delete",
+    "FleetCustomers:Edit",
+    "FleetCustomers:View"
    ],
    "screens": [
     "fuel/fleet"
@@ -2504,11 +2538,11 @@
    "method": "DELETE",
    "path": "/fleet-customers/vehicles/:p",
    "perms": [
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View"
+    "FleetCustomers",
+    "FleetCustomers:Add",
+    "FleetCustomers:Delete",
+    "FleetCustomers:Edit",
+    "FleetCustomers:View"
    ],
    "screens": [
     "fuel/fleet"
@@ -2518,11 +2552,11 @@
    "method": "PUT",
    "path": "/fleet-customers/vehicles/:p",
    "perms": [
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View"
+    "FleetCustomers",
+    "FleetCustomers:Add",
+    "FleetCustomers:Delete",
+    "FleetCustomers:Edit",
+    "FleetCustomers:View"
    ],
    "screens": [
     "fuel/fleet"
@@ -2532,11 +2566,11 @@
    "method": "GET",
    "path": "/fleet-customers",
    "perms": [
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View"
+    "FleetCustomers",
+    "FleetCustomers:Add",
+    "FleetCustomers:Delete",
+    "FleetCustomers:Edit",
+    "FleetCustomers:View"
    ],
    "screens": [
     "fuel/fleet"
@@ -2546,11 +2580,11 @@
    "method": "POST",
    "path": "/fleet-customers",
    "perms": [
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View"
+    "FleetCustomers",
+    "FleetCustomers:Add",
+    "FleetCustomers:Delete",
+    "FleetCustomers:Edit",
+    "FleetCustomers:View"
    ],
    "screens": [
     "fuel/fleet"
@@ -2632,16 +2666,16 @@
    "method": "GET",
    "path": "/fuel-grades",
    "perms": [
+    "FuelBinCard",
+    "FuelBinCard:Add",
+    "FuelBinCard:Delete",
+    "FuelBinCard:Edit",
+    "FuelBinCard:View",
     "FuelDeliveries",
     "FuelDeliveries:Add",
     "FuelDeliveries:Delete",
     "FuelDeliveries:Edit",
     "FuelDeliveries:View",
-    "FuelTanks",
-    "FuelTanks:Add",
-    "FuelTanks:Delete",
-    "FuelTanks:Edit",
-    "FuelTanks:View",
     "GRN",
     "IncomingStock:Add",
     "IncomingStock:Delete",
@@ -2649,7 +2683,22 @@
     "IncomingStock:View",
     "Inventory:View",
     "SIV",
-    "Stock"
+    "Stock",
+    "TankConfig",
+    "TankConfig:Add",
+    "TankConfig:Delete",
+    "TankConfig:Edit",
+    "TankConfig:View",
+    "TankDips",
+    "TankDips:Add",
+    "TankDips:Delete",
+    "TankDips:Edit",
+    "TankDips:View",
+    "TankLedger",
+    "TankLedger:Add",
+    "TankLedger:Delete",
+    "TankLedger:Edit",
+    "TankLedger:View"
    ],
    "screens": [
     "fuel/bin-card",
@@ -5812,6 +5861,11 @@
     "Items:Delete",
     "Items:Edit",
     "Items:View",
+    "POS",
+    "POS:Add",
+    "POS:Delete",
+    "POS:Edit",
+    "POS:View",
     "Reports",
     "SIV",
     "SIV:Add",
@@ -5834,6 +5888,7 @@
     "Stock"
    ],
    "screens": [
+    "pos",
     "pos/sales-inventory",
     "pos/sales-report",
     "pos/sales-stock-card",
@@ -6860,16 +6915,16 @@
    "method": "GET",
    "path": "/pumps/nozzles/list",
    "perms": [
+    "CreditSales",
+    "CreditSales:Add",
+    "CreditSales:Delete",
+    "CreditSales:Edit",
+    "CreditSales:View",
     "FuelCard",
     "FuelCard:Add",
     "FuelCard:Delete",
     "FuelCard:Edit",
     "FuelCard:View",
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View",
     "FuelShifts",
     "FuelShifts:Add",
     "FuelShifts:Delete",
@@ -7929,6 +7984,14 @@
    ]
   },
   {
+   "method": "GET",
+   "path": "/system/audit-log",
+   "admin": true,
+   "screens": [
+    "settings/audit-log"
+   ]
+  },
+  {
    "method": "POST",
    "path": "/system/backup",
    "admin": true,
@@ -7956,11 +8019,26 @@
    "method": "GET",
    "path": "/tank-dips",
    "perms": [
-    "FuelTanks",
-    "FuelTanks:Add",
-    "FuelTanks:Delete",
-    "FuelTanks:Edit",
-    "FuelTanks:View"
+    "FuelBinCard",
+    "FuelBinCard:Add",
+    "FuelBinCard:Delete",
+    "FuelBinCard:Edit",
+    "FuelBinCard:View",
+    "TankConfig",
+    "TankConfig:Add",
+    "TankConfig:Delete",
+    "TankConfig:Edit",
+    "TankConfig:View",
+    "TankDips",
+    "TankDips:Add",
+    "TankDips:Delete",
+    "TankDips:Edit",
+    "TankDips:View",
+    "TankLedger",
+    "TankLedger:Add",
+    "TankLedger:Delete",
+    "TankLedger:Edit",
+    "TankLedger:View"
    ],
    "screens": [
     "fuel/bin-card",
@@ -7973,11 +8051,26 @@
    "method": "POST",
    "path": "/tank-dips",
    "perms": [
-    "FuelTanks",
-    "FuelTanks:Add",
-    "FuelTanks:Delete",
-    "FuelTanks:Edit",
-    "FuelTanks:View"
+    "FuelBinCard",
+    "FuelBinCard:Add",
+    "FuelBinCard:Delete",
+    "FuelBinCard:Edit",
+    "FuelBinCard:View",
+    "TankConfig",
+    "TankConfig:Add",
+    "TankConfig:Delete",
+    "TankConfig:Edit",
+    "TankConfig:View",
+    "TankDips",
+    "TankDips:Add",
+    "TankDips:Delete",
+    "TankDips:Edit",
+    "TankDips:View",
+    "TankLedger",
+    "TankLedger:Add",
+    "TankLedger:Delete",
+    "TankLedger:Edit",
+    "TankLedger:View"
    ],
    "screens": [
     "fuel/bin-card",
@@ -7990,11 +8083,26 @@
    "method": "GET",
    "path": "/tanks/:p/bin-card",
    "perms": [
-    "FuelTanks",
-    "FuelTanks:Add",
-    "FuelTanks:Delete",
-    "FuelTanks:Edit",
-    "FuelTanks:View"
+    "FuelBinCard",
+    "FuelBinCard:Add",
+    "FuelBinCard:Delete",
+    "FuelBinCard:Edit",
+    "FuelBinCard:View",
+    "TankConfig",
+    "TankConfig:Add",
+    "TankConfig:Delete",
+    "TankConfig:Edit",
+    "TankConfig:View",
+    "TankDips",
+    "TankDips:Add",
+    "TankDips:Delete",
+    "TankDips:Edit",
+    "TankDips:View",
+    "TankLedger",
+    "TankLedger:Add",
+    "TankLedger:Delete",
+    "TankLedger:Edit",
+    "TankLedger:View"
    ],
    "screens": [
     "fuel/bin-card",
@@ -8007,11 +8115,26 @@
    "method": "DELETE",
    "path": "/tanks/:p",
    "perms": [
-    "FuelTanks",
-    "FuelTanks:Add",
-    "FuelTanks:Delete",
-    "FuelTanks:Edit",
-    "FuelTanks:View"
+    "FuelBinCard",
+    "FuelBinCard:Add",
+    "FuelBinCard:Delete",
+    "FuelBinCard:Edit",
+    "FuelBinCard:View",
+    "TankConfig",
+    "TankConfig:Add",
+    "TankConfig:Delete",
+    "TankConfig:Edit",
+    "TankConfig:View",
+    "TankDips",
+    "TankDips:Add",
+    "TankDips:Delete",
+    "TankDips:Edit",
+    "TankDips:View",
+    "TankLedger",
+    "TankLedger:Add",
+    "TankLedger:Delete",
+    "TankLedger:Edit",
+    "TankLedger:View"
    ],
    "screens": [
     "fuel/bin-card",
@@ -8024,11 +8147,26 @@
    "method": "PUT",
    "path": "/tanks/:p",
    "perms": [
-    "FuelTanks",
-    "FuelTanks:Add",
-    "FuelTanks:Delete",
-    "FuelTanks:Edit",
-    "FuelTanks:View"
+    "FuelBinCard",
+    "FuelBinCard:Add",
+    "FuelBinCard:Delete",
+    "FuelBinCard:Edit",
+    "FuelBinCard:View",
+    "TankConfig",
+    "TankConfig:Add",
+    "TankConfig:Delete",
+    "TankConfig:Edit",
+    "TankConfig:View",
+    "TankDips",
+    "TankDips:Add",
+    "TankDips:Delete",
+    "TankDips:Edit",
+    "TankDips:View",
+    "TankLedger",
+    "TankLedger:Add",
+    "TankLedger:Delete",
+    "TankLedger:Edit",
+    "TankLedger:View"
    ],
    "screens": [
     "fuel/bin-card",
@@ -8041,11 +8179,26 @@
    "method": "GET",
    "path": "/tanks/bin-card",
    "perms": [
-    "FuelTanks",
-    "FuelTanks:Add",
-    "FuelTanks:Delete",
-    "FuelTanks:Edit",
-    "FuelTanks:View"
+    "FuelBinCard",
+    "FuelBinCard:Add",
+    "FuelBinCard:Delete",
+    "FuelBinCard:Edit",
+    "FuelBinCard:View",
+    "TankConfig",
+    "TankConfig:Add",
+    "TankConfig:Delete",
+    "TankConfig:Edit",
+    "TankConfig:View",
+    "TankDips",
+    "TankDips:Add",
+    "TankDips:Delete",
+    "TankDips:Edit",
+    "TankDips:View",
+    "TankLedger",
+    "TankLedger:Add",
+    "TankLedger:Delete",
+    "TankLedger:Edit",
+    "TankLedger:View"
    ],
    "screens": [
     "fuel/bin-card",
@@ -8058,11 +8211,26 @@
    "method": "GET",
    "path": "/tanks/group/:p/bin-card",
    "perms": [
-    "FuelTanks",
-    "FuelTanks:Add",
-    "FuelTanks:Delete",
-    "FuelTanks:Edit",
-    "FuelTanks:View"
+    "FuelBinCard",
+    "FuelBinCard:Add",
+    "FuelBinCard:Delete",
+    "FuelBinCard:Edit",
+    "FuelBinCard:View",
+    "TankConfig",
+    "TankConfig:Add",
+    "TankConfig:Delete",
+    "TankConfig:Edit",
+    "TankConfig:View",
+    "TankDips",
+    "TankDips:Add",
+    "TankDips:Delete",
+    "TankDips:Edit",
+    "TankDips:View",
+    "TankLedger",
+    "TankLedger:Add",
+    "TankLedger:Delete",
+    "TankLedger:Edit",
+    "TankLedger:View"
    ],
    "screens": [
     "fuel/bin-card",
@@ -8075,11 +8243,26 @@
    "method": "GET",
    "path": "/tanks/insights",
    "perms": [
-    "FuelTanks",
-    "FuelTanks:Add",
-    "FuelTanks:Delete",
-    "FuelTanks:Edit",
-    "FuelTanks:View"
+    "FuelBinCard",
+    "FuelBinCard:Add",
+    "FuelBinCard:Delete",
+    "FuelBinCard:Edit",
+    "FuelBinCard:View",
+    "TankConfig",
+    "TankConfig:Add",
+    "TankConfig:Delete",
+    "TankConfig:Edit",
+    "TankConfig:View",
+    "TankDips",
+    "TankDips:Add",
+    "TankDips:Delete",
+    "TankDips:Edit",
+    "TankDips:View",
+    "TankLedger",
+    "TankLedger:Add",
+    "TankLedger:Delete",
+    "TankLedger:Edit",
+    "TankLedger:View"
    ],
    "screens": [
     "fuel/bin-card",
@@ -8092,6 +8275,11 @@
    "method": "GET",
    "path": "/tanks",
    "perms": [
+    "FuelBinCard",
+    "FuelBinCard:Add",
+    "FuelBinCard:Delete",
+    "FuelBinCard:Edit",
+    "FuelBinCard:View",
     "FuelDeliveries",
     "FuelDeliveries:Add",
     "FuelDeliveries:Delete",
@@ -8107,11 +8295,21 @@
     "FuelShifts:Delete",
     "FuelShifts:Edit",
     "FuelShifts:View",
-    "FuelTanks",
-    "FuelTanks:Add",
-    "FuelTanks:Delete",
-    "FuelTanks:Edit",
-    "FuelTanks:View"
+    "TankConfig",
+    "TankConfig:Add",
+    "TankConfig:Delete",
+    "TankConfig:Edit",
+    "TankConfig:View",
+    "TankDips",
+    "TankDips:Add",
+    "TankDips:Delete",
+    "TankDips:Edit",
+    "TankDips:View",
+    "TankLedger",
+    "TankLedger:Add",
+    "TankLedger:Delete",
+    "TankLedger:Edit",
+    "TankLedger:View"
    ],
    "screens": [
     "fuel/bin-card",
@@ -8127,11 +8325,26 @@
    "method": "POST",
    "path": "/tanks",
    "perms": [
-    "FuelTanks",
-    "FuelTanks:Add",
-    "FuelTanks:Delete",
-    "FuelTanks:Edit",
-    "FuelTanks:View"
+    "FuelBinCard",
+    "FuelBinCard:Add",
+    "FuelBinCard:Delete",
+    "FuelBinCard:Edit",
+    "FuelBinCard:View",
+    "TankConfig",
+    "TankConfig:Add",
+    "TankConfig:Delete",
+    "TankConfig:Edit",
+    "TankConfig:View",
+    "TankDips",
+    "TankDips:Add",
+    "TankDips:Delete",
+    "TankDips:Edit",
+    "TankDips:View",
+    "TankLedger",
+    "TankLedger:Add",
+    "TankLedger:Delete",
+    "TankLedger:Edit",
+    "TankLedger:View"
    ],
    "screens": [
     "fuel/bin-card",
@@ -8337,16 +8550,16 @@
     "CashReport:Delete",
     "CashReport:Edit",
     "CashReport:View",
+    "CreditSales",
+    "CreditSales:Add",
+    "CreditSales:Delete",
+    "CreditSales:Edit",
+    "CreditSales:View",
     "FuelCard",
     "FuelCard:Add",
     "FuelCard:Delete",
     "FuelCard:Edit",
     "FuelCard:View",
-    "FuelCredit",
-    "FuelCredit:Add",
-    "FuelCredit:Delete",
-    "FuelCredit:Edit",
-    "FuelCredit:View",
     "FuelShifts",
     "FuelShifts:Add",
     "FuelShifts:Delete",

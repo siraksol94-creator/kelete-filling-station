@@ -35,15 +35,24 @@ export const PAGE_GROUPS = [
     // right still opens all of them (AuthContext, middleware/permissions.js)
     // and becomes these ticks when the person's permissions are next saved.
     // Fuel Grades (prices) stays with Administrators.
+    //
+    // 2027-01-01 — split FuelTanks (4 pages under one toggle) into TankDips,
+    // TankLedger, FuelBinCard and TankConfig, and FuelCredit (2 pages under
+    // one toggle) into CreditSales and FleetCustomers. Legacy perms are
+    // expanded by expandOldPerms() below so existing users keep full access.
     group: 'Fuel Station',
     pages: [
-      { key: 'FuelShifts',     label: 'Attendant Shifts', context: 'branch', forecourt: true },
-      { key: 'FuelCredit',     label: 'Credit Sales',     context: 'branch', forecourt: true },
-      { key: 'FuelCard',       label: '1Card Sales',      context: 'branch', forecourt: true },
-      { key: 'FuelCashReport', label: 'Fuel Cash Report', context: 'branch', forecourt: true },
-      { key: 'FuelDeliveries', label: 'Fuel Deliveries (Managers and Supervisors only)', context: 'branch', forecourt: true },
-      { key: 'FuelTanks',      label: 'Tanks (dips, ledger, bin card)', context: 'branch', forecourt: true },
-      { key: 'FuelPumps',      label: 'Pumps & Nozzles (Managers and Supervisors only)', context: 'branch', forecourt: true },
+      { key: 'FuelShifts',      label: 'Attendant Shifts',                                            context: 'branch', forecourt: true },
+      { key: 'CreditSales',     label: 'Credit Sales',                                                context: 'branch', forecourt: true },
+      { key: 'FleetCustomers',  label: 'Fleet Customers (credit account holders)',                    context: 'branch', forecourt: true },
+      { key: 'FuelCard',        label: '1Card Sales',                                                 context: 'branch', forecourt: true },
+      { key: 'FuelCashReport',  label: 'Fuel Cash Report',                                            context: 'branch', forecourt: true },
+      { key: 'FuelDeliveries',  label: 'Fuel Deliveries (Managers and Supervisors only)',             context: 'branch', forecourt: true },
+      { key: 'TankDips',        label: 'Tank Dips (daily dip readings)',                              context: 'branch', forecourt: true },
+      { key: 'TankLedger',      label: 'Tank Ledger (movements history)',                             context: 'branch', forecourt: true },
+      { key: 'FuelBinCard',     label: 'Fuel Bin Card',                                               context: 'branch', forecourt: true },
+      { key: 'TankConfig',      label: 'Tanks — configure (capacity, grade, vessels)',                context: 'branch', forecourt: true },
+      { key: 'FuelPumps',       label: 'Pumps & Nozzles (Managers and Supervisors only)',             context: 'branch', forecourt: true },
     ],
   },
   {
@@ -214,7 +223,7 @@ export const filterGroupsForContext = (groups, isHq, { forecourt = true, dualCur
     }))
     .filter(g => g.pages.length > 0);
 
-export const FUEL_PAGES = ['FuelShifts', 'FuelCredit', 'FuelCard', 'FuelCashReport', 'FuelDeliveries', 'FuelTanks', 'FuelPumps'];
+export const FUEL_PAGES = ['FuelShifts', 'CreditSales', 'FleetCustomers', 'FuelCard', 'FuelCashReport', 'FuelDeliveries', 'TankDips', 'TankLedger', 'FuelBinCard', 'TankConfig', 'FuelPumps'];
 
 // Expands old flat permissions (e.g. 'GRN', 'Accounting') to new 'Page:Action' format
 const LEGACY_EXPAND = {
@@ -232,6 +241,19 @@ const LEGACY_EXPAND = {
   Customers:  ['Customers'],
   Fuel:       FUEL_PAGES,
   HR:         ['HR'],
+  // 2027-01-01 — legacy single-toggle fuel keys expand into their new per-page
+  // keys. An existing user with FuelTanks:View keeps View on all 4 tank pages
+  // after their next save; FuelCredit does the same for Credit Sales + Fleet.
+  FuelTanks:  ['TankDips', 'TankLedger', 'FuelBinCard', 'TankConfig'],
+  FuelCredit: ['CreditSales', 'FleetCustomers'],
+};
+
+// 2027-01-01 — page-level legacy keys that now cover multiple granular pages.
+// A user saved with FuelTanks:View keeps View on every tank sub-page; same
+// for FuelCredit → Credit Sales + Fleet Customers.
+const PAGE_LEGACY_EXPAND = {
+  FuelTanks:  ['TankDips', 'TankLedger', 'FuelBinCard', 'TankConfig'],
+  FuelCredit: ['CreditSales', 'FleetCustomers'],
 };
 
 export const expandOldPerms = (perms) => {
@@ -240,7 +262,12 @@ export const expandOldPerms = (perms) => {
     if (perm.startsWith('Fuel:')) {
       FUEL_PAGES.forEach(page => result.add(`${page}:${perm.slice(5)}`));
     } else if (perm.includes(':')) {
-      result.add(perm);
+      const [key, action] = perm.split(':');
+      if (PAGE_LEGACY_EXPAND[key]) {
+        PAGE_LEGACY_EXPAND[key].forEach(page => result.add(`${page}:${action}`));
+      } else {
+        result.add(perm);
+      }
     } else if (LEGACY_EXPAND[perm]) {
       LEGACY_EXPAND[perm].forEach(page =>
         ACTIONS.forEach(action => result.add(`${page}:${action}`))
