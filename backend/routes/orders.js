@@ -556,6 +556,7 @@ router.post('/', auth, async (req, res) => {
   const __traceId = Math.random().toString(36).slice(2, 8);
   const __t0 = Date.now();
   const __marks = [];
+  let __perItemSelectMs = 0;
   const mark = (label) => { __marks.push(`${label}=${Date.now() - __t0}ms`); };
   try {
     mark('start');
@@ -1043,7 +1044,6 @@ router.post('/', auth, async (req, res) => {
       const ZRA_VAT_RATES = { A: 16, B: 16, C1: 0, C2: 0, C3: 0, D: 0, E: 0, F: 10, RVAT: 16 };
 
       mark('items-loop-start');
-      let __perItemSelectMs = 0;
       for (const item of items) {
         const __ti = Date.now();
         const prod = db.prepare('SELECT sync_id, unit, alt_unit, conversion_factor, units_json, zra_vat_cat_cd, zra_rrp FROM products WHERE id = ?').get(item.product_id);
