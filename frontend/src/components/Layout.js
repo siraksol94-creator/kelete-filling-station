@@ -918,11 +918,9 @@ const Layout = () => {
                     <FiCreditCard className="nav-icon" /> <span>Credit Sales</span>
                   </div>
                   )}
-                  {!hq && hasPageAccess('FleetCustomers') && (
-                  <div className={`nav-item ${isActive('/fuel/fleet') ? 'active' : ''}`} onClick={() => navigate('/fuel/fleet')}>
-                    <FiUsers className="nav-icon" /> <span>Fleet Customers</span>
-                  </div>
-                  )}
+                  {/* Fleet Customers sidebar entry hidden — use the single Customers
+                      registry instead. Page + route still wired for legacy links
+                      and for the one-off Fleet Merge tool (Administrator only). */}
                   {!hq && hasPageAccess('FuelCard') && (
                   <div className={`nav-item ${isActive('/fuel/onecard-sales') ? 'active' : ''}`} onClick={() => navigate('/fuel/onecard-sales')}>
                     <FiCreditCard className="nav-icon" /> <span>1Card Sales</span>

@@ -94,7 +94,7 @@ export default function ShopStock({ data, onNavigate = () => {}, showWeekTotal, 
         </div>
       </Card>
 
-      <Card icon={<FiPackage />} title="Stock health" action="Inventory" onAction={() => onNavigate('/stock/inventory')} className="k-span-4">
+      <Card icon={<FiPackage />} title="Stock health" className="k-span-4">
         <div className="k-donut-row">
           <Donut label={String((st.healthy || 0) + (st.low || 0))} sub="in stock" parts={[
             { label: 'healthy', value: st.healthy, color: '#15803d' },
@@ -130,7 +130,7 @@ export default function ShopStock({ data, onNavigate = () => {}, showWeekTotal, 
         )}
       </Card>
 
-      <Card icon={<FiAlertCircle />} title="Running low" action="Receive stock" onAction={() => onNavigate('/stock/grn')} className="k-span-6">
+      <Card icon={<FiAlertCircle />} title="Running low" className="k-span-6">
         {shop.runningLow.length === 0 ? <div className="k-empty">Nothing below its minimum — shelves look healthy.</div> : (
           <ul className="k-shelf">
             {shop.runningLow.map((p) => {
