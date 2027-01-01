@@ -134,7 +134,13 @@ export default function TankDips({ embedded = false } = {}) {
         Dips auto-post when an <strong>Administrator approves the SHIFT</strong> on Fuel Cash Report. Until then they sit as pending checks and do not change the book volume.
       </div>
 
-      {msg && <div role="status" style={{ padding: 10, background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 6, marginBottom: 12, fontSize: 13, color: '#166534' }}>{msg}</div>}
+      {msg && (() => {
+        const isErr = /fail|error|cannot|can't/i.test(msg);
+        const style = isErr
+          ? { background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c' }
+          : { background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534' };
+        return <div role={isErr ? 'alert' : 'status'} style={{ padding: 10, borderRadius: 6, marginBottom: 12, fontSize: 13, ...style }}>{msg}</div>;
+      })()}
 
       {loaded && rows.length > 0 && (
         <div className="k-panel k-dip-round" style={{ marginBottom: 12 }}>
