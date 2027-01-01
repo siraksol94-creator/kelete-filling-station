@@ -399,16 +399,35 @@ router.put('/:id', auth, adminOnly, (req, res) => {
     );
 
     if (openingDelta !== 0) {
-      // F4 — the correction is POSTED as a row for the difference. It used to
-      // overwrite the original opening row, rewriting history with no trace
-      // of the old figure. The original opening row stays as entered.
+      // Edit the tank's existing 'opening' row in place (or insert one when
+      // missing). No adjustment row is written — the operator wants "fix the
+      // day-one baseline", and audit_log still captures the before/after of
+      // this PUT so the prior value is recoverable if anyone asks.
       const newOpening = Number(b.opening_litres);
-      recordTankMovement(db, {
-        tank_id: Number(req.params.id), litres: openingDelta, type: historyRows ? 'adjustment' : 'opening',
-        ref_table: historyRows ? 'tank_opening_correction' : null,
-        notes: historyRows ? `Opening balance corrected from ${currentOpening} L to ${newOpening} L` : 'Opening balance',
-        created_by: req.user?.id || null,
-      });
+      const openRow = db.prepare(
+        `SELECT id FROM tank_movements WHERE tank_id = ? AND type = 'opening' ORDER BY id ASC LIMIT 1`
+      ).get(req.params.id);
+      if (openRow) {
+        db.prepare(`UPDATE tank_movements SET litres = ?, notes = 'Opening balance' WHERE id = ?`)
+          .run(newOpening, openRow.id);
+      } else {
+        db.prepare(
+          `INSERT INTO tank_movements (tank_id, movement_date, type, litres, notes, created_by)
+           VALUES (?, ?, 'opening', ?, 'Opening balance', ?)`
+        ).run(Number(req.params.id), require('../config/businessTime').businessDate(), newOpening, req.user?.id || null);
+      }
+      // Any stray correction rows from the previous adjustment-based logic
+      // become noise once the opening is edited in place — sweep them.
+      db.prepare(
+        `DELETE FROM tank_movements
+          WHERE tank_id = ? AND type = 'adjustment' AND ref_table = 'tank_opening_correction'`
+      ).run(req.params.id);
+      // Re-sync current_volume from the ledger so the tile + ledger agree.
+      db.prepare(
+        `UPDATE tanks SET current_volume = COALESCE(
+            (SELECT SUM(litres) FROM tank_movements WHERE tank_id = ?), 0
+         ), updated_at = datetime('now') WHERE id = ?`
+      ).run(Number(req.params.id), Number(req.params.id));
     }
 
     return db.prepare('SELECT * FROM tanks WHERE id = ?').get(req.params.id);

@@ -748,4 +748,53 @@ module.exports = [
       `);
     },
   },
+  {
+    version: 34,
+    name: 'shift_credit_sales_discount_amount',
+    // 2027-01-01 — Discount Sales (payment_method='Discount'): fuel sold at a
+    // cut price to specific customers (walk-in allowed). Saved here alongside
+    // Credit and 1Card tickets so the shift reconciles. Two new columns:
+    //   discount_per_litre  K per litre off the posted price
+    //   discount_amount     litres × discount_per_litre (stored once so the
+    //                       shift summary doesn't have to recompute it)
+    // Both default to 0 so existing Credit / 1Card / Cash tickets are unaffected.
+    up(db) {
+      const cols = db.prepare('PRAGMA table_info(shift_credit_sales)').all().map((c) => c.name);
+      if (cols.length === 0) return; // table doesn't exist on this book (shop-only branch)
+      if (!cols.includes('discount_per_litre')) {
+        db.exec('ALTER TABLE shift_credit_sales ADD COLUMN discount_per_litre REAL NOT NULL DEFAULT 0');
+      }
+      if (!cols.includes('discount_amount')) {
+        db.exec('ALTER TABLE shift_credit_sales ADD COLUMN discount_amount REAL NOT NULL DEFAULT 0');
+      }
+    },
+  },
+  {
+    version: 35,
+    name: 'tank_opening_row_editable',
+    // 2027-01-01 — relax the F4 tank-ledger guards so the tank's single
+    // 'opening' baseline row can be edited in place, and any prior
+    // opening-correction adjustment rows can be cleaned up on that same edit.
+    // Sales, deliveries and dip adjustments stay immutable — only the opening
+    // baseline and its own correction trail are now touchable. Admins already
+    // own the opening edit UI; audit_log still captures before/after of the
+    // PUT /api/tanks/:id call, so the prior value remains recoverable.
+    up(db) {
+      db.exec(`
+        DROP TRIGGER IF EXISTS trg_f4_tank_movements_no_delete;
+        DROP TRIGGER IF EXISTS trg_f4_tank_movements_no_rewrite;
+        CREATE TRIGGER trg_f4_tank_movements_no_delete
+        BEFORE DELETE ON tank_movements
+        WHEN NOT (
+          OLD.type = 'opening'
+          OR (OLD.type = 'adjustment' AND OLD.ref_table = 'tank_opening_correction')
+        )
+        BEGIN SELECT RAISE(ABORT, 'Tank ledger rows cannot be deleted. Post a reversal or adjustment instead.'); END;
+        CREATE TRIGGER trg_f4_tank_movements_no_rewrite
+        BEFORE UPDATE OF litres, tank_id, type, movement_date ON tank_movements
+        WHEN OLD.type != 'opening'
+        BEGIN SELECT RAISE(ABORT, 'Tank ledger rows cannot be changed. Post an adjustment instead.'); END;
+      `);
+    },
+  },
 ];
