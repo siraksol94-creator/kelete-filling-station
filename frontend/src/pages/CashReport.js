@@ -9,7 +9,7 @@ import Portal from '../utils/Portal';
 import useModalScrollLock from '../utils/useModalScrollLock';
 import PaymentVoucherFormModal from '../components/PaymentVoucherFormModal';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
-import { getOpenCashDays, getPaymentVouchers, getSettings, createCashReceipt, updateCashReceipt, checkSalesCashReceipt, getSalesCashiers, getCurrencyExchangesNet, getCurrentFxRate, deleteCashReport, getExpenseRequests, getMissingCashReports, getCurrentShopShift, openShopShift, closeShopShift } from '../services/api';
+import { getOpenCashDays, getPaymentVouchers, getSettings, createCashReceipt, updateCashReceipt, checkSalesCashReceipt, getSalesCashiers, getCurrencyExchangesNet, getCurrentFxRate, deleteCashReport, getExpenseRequests, getMissingCashReports, getCurrentShopShift, openShopShift } from '../services/api';
 import CurrencyExchangePanel from '../components/CurrencyExchangePanel';
 import useDepositTarget from '../utils/useDepositTarget';
 import { PageHero, useDialog } from '../ux/ForecourtKit';
@@ -254,17 +254,6 @@ const CashReport = () => {
       setShiftMsg({ kind: 'ok', text: 'Shift opened.' });
     } catch (e) {
       setShiftMsg({ kind: 'err', text: e.response?.data?.error || e.message || 'Failed to open shift' });
-    } finally { setShiftBusy(false); }
-  };
-  const doCloseShift = async () => {
-    if (!shopShift) return;
-    setShiftBusy(true); setShiftMsg(null);
-    try {
-      await closeShopShift(shopShift.id);
-      await refreshShopShift();
-      setShiftMsg({ kind: 'ok', text: 'Shift closed.' });
-    } catch (e) {
-      setShiftMsg({ kind: 'err', text: e.response?.data?.error || e.message || 'Failed to close shift' });
     } finally { setShiftBusy(false); }
   };
 
@@ -1064,24 +1053,12 @@ const CashReport = () => {
         {/* ── Shop shift banner (2027-01-01) ─────────────────────────
              Cashiers must open a shift here before they can sell on
              POS. NO_OPEN_SHOP_SHIFT on the backend enforces it. */}
-        {shopShift ? (
-          <div role="status" style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', fontSize: 13, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, justifyContent: 'space-between' }}>
-            <span>
-              <b>Shift #{shopShift.id} open</b>
-              {' · '}opened {String(shopShift.opened_at || '').slice(11, 16)}
-            </span>
-            <button type="button" className="k-fc-btn-hero"
-              onClick={async () => {
-                if (await ui.confirm({ title: 'Close shift?', text: `Close shift #${shopShift.id}? You can open a new one anytime.`, okLabel: 'Close Shift', cancelLabel: 'Keep open' })) {
-                  doCloseShift();
-                }
-              }}
-              disabled={shiftBusy}
-              style={{ background: '#166534', color: '#fff' }}>
-              Close Shift
-            </button>
-          </div>
-        ) : (
+        {/* When no shift is open, the Cash Report still works (for viewing
+            past reports) but prompts the cashier to open one. When a shift
+            IS open the global banner in Layout already says so, so there
+            is nothing to repeat here. Saving a Cash Report auto-closes
+            whichever shift the cashier currently has open. */}
+        {!shopShift && (
           <div role="status" style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', fontSize: 13, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, justifyContent: 'space-between' }}>
             <span><b>No shift open.</b> Open a shift to start ringing sales.</span>
             <button type="button" className="k-fc-btn-hero"

@@ -6,7 +6,7 @@ import { SHOW_ZRA } from '../ux/zraSwitch';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useCurrency } from '../context/CurrencyContext';
-import { isHqHost, getHqBranch, setHqBranch, getHqBranches, getSettingsPasscode, verifySettingsPasscode, getNotificationBadges, getIncomingNotice, getChatUnread, getExpenseRequests, cancelExpenseRequest, getHqExpensePendingCount, searchNotes } from '../services/api';
+import { isHqHost, getHqBranch, setHqBranch, getHqBranches, getSettingsPasscode, verifySettingsPasscode, getNotificationBadges, getIncomingNotice, getChatUnread, getExpenseRequests, cancelExpenseRequest, getHqExpensePendingCount, searchNotes, getCurrentShopShift } from '../services/api';
 import SyncStatus from './SyncStatus';
 import { getDiscountRequestsPendingCount } from '../services/api';
 import { matchTokens } from '../utils/tokenSearch';
@@ -103,6 +103,16 @@ const Layout = () => {
     getHqBranches().then(r => { if (live) setHqBranchList(Array.isArray(r.data) ? r.data : (r.data?.branches || [])); }).catch(() => {});
     return () => { live = false; };
   }, [hq]);
+  // 2027-01-01 — current open shop shift for the signed-in user, shown as a
+  // global banner so the cashier always sees which shift they're ringing
+  // into. Refetches whenever the route changes (open/close/save reflect).
+  const [shopShift, setShopShift] = useState(null);
+  useEffect(() => {
+    if (hq) return undefined; // HQ doesn't ring sales, no shift concept
+    let live = true;
+    getCurrentShopShift().then(r => { if (live) setShopShift(r.data?.shift || null); }).catch(() => { if (live) setShopShift(null); });
+    return () => { live = false; };
+  }, [hq, location.pathname]);
   const viewedBranch = hq && currentHqBranch ? (hqBranchList.find(b => b.slug === currentHqBranch) || { slug: currentHqBranch, name: currentHqBranch }) : null;
   // 2026-12-26 — on a branch host, wipe any stale hq.branch key left over
   // from a previous impersonation visit so it doesn't bleed into axios
@@ -1060,11 +1070,6 @@ const Layout = () => {
                       <FiDollarSign className="nav-icon" /> <span>{t('cashReport')}</span>
                     </div>
                   )}
-                  {!hq && hasPageAccess('ShiftsReport') && (
-                    <div className={`nav-item ${isActive('/pos/shifts-report') ? 'active' : ''}`} onClick={() => navigate('/pos/shifts-report')}>
-                      <FiClock className="nav-icon" /> <span>Report by Shift</span>
-                    </div>
-                  )}
                   {!hq && hasPageAccess('SalesBinCard') && (
                     <div className={`nav-item ${isActive('/pos/sales-bin-card') ? 'active' : ''}`} onClick={() => navigate('/pos/sales-bin-card')}>
                       <FiBook className="nav-icon" /> <span>Sales Bin Card</span>
@@ -1736,6 +1741,20 @@ const Layout = () => {
                             : ' — every action applies to this branch (signed in from HQ)'}
             </span>
             <button type="button" onClick={() => viewBranch('')}>Back to HQ</button>
+          </div>
+        )}
+        {/* 2027-01-01 — Shop shift banner. Styled like the "Viewing" bar so
+            it sits consistently across every screen. Shown only when the
+            signed-in user has an open shop shift; on a closed-shift state
+            the Cash Report page shows its own Open Shift call-to-action. */}
+        {shopShift && (
+          <div className="k-viewing is-shop" role="status"
+               style={{ background: '#166534', color: '#fff' }}>
+            <span>
+              <b>Shift #{shopShift.id}</b>
+              {' · '}{user?.firstName || ''} {user?.lastName || ''}
+              {' · '}opened {String(shopShift.opened_at || '').slice(11, 16)}
+            </span>
           </div>
         )}
         {/* 2026-12-09 — a saved link to a fuel screen, opened at a shop or at HQ,

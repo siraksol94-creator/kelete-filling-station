@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { isHqHost, getInventory, createOrder, getSettings, openCashDrawer, printReceipt, getQuickItems, addQuickItem, removeQuickItem, getCustomers, createCustomer, createDiscountRequest, getDiscountRequest, cancelDiscountRequest, getCurrentFxRate, triggerSyncNow, getEmptyVoucher, listEmptyVouchers, lookupZraCustomer, getMyCashDue, getCategories, getMainCategories, getCurrentShopShift } from '../services/api';
+import { isHqHost, getInventory, createOrder, getSettings, openCashDrawer, printReceipt, getQuickItems, addQuickItem, removeQuickItem, getCustomers, createCustomer, createDiscountRequest, getDiscountRequest, cancelDiscountRequest, getCurrentFxRate, triggerSyncNow, getEmptyVoucher, listEmptyVouchers, lookupZraCustomer, getMyCashDue, getCategories, getMainCategories } from '../services/api';
 import { getShifts } from '../services/fuelApi';
 import { isFuelSystemItem, isFuelItem, sellsHere, soldAtFits } from '../ux/itemRules';
 import CategoryFilter from '../components/CategoryFilter';
@@ -140,9 +140,6 @@ const POS = () => {
   // modal — the server will reject the sale anyway with CASH_REPORT_DUE, so
   // flashing the overlay for a sale that cannot happen is pure noise.
   const [cashDue, setCashDue] = useState(null);
-  // 2027-01-01 — current shop shift for this cashier. Drives the POS top
-  // strip; null means no shift is open (a shop sale will get NO_OPEN_SHOP_SHIFT).
-  const [myShopShift, setMyShopShift] = useState(null);
   // Currency mode (Phase 2 gate). 'K' = single Kwacha flow (lusaka1, mansa1).
   // 'USD+FRA' = dual-currency flow (kassumbalesa1) — unlocks the Cash FRA
   // receive field and the Change USD / Change FRA split on the Pay modal.
@@ -576,12 +573,6 @@ const POS = () => {
         const res = await getMyCashDue();
         setCashDue(res.data?.due || null);
       } catch (err) { /* fuel station or older API: leave null */ }
-      // 2027-01-01 — fetch the cashier's current open shop shift. null =
-      // no shift → shop sale will be refused with NO_OPEN_SHOP_SHIFT.
-      try {
-        const res = await getCurrentShopShift();
-        setMyShopShift(res.data?.shift || null);
-      } catch (err) { /* fuel station: no such endpoint in practice */ }
       try {
         const res = await getCustomers();
         setCustomers(res.data || []);
@@ -2958,18 +2949,6 @@ const POS = () => {
         </div>
       )}
       <div className="pos-layout no-print">
-        {/* 2027-01-01 — Shift strip. Shown only on shop tills (the fetch
-            errors quietly on fuel). Tells the cashier which shift they are
-            ringing into, or that no shift is open. */}
-        {myShopShift && (
-          <div style={{ gridColumn: '1 / -1', margin: '0 0 10px', padding: '8px 14px', borderRadius: 10, background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', fontSize: 13, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span style={{ fontWeight: 700 }}>Shift #{myShopShift.id}</span>
-            <span style={{ opacity: 0.8 }}>·</span>
-            <span>{user?.firstName || ''} {user?.lastName || ''}</span>
-            <span style={{ opacity: 0.8 }}>·</span>
-            <span>opened {String(myShopShift.opened_at || '').slice(11, 16)}</span>
-          </div>
-        )}
         {/* Products Section */}
         <div className="pos-products">
           {/* 2026-09-11 — hidden on a POS small terminal: it has no USB

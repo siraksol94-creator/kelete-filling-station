@@ -672,6 +672,20 @@ router.post('/', auth, (req, res) => {
 
     recalculateDailyProfit(db, date, req.user.tenantId);
 
+    // 2027-01-01 — Saving a Cash Report auto-closes this cashier's
+    // currently-open shop shift (if any). The report IS the closing
+    // ritual; there is no separate Close Shift step.
+    try {
+      const openShift = db.prepare(
+        "SELECT id FROM attendant_shifts WHERE attendant_user_id = ? AND status = 'Open' AND business_type = 'shop' ORDER BY id DESC LIMIT 1"
+      ).get(cashierId || req.user.id);
+      if (openShift) {
+        db.prepare(
+          "UPDATE attendant_shifts SET status='Closed', closed_at=datetime('now'), closed_by=?, updated_at=datetime('now') WHERE id = ?"
+        ).run(req.user.id, openShift.id);
+      }
+    } catch (e) { console.error('[cash-report] auto-close shift failed:', e.message); }
+
     // 2026-09-11 — auto deposit (System Settings → Auto deposit). The report
     // is already saved; a failure here is reported back, not thrown.
     let autoDeposits = null;

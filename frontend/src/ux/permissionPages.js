@@ -69,7 +69,6 @@ export const PAGE_GROUPS = [
       { key: 'SalesReport',    label: 'Sales Report',                  context: 'branch' },
       { key: 'SalesInventory', label: 'Sales Inventory',               context: 'branch' },
       { key: 'CashReport',     label: 'Cash Report',                   context: 'branch' },
-      { key: 'ShiftsReport',   label: 'Report by Shift',               context: 'branch' },
       { key: 'SalesBinCard',   label: 'Sales Bin Card',                context: 'branch' },
       // 2026-09-03 — these two rendered off SalesReport / Inventory, so they
       // could not be granted or revoked on their own. Own keys now.
@@ -232,8 +231,8 @@ export const FUEL_PAGES = ['FuelShifts', 'CreditSales', 'FleetCustomers', 'FuelC
 // Expands old flat permissions (e.g. 'GRN', 'Accounting') to new 'Page:Action' format
 const LEGACY_EXPAND = {
   POS:        ['POS'],
-  Sales:      ['SalesReport', 'SalesInventory', 'CashReport', 'ShiftsReport', 'SalesBinCard', 'HQSalesReport', 'HQVatReport'],
-  Reports:    ['SalesReport', 'SalesInventory', 'CashReport', 'ShiftsReport', 'SalesBinCard', 'HQSalesReport', 'HQVatReport'],
+  Sales:      ['SalesReport', 'SalesInventory', 'CashReport', 'SalesBinCard', 'HQSalesReport', 'HQVatReport'],
+  Reports:    ['SalesReport', 'SalesInventory', 'CashReport', 'SalesBinCard', 'HQSalesReport', 'HQVatReport'],
   Stock:      ['Items', 'Categories', 'StockAdjustment', 'StockReconciliation', 'StockCount', 'Inventory', 'BinCard', 'ExpiryReport',
                'HQInventoryReport', 'HQPurchases', 'HQConfirmGrn', 'HQGrnArchive', 'HQVariances', 'HQConfirmDamages'],
   GRN:        ['GRN', 'ExpiryReport', 'HQConfirmGrn', 'HQGrnArchive'],

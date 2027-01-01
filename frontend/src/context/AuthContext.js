@@ -25,7 +25,6 @@ const LEGACY_MAP = {
   SalesReport:      'Sales',
   SalesInventory:   'Sales',
   CashReport:       'Sales',
-  ShiftsReport:     'Sales',
   SalesBinCard:     'Sales',
   Sales:            'Sales',
   Reports:          'Reports',
