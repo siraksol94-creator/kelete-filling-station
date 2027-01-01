@@ -448,12 +448,23 @@ const Layout = () => {
   // shopShift effect — refetch current shift whenever the route changes so
   // an Open/Close/Save on Cash Report reflects immediately on the banner.
   // 2027-01-01 — shop-only: skip the fetch on fuel tenants, no shop shifts
-  // there to surface.
+  // there to surface. Also listens for kelete:shop-shift-changed so a
+  // save-on-same-page (which auto-closes the shift) updates the banner
+  // without waiting for a route change.
   useEffect(() => {
     if (hq || businessType !== 'grocery') return undefined;
     let live = true;
-    getCurrentShopShift().then(r => { if (live) setShopShift(r.data?.shift || null); }).catch(() => { if (live) setShopShift(null); });
-    return () => { live = false; };
+    const refetch = () => {
+      getCurrentShopShift()
+        .then(r => { if (live) setShopShift(r.data?.shift || null); })
+        .catch(() => { if (live) setShopShift(null); });
+    };
+    refetch();
+    window.addEventListener('kelete:shop-shift-changed', refetch);
+    return () => {
+      live = false;
+      window.removeEventListener('kelete:shop-shift-changed', refetch);
+    };
   }, [hq, businessType, location.pathname]);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);

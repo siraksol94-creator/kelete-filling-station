@@ -253,6 +253,7 @@ const CashReport = () => {
     try {
       await openShopShift();
       await refreshShopShift();
+      try { window.dispatchEvent(new Event('kelete:shop-shift-changed')); } catch (_) {}
       setShiftMsg({ kind: 'ok', text: 'Shift opened.' });
     } catch (e) {
       setShiftMsg({ kind: 'err', text: e.response?.data?.error || e.message || 'Failed to open shift' });
@@ -752,6 +753,12 @@ const CashReport = () => {
             i.action === 'removed' ? `${i.method} removed` : `${i.method} ${kFmt(i.amount)} ${i.action}`);
           if (said.length) setMessage(m => `${m} Deposit to ${depositTo.label}: ${said.join(' · ')} — waiting for ${depositTo.label} to confirm.`);
         }
+        // 2027-01-01 — tell Layout its green shift banner is stale (the
+        // backend auto-closed the shift on this save). Same-page save
+        // does not change pathname, so Layout's route-change refetch
+        // would otherwise miss it.
+        try { window.dispatchEvent(new Event('kelete:shop-shift-changed')); } catch (_) {}
+        refreshShopShift();
       } else {
         const err = await res.json();
         setMessage(err.error || 'Failed to save.');
