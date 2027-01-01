@@ -42,7 +42,8 @@ const getStatus = (diff) => {
 
 const CashReport = () => {
   const { user: authUser } = useAuth();
-  const { symbol: curSym, currencyMode, isLiquorStyle, methodShown, autoDeposit } = useCurrency();
+  const { symbol: curSym, currencyMode, isLiquorStyle, methodShown, autoDeposit, businessType } = useCurrency();
+  const isShopTenant = businessType === 'grocery';
   // 2026-09-11 — Auto deposit (System Settings): saving, editing or deleting
   // this report also moves deposits to HQ, so the page says so first. The
   // server only does it online, so a desktop till is not told it will.
@@ -242,9 +243,10 @@ const CashReport = () => {
   const [shiftBusy, setShiftBusy] = useState(false);
   const [shiftMsg, setShiftMsg] = useState(null);                   // { kind:'ok'|'err', text }
   const refreshShopShift = React.useCallback(async () => {
+    if (!isShopTenant) { setShopShift(null); return; }
     try { const r = await getCurrentShopShift(); setShopShift(r.data?.shift || null); }
     catch (_) { setShopShift(null); }
-  }, []);
+  }, [isShopTenant]);
   useEffect(() => { refreshShopShift(); }, [refreshShopShift]);
   const doOpenShift = async () => {
     setShiftBusy(true); setShiftMsg(null);
@@ -1055,7 +1057,7 @@ const CashReport = () => {
         <PageHero icon={<FiSave />} title={t('cashReport')} subtitle={t('cashReportSubtitle')}
           actions={
             <>
-              {!shopShift && (
+              {isShopTenant && !shopShift && (
                 <button type="button" className="k-fc-btn-hero"
                   onClick={doOpenShift}
                   disabled={shiftBusy}

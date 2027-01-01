@@ -447,12 +447,14 @@ const Layout = () => {
   const location = useLocation();
   // shopShift effect — refetch current shift whenever the route changes so
   // an Open/Close/Save on Cash Report reflects immediately on the banner.
+  // 2027-01-01 — shop-only: skip the fetch on fuel tenants, no shop shifts
+  // there to surface.
   useEffect(() => {
-    if (hq) return undefined;
+    if (hq || businessType !== 'grocery') return undefined;
     let live = true;
     getCurrentShopShift().then(r => { if (live) setShopShift(r.data?.shift || null); }).catch(() => { if (live) setShopShift(null); });
     return () => { live = false; };
-  }, [hq, location.pathname]);
+  }, [hq, businessType, location.pathname]);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showLangMenu, setShowLangMenu] = useState(false);
