@@ -85,14 +85,13 @@ export default function HqOverview() {
         const rich = rollup.takings_total != null;
         const today = data.today || new Date(Date.now() + 2 * 3600000).toISOString().slice(0, 10);
         // Alphabetical, so branches are compared, not ranked.
-        const sortedBranches = [...(data.branches || [])].sort((a, b) => shortBranch(a.name, a.slug).localeCompare(shortBranch(b.name, b.slug)));
         const groups = groupBranches(data.branches || [], (b) => shortBranch(b.name, b.slug));
         return (
         <>
           {rich && (
             <>
               <GroupHero rollup={rollup} branches={data.branches || []} today={today} />
-              <BranchCompare branches={sortedBranches} rollup={rollup} today={today} />
+              <BranchCompare rollup={rollup} today={today} />
             </>
           )}
           {/* Roll-up row (older server without fuel/shop takings) */}

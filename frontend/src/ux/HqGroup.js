@@ -4,7 +4,7 @@
 // shown in full with their sign. Only figures the server sent.
 import React from 'react';
 import {
-  FiDollarSign, FiDroplet, FiBarChart2, FiLayers, FiAlertTriangle, FiInfo, FiPackage,
+  FiDollarSign, FiDroplet, FiBarChart2, FiAlertTriangle, FiInfo, FiPackage,
 } from 'react-icons/fi';
 import TankRow from './TankRow';
 import TrendBars from './TrendBars';
@@ -15,7 +15,7 @@ import { kindOfBranch, KIND_LABEL, sideLabel } from './branchType';
 const GROUP_OTHER = 'Lubricants & shops';
 import { ProgressBar, VarianceBadge } from './components';
 import { shiftSteps } from './stationMetrics';
-import { branchBars, forecourtFlags, fuelShare, shortBranch } from './hqMetrics';
+import { forecourtFlags, fuelShare, shortBranch } from './hqMetrics';
 
 const K = (n) => `${(Number(n || 0) < 0 ? '−' : '')}K${Math.abs(Number(n || 0)).toLocaleString('en-ZM', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const K0 = (n) => `${(Number(n || 0) < 0 ? '−' : '')}K${Math.round(Math.abs(Number(n || 0))).toLocaleString('en-ZM')}`;
@@ -100,8 +100,9 @@ export function GroupHero({ rollup, branches = [], today }) {
   const firstLabel = byKind ? 'Fuel stations' : 'Fuel';
   const secondLabel = byKind ? 'Shops' : GROUP_OTHER;
   const branchCount = branches.length;
-  // Litres per station, alphabetical, on one scale.
-  const stations = branches.filter((b) => !b.error && b.station)
+  // Litres per station, alphabetical, on one scale. Fuel branches only — a
+  // shop with scaffolded forecourt data would otherwise show as 0 L.
+  const stations = branches.filter((b) => !b.error && b.station && b.business_type === 'fuel')
     .map((b) => ({ slug: b.slug, name: shortBranch(b.name, b.slug), litres: Number(b.station.litres) || 0 }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const maxL = Math.max(1, ...stations.map((x) => x.litres));
@@ -174,31 +175,13 @@ export function GroupHero({ rollup, branches = [], today }) {
   );
 }
 
-export function BranchCompare({ branches, rollup, today }) {
-  const bars = branchBars(branches);
+export function BranchCompare({ rollup, today }) {
+  // 2027-01-01 — "Takings by branch · today" card removed: every BranchTile
+  // already shows the same split per branch, and GroupHero has the group
+  // totals. The weekly trend stays, full width.
   return (
     <div className="k-cockpit-grid" style={{ marginTop: 14 }}>
-      <Card icon={<FiLayers />} title="Takings by branch · today" className="k-span-6">
-        {bars.length === 0 ? <div className="k-empty">No branch figures yet.</div> : (
-          <ul className="k-hq-bars" aria-label="Takings by branch today, alphabetical">
-            {bars.map((b) => (
-              <li key={b.slug}>
-                <div className="k-hq-bar-head"><span>{b.name}</span><strong>{K0(b.total)}</strong></div>
-                <div className="k-hq-bar" role="img" aria-label={b.kind === 'shop' ? `${b.name}: shop ${K(b.shop)}` : `${b.name}: fuel ${K(b.fuel)}, lubricants and other ${K(b.shop)}`}>
-                  <div className="k-split-fuel" style={{ width: `${b.fuelPct * 100}%` }} />
-                  <div className="k-split-shop" style={{ width: `${b.shopPct * 100}%` }} />
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="k-trend-legend" style={{ marginTop: 10 }}>
-          <span><i style={{ background: '#0e7490' }} aria-hidden="true" />Fuel</span>
-          <span><i style={{ background: '#6d28d9' }} aria-hidden="true" />Lubricants &amp; other · shop</span>
-          <span className="k-muted">Alphabetical · one scale for all</span>
-        </div>
-      </Card>
-      <Card icon={<FiBarChart2 />} title="Group takings this week · fuel stations and shops" className="k-span-6">
+      <Card icon={<FiBarChart2 />} title="Group takings this week · fuel stations and shops" className="k-span-12">
         {(rollup.week || []).some((w) => w.stations != null)
           ? <TrendBars rows={(rollup.week || []).map((w) => ({ date: w.date, fuel: w.stations, total: w.total }))} today={today} firstLabel="Fuel stations" otherLabel="Shops" />
           : <TrendBars rows={rollup.week || []} today={today} otherLabel={GROUP_OTHER} />}

@@ -276,7 +276,11 @@ router.get('/overview', hqAuth, requirePagePerm('HQOverview'), (req, res) => {
         if (kind === 'shop') w.shops += d.total; else w.stations += d.total;
         week.set(d.date, w);
       }
-      if (b.station) {
+      // 2027-01-01 — a shop branch can still carry an empty station object
+      // (forecourt scaffolding present but business_type=grocery). Count
+      // and aggregate fuel-station figures only where business_type='fuel',
+      // so the Forecourts card says "across 3 stations" not "across 6".
+      if (b.station && kind === 'fuel') {
         group.stations += 1;
         group.litres += Number(b.station.litres) || 0;
         group.shifts_open += Number(b.station.shifts.open) || 0;

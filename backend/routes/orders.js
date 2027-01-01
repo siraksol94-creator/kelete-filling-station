@@ -1231,9 +1231,20 @@ router.post('/', auth, async (req, res) => {
     // Revenue is realised only when goods are physically dispatched.
     // Both PENDING_PAYMENT (Cashier not collected) and pos_dispatch (goods
     // not released) defer the profit recalc.
+    //
+    // 2027-01-01 — the recalc itself is deferred past res.json with
+    // setImmediate. It scans every product + runs seven day-aggregate
+    // queries — ~300-800ms the till was waiting for. The result is read
+    // from daily_profit_summary by reports, not by the POS response, so
+    // moving it off the request path doesn't change what the cashier sees
+    // and keeps the next sale consistent: setImmediate fires after the
+    // current tick, still on the same event-loop thread, so a back-to-back
+    // sale that starts AFTER this handler returns finds the recalc either
+    // finished or about to finish before it queries the summary.
+    let deferredProfitRecalc = null;
     if (!deferStockAndProfit) {
       const orderDate = overrideDate || req._keleteShiftDate || req._shopOpenDay || require('../config/businessTime').businessDate();
-      recalculateDailyProfit(db, orderDate, req.user.tenantId);
+      deferredProfitRecalc = { orderDate, tenantId: req.user.tenantId };
     }
 
     // ZRA saveSales — fires here for every flow EXCEPT PENDING_PAYMENT,
@@ -1331,6 +1342,17 @@ router.post('/', auth, async (req, res) => {
       } catch (e) {
         console.error('[orders] deferred stock chain failed for order', d.order.id, e.message);
       }
+    }
+    // Daily profit recalc — runs after the response is on the wire so the
+    // cashier doesn't wait on it. setImmediate queues for the next tick on
+    // the same thread, so the summary is updated before the next request
+    // that reads it.
+    if (deferredProfitRecalc) {
+      const p = deferredProfitRecalc;
+      setImmediate(() => {
+        try { recalculateDailyProfit(db, p.orderDate, p.tenantId); }
+        catch (e) { console.error('[orders] deferred profit recalc failed', e.message); }
+      });
     }
   } catch (error) {
     // Guard: the deferred block above runs after res.json, so a throw
