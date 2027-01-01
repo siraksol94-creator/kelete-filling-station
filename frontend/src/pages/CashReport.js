@@ -241,7 +241,6 @@ const CashReport = () => {
   // etc. all belong to Cash Report per-shift, not to the shift row itself.
   const [shopShift, setShopShift] = useState(null);
   const [shiftBusy, setShiftBusy] = useState(false);
-  const [shiftMsg, setShiftMsg] = useState(null);                   // { kind:'ok'|'err', text }
   const refreshShopShift = React.useCallback(async () => {
     if (!isShopTenant) { setShopShift(null); return; }
     try { const r = await getCurrentShopShift(); setShopShift(r.data?.shift || null); }
@@ -249,14 +248,15 @@ const CashReport = () => {
   }, [isShopTenant]);
   useEffect(() => { refreshShopShift(); }, [refreshShopShift]);
   const doOpenShift = async () => {
-    setShiftBusy(true); setShiftMsg(null);
+    setShiftBusy(true);
     try {
-      await openShopShift();
+      const r = await openShopShift();
       await refreshShopShift();
       try { window.dispatchEvent(new Event('kelete:shop-shift-changed')); } catch (_) {}
-      setShiftMsg({ kind: 'ok', text: 'Shift opened.' });
+      const id = r?.data?.shift?.id;
+      await ui.alert({ title: 'Shift opened', text: id ? `Shift #${id} is now open.` : 'Shift is now open.' });
     } catch (e) {
-      setShiftMsg({ kind: 'err', text: e.response?.data?.error || e.message || 'Failed to open shift' });
+      await ui.alert({ title: 'Could not open shift', text: e.response?.data?.error || e.message || 'Failed to open shift' });
     } finally { setShiftBusy(false); }
   };
 
@@ -1077,15 +1077,6 @@ const CashReport = () => {
               </button>
             </>
           } />
-        {shiftMsg && (
-          <div role={shiftMsg.kind === 'err' ? 'alert' : 'status'}
-            style={{ margin: '0 0 12px', padding: '8px 12px', borderRadius: 8, fontSize: 12.5,
-              background: shiftMsg.kind === 'err' ? '#fef2f2' : '#f0fdf4',
-              border: `1px solid ${shiftMsg.kind === 'err' ? '#fca5a5' : '#bbf7d0'}`,
-              color: shiftMsg.kind === 'err' ? '#7f1d1d' : '#166534' }}>
-            {shiftMsg.text}
-          </div>
-        )}
 
         {dueReports.length > 0 && (
           <div role="alert" className="no-print" style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fca5a5', color: '#7f1d1d', fontSize: 13 }}>
