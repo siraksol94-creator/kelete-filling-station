@@ -29,13 +29,21 @@ const emptyLine = () => ({
   receipt_number: '',
 });
 
-// Shared implementation used by the Credit Sales, 1Card Sales and Discount
-// Sales pages (each page is a thin re-export of TicketsPage with a different
-// `method` prop).
+// Shared implementation used by the Credit Sales, 1Card Sales, Discount
+// Sales, Internal Use and RTT Returns pages (each page is a thin re-export
+// of TicketsPage with a different `method` prop).
 export function TicketsPage({ method }) {
   const isCard = method === '1Card';
   const isDiscount = method === 'Discount';
-  const pageLabel = isCard ? '1Card' : isDiscount ? 'Discount' : 'Credit';
+  const isInternal = method === 'Internal';
+  const isRtt = method === 'RTT';
+  // Walk-in allowed for Discount / Internal / RTT — none creates a receivable.
+  const customerOptional = isDiscount || isInternal || isRtt;
+  const pageLabel = isCard ? '1Card'
+    : isDiscount ? 'Discount'
+    : isInternal ? 'Internal Use'
+    : isRtt ? 'RTT'
+    : 'Credit';
   const [rows, setRows] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
@@ -46,7 +54,10 @@ export function TicketsPage({ method }) {
   const logoUrl = useMemo(() => new URL(keleteLogo, window.location.origin).href, []);
   const [filter, setFilter] = useState({ from: today(), to: today(), customer_id: '', attendant_user_id: '' });
   const [showForm, setShowForm] = useState(false);
-  const emptyForm = { shift_id: '', customer_id: '', customer_sync_id: '', customer_name: '', card_number: '', supplier_id: '', lines: [emptyLine()] };
+  const emptyForm = { shift_id: '', customer_id: '', customer_sync_id: '', customer_name: '', card_number: '', supplier_id: '',
+    // Internal Use: purpose (Genset / Workshop / …). RTT: inspector, body, doc ref.
+    purpose: '', inspector_name: '', inspector_body: '', doc_ref: '',
+    lines: [emptyLine()] };
   const [form, setForm] = useState(emptyForm);
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
@@ -146,8 +157,14 @@ export function TicketsPage({ method }) {
     try {
       if (!form.shift_id) throw new Error('Pick an open shift / attendant');
       if (isCard && !form.supplier_id) throw new Error('Pick the fuel-card supplier (Engen, Puma, …)');
-      const nameRequired = !isDiscount;
+      const nameRequired = !customerOptional;
       if (nameRequired && !form.customer_name.trim()) throw new Error(isCard ? 'Enter the card-holder name.' : 'Pick the customer.');
+      if (isInternal && !form.purpose.trim()) throw new Error('Name the purpose (Genset, Workshop, Staff vehicle, …).');
+      if (isRtt) {
+        if (!form.inspector_name.trim()) throw new Error('Enter the inspector\u2019s name.');
+        if (!form.inspector_body.trim()) throw new Error('Enter the inspection body (ZMBS, ERB, …).');
+        if (!form.doc_ref.trim())        throw new Error('Enter the inspection reference document number.');
+      }
       if (!form.lines.length) throw new Error('Add at least one vehicle.');
       for (let i = 0; i < form.lines.length; i++) {
         const ln = form.lines[i];
@@ -190,6 +207,12 @@ export function TicketsPage({ method }) {
             price_per_litre: ppl,
             amount: Number(amt),
             discount_per_litre: disc,
+            // Internal Use + RTT payload — backend ignores these fields for
+            // other methods.
+            purpose: isInternal ? form.purpose.trim() : '',
+            inspector_name: isRtt ? form.inspector_name.trim() : '',
+            inspector_body: isRtt ? form.inspector_body.trim() : '',
+            doc_ref: isRtt ? form.doc_ref.trim() : '',
             receipt_number: ln.receipt_number || '',
           });
           const sh = openShifts.find(s => Number(s.id) === Number(form.shift_id));
@@ -237,12 +260,20 @@ export function TicketsPage({ method }) {
     ? '1Card Sales (Supplier Offset)'
     : isDiscount
       ? 'Discount Sales (Cut-Price Fuel)'
-      : 'Credit Sales (Receivables)';
+      : isInternal
+        ? 'Internal Use (Fuel for Station\u2019s Own Use)'
+        : isRtt
+          ? 'RTT Returns (Calibration Test)'
+          : 'Credit Sales (Receivables)';
   const heroSubtitle = isCard
     ? 'Fuel drawn against a supplier\u2019s 1Card — each ticket pays down that supplier\u2019s AP'
     : isDiscount
       ? 'Fuel sold at a cut price — paid in cash at the net amount, no receivable created'
-      : 'Fuel taken on account — every ticket adds to what the customer owes';
+      : isInternal
+        ? 'Fuel drawn for the station\u2019s own consumption — genset, workshop, demos. No cash, no customer.'
+        : isRtt
+          ? 'Regulatory calibration: fuel pumped out and poured back into the same tank. Drawer keeps no cash.'
+          : 'Fuel taken on account — every ticket adds to what the customer owes';
 
   return (
     <div style={S.page} className="k-page">
@@ -387,16 +418,55 @@ export function TicketsPage({ method }) {
                     </label>
                   </>
                 ) : (
-                  <label style={{ ...S.lbl, gridColumn: '1 / -1' }}>{isDiscount ? 'Customer' : 'Customer *'}
+                  <label style={{ ...S.lbl, gridColumn: '1 / -1' }}>{customerOptional ? 'Customer' : 'Customer *'}
                     <input list="cs-customer-list" value={form.customer_name} onChange={e => {
                       const match = customers.find(c => c.name === e.target.value);
                       setForm({ ...form, customer_name: e.target.value, customer_id: match?.id || '', customer_sync_id: match?.sync_id || '' });
-                    }} required={!isDiscount} style={S.input}
-                    placeholder={isDiscount ? 'Optional — leave blank for a walk-in sale' : 'Type or pick from Suppliers & Customers → Customers'} />
+                    }} required={!customerOptional} style={S.input}
+                    placeholder={isInternal ? 'Optional — defaults to "Internal Use"'
+                      : isRtt ? 'Optional — defaults to "RTT Calibration"'
+                      : isDiscount ? 'Optional — leave blank for a walk-in sale'
+                      : 'Type or pick from Suppliers & Customers → Customers'} />
                     <datalist id="cs-customer-list">
                       {customers.map(c => <option key={c.id} value={c.name} />)}
                     </datalist>
                   </label>
+                )}
+
+                {isInternal && (
+                  <label style={{ ...S.lbl, gridColumn: '1 / -1' }}>Purpose *
+                    <input list="cs-purpose-list" value={form.purpose} onChange={e => setForm({ ...form, purpose: e.target.value })} required style={S.input}
+                      placeholder="Genset, Workshop, Staff vehicle, Demo, …" />
+                    <datalist id="cs-purpose-list">
+                      <option value="Genset" />
+                      <option value="Workshop" />
+                      <option value="Staff vehicle" />
+                      <option value="Demo" />
+                      <option value="Site generator" />
+                    </datalist>
+                  </label>
+                )}
+
+                {isRtt && (
+                  <>
+                    <label style={S.lbl}>Inspector *
+                      <input value={form.inspector_name} onChange={e => setForm({ ...form, inspector_name: e.target.value })} required style={S.input}
+                        placeholder="Name of the inspector" />
+                    </label>
+                    <label style={S.lbl}>Inspection Body *
+                      <input list="cs-body-list" value={form.inspector_body} onChange={e => setForm({ ...form, inspector_body: e.target.value })} required style={S.input}
+                        placeholder="ZMBS, ERB, Internal Audit, …" />
+                      <datalist id="cs-body-list">
+                        <option value="ZMBS" />
+                        <option value="ERB" />
+                        <option value="Internal Audit" />
+                      </datalist>
+                    </label>
+                    <label style={{ ...S.lbl, gridColumn: '1 / -1' }}>Reference Document *
+                      <input value={form.doc_ref} onChange={e => setForm({ ...form, doc_ref: e.target.value })} required style={S.input}
+                        placeholder="Inspection reference / certificate number" />
+                    </label>
+                  </>
                 )}
 
                 {/* Lines — one row per vehicle being fuelled on this save. */}
@@ -413,7 +483,7 @@ export function TicketsPage({ method }) {
                       />
                     ))}
                   </div>
-                  <button type="button" onClick={addLine} className="k-fc-btn-ghost" style={{ marginTop: 8, padding: '8px 14px', fontSize: 13, fontWeight: 600, width: '100%', justifyContent: 'center' }}>
+                  <button type="button" onClick={addLine} style={{ marginTop: 10, padding: '10px 14px', fontSize: 14, fontWeight: 700, width: '100%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 10, border: '2px dashed #2563eb', background: '#eff6ff', color: '#1d4ed8', cursor: 'pointer' }}>
                     <FiPlus /> Add another vehicle
                   </button>
                 </div>
@@ -437,7 +507,7 @@ export function TicketsPage({ method }) {
                         ) : (
                           <>
                             <i aria-hidden="true">=</i>
-                            <span className="k-calc-total"><b>{fmtK(formTotals.net)}</b><em>on this ticket</em></span>
+                            <span className="k-calc-total"><b>{fmtK(formTotals.net)}</b><em>{isInternal ? 'fuel value (no cash)' : isRtt ? 'fuel value (returned to tank)' : 'on this ticket'}</em></span>
                           </>
                         )}
                       </div>
