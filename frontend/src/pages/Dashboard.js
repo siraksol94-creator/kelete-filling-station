@@ -112,7 +112,7 @@ const Dashboard = () => {
             const sideLbl = forecourt ? 'Takings' : 'Shop';
             const kFmt = (n) => `K${Math.round(Math.abs(Number(n || 0))).toLocaleString('en-ZM')}`;
             return (
-              <section className="k-cockpit-card" style={{ marginBottom: 14, maxWidth: 720 }}>
+              <section className="k-cockpit-card" style={{ marginBottom: 14 }}>
                 <header style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
                   <div>
                     <h3 style={{ marginBottom: 2 }}>Takings this week</h3>

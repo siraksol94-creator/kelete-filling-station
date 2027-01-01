@@ -46,7 +46,7 @@ export default function TrendBars({ rows, height = 190, today, otherLabel = 'Sho
   const hy = hb ? y(hb.total) : 0;
   return (
     <figure className="k-trend" aria-label={`Takings this week: ${summary}`} role="img">
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false" style={{ maxWidth: 720, display: 'block', margin: '0 auto' }}>
         {[0, 0.5, 1].map((t) => (
           <g key={t}>
             <line x1={padL} x2={W} y1={y(max * t)} y2={y(max * t)} stroke="#e2e8f0" />
