@@ -1284,14 +1284,17 @@ const CashReport = () => {
                 onClick={async () => {
                   try {
                     const cid = selectedCashier ? parseInt(selectedCashier, 10) : authUser?.id;
-                    // Find the cashier's most recent closed shift on this date.
-                    const r = await listAllShopShifts({ from: date, to: date });
+                    // Find the cashier's most recent CLOSED shift, regardless
+                    // of day — a shift opened late on Jan 1 and closed on
+                    // Jan 2 is the same event and belongs to whichever
+                    // Cash Report the cashier saved.
+                    const r = await listAllShopShifts({});
                     const shifts = r.data?.shifts || [];
-                    const target = shifts.find(s =>
-                      Number(s.attendant_user_id) === Number(cid) && s.status === 'Closed'
-                    );
+                    const target = shifts
+                      .filter(s => Number(s.attendant_user_id) === Number(cid) && s.status === 'Closed')
+                      .sort((a, b) => String(b.closed_at || '').localeCompare(String(a.closed_at || '')))[0];
                     if (!target) {
-                      await ui.alert({ title: 'No closed shift', text: 'No closed shift found for this cashier on this date.' });
+                      await ui.alert({ title: 'No closed shift', text: 'This cashier has no closed shop shift to reopen.' });
                       return;
                     }
                     const ok = await ui.confirm({
