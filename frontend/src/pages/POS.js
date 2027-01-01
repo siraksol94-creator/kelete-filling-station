@@ -618,7 +618,7 @@ const POS = () => {
   };
   useEffect(() => { refreshOpenShifts(); /* eslint-disable-next-line */ }, [isFuelTill, user?.id]);
 
-  const toggleQuickItem = async (product) => {
+  const toggleQuickItem = React.useCallback(async (product) => {
     const syncId = product.sync_id;
     if (!syncId) return;
     if (quickSyncIds.has(syncId)) {
@@ -632,7 +632,7 @@ const POS = () => {
       setQuickItems(qi);
       setQuickSyncIds(new Set(qi.map(q => q.product_sync_id)));
     }
-  };
+  }, [quickSyncIds]);
 
   // v1.6.7: hide items with no sales-floor stock (sales_balance <= 0) and
   // tag low-stock items so the tile renders in red. Threshold = product's
@@ -2789,6 +2789,83 @@ const POS = () => {
     }
   };
 
+  // 2027-01-01 — memoize the 200-card product grid so that unrelated
+  // state changes (sidebar toggle, Add-to-Cart/Pay modals) don't force
+  // 200 cards to reconcile. Cashiers were seeing 200–500ms lag on every
+  // modal open on greateastshop's 6k+ catalogue.
+  const productGridNodes = React.useMemo(() => displayProducts.map(product => {
+    const salesBalance = parseFloat(product.sales_balance || 0);
+    const isQuick = quickSyncIds.has(product.sync_id);
+    const units = unitsForProduct(product);
+    const scannedUnit = unitForSearch(product, search);
+    const displayUnit = (scannedUnit && units.find(u => u.name === scannedUnit)) || pickDisplayUnit(product);
+    const stockBlocked = blockOversell && salesBalance <= 0;
+    const lowThreshold = parseFloat(product.min_stock || 0) > 0 ? parseFloat(product.min_stock) : 10;
+    const isLowStock = salesBalance > 0 && salesBalance < lowThreshold;
+    return (
+      <div key={product.id} className="product-card"
+        onClick={() => { if (!stockBlocked) setQtyOnAdd({ product, unit: displayUnit.name, value: '1' }); }}
+        title={stockBlocked ? `${product.name} is out of stock` : (isLowStock ? `Low stock — only ${salesBalance} left (threshold ${lowThreshold})` : '')}
+        style={{ display: 'flex', alignItems: 'center', gap: 10, border: isLowStock ? '2px solid #dc2626' : (salesBalance <= 0 ? '2px solid #fca5a5' : undefined), background: isLowStock ? '#fef2f2' : (salesBalance <= 0 ? '#fff5f5' : undefined), position: 'relative', cursor: stockBlocked ? 'not-allowed' : 'pointer' }}>
+        <button
+          onClick={e => { e.stopPropagation(); toggleQuickItem(product); }}
+          title={isQuick ? 'Remove from Quick Items' : 'Add to Quick Items'}
+          style={{
+            position: 'absolute', top: 4, right: 4,
+            background: 'none', border: 'none', cursor: 'pointer',
+            color: isQuick ? '#f59e0b' : '#cbd5e1', padding: 2, fontSize: 14,
+          }}
+        >
+          <FiStar size={13} fill={isQuick ? '#f59e0b' : 'none'} />
+        </button>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <span className={`badge ${getCategoryClass(product.category_name)}`} style={{ fontSize: 10 }}>
+            {product.category_name}
+          </span>
+          <h3>{product.name}</h3>
+          <p className="stock-info" style={isLowStock ? { color: '#b91c1c', fontWeight: 700 } : undefined}>
+            In Stock: {formatStockForProduct(salesBalance, product, { showBaseInParens: false })}
+            {isLowStock && <span style={{ marginLeft: 6, fontSize: 10, background: '#dc2626', color: '#fff', padding: '1px 6px', borderRadius: 8, fontWeight: 700 }}>LOW</span>}
+          </p>
+          <div className="product-price">
+            <div className="price">{curSym}{(parseFloat(displayUnit.price) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span>/ {displayUnit.name}</span></div>
+          </div>
+          {(() => {
+            const altUnits = units.filter(u => u.name !== displayUnit.name);
+            if (altUnits.length === 0) return null;
+            return (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                {altUnits.map(u => (
+                  <button
+                    key={u.name}
+                    onClick={e => { e.stopPropagation(); setQtyOnAdd({ product, unit: u.name, value: '1' }); }}
+                    title={`Add 1 ${u.name} (${curSym}${(parseFloat(u.price) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`}
+                    style={{
+                      padding: '6px 12px', borderRadius: 14, fontSize: 12.5, fontWeight: 700, cursor: 'pointer',
+                      minHeight: 30,
+                      background: '#f1f5f9',
+                      border: '1px solid #cbd5e1',
+                      color: '#334155',
+                    }}
+                  >
+                    + {u.name}
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
+        </div>
+        {product.image_url ? (
+          <img
+            src={`${API_BASE}${product.image_url}`}
+            alt={product.name}
+            style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }}
+          />
+        ) : null}
+      </div>
+    );
+  }), [displayProducts, quickSyncIds, search, blockOversell, curSym, toggleQuickItem]);
+
   return (
     <>
       {dialog}
@@ -3031,90 +3108,7 @@ const POS = () => {
           )}
 
           <div className="product-grid">
-            {displayProducts.map(product => {
-              const salesBalance = parseFloat(product.sales_balance || 0);
-              const isQuick = quickSyncIds.has(product.sync_id);
-              const units = unitsForProduct(product);
-              // The search box holds one of this item's unit barcodes (typed,
-              // or a scanner typing into it): the tile shows and adds THAT
-              // unit — the bottle barcode shows K10 / Bottle, not the case.
-              const scannedUnit = unitForSearch(product, search);
-              const displayUnit = (scannedUnit && units.find(u => u.name === scannedUnit)) || pickDisplayUnit(product);
-              const stockBlocked = blockOversell && salesBalance <= 0;
-              // v1.6.7: low-stock highlight. Threshold = the product's own
-              // min_stock if set (> 0), else 10. Items already ran the
-              // <= 0 hide filter above so salesBalance is always > 0 here.
-              const lowThreshold = parseFloat(product.min_stock || 0) > 0 ? parseFloat(product.min_stock) : 10;
-              const isLowStock = salesBalance > 0 && salesBalance < lowThreshold;
-              return (
-                <div key={product.id} className="product-card"
-                  onClick={() => { if (!stockBlocked) setQtyOnAdd({ product, unit: displayUnit.name, value: '1' }); }}
-                  title={stockBlocked ? `${product.name} is out of stock` : (isLowStock ? `Low stock — only ${salesBalance} left (threshold ${lowThreshold})` : '')}
-                  style={{ display: 'flex', alignItems: 'center', gap: 10, border: isLowStock ? '2px solid #dc2626' : (salesBalance <= 0 ? '2px solid #fca5a5' : undefined), background: isLowStock ? '#fef2f2' : (salesBalance <= 0 ? '#fff5f5' : undefined), position: 'relative', cursor: stockBlocked ? 'not-allowed' : 'pointer' }}>
-                  {/* Star pin button */}
-                  <button
-                    onClick={e => { e.stopPropagation(); toggleQuickItem(product); }}
-                    title={isQuick ? 'Remove from Quick Items' : 'Add to Quick Items'}
-                    style={{
-                      position: 'absolute', top: 4, right: 4,
-                      background: 'none', border: 'none', cursor: 'pointer',
-                      color: isQuick ? '#f59e0b' : '#cbd5e1', padding: 2, fontSize: 14,
-                    }}
-                  >
-                    <FiStar size={13} fill={isQuick ? '#f59e0b' : 'none'} />
-                  </button>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <span className={`badge ${getCategoryClass(product.category_name)}`} style={{ fontSize: 10 }}>
-                      {product.category_name}
-                    </span>
-                    <h3>{product.name}</h3>
-                    <p className="stock-info" style={isLowStock ? { color: '#b91c1c', fontWeight: 700 } : undefined}>
-                      In Stock: {formatStockForProduct(salesBalance, product, { showBaseInParens: false })}
-                      {isLowStock && <span style={{ marginLeft: 6, fontSize: 10, background: '#dc2626', color: '#fff', padding: '1px 6px', borderRadius: 8, fontWeight: 700 }}>LOW</span>}
-                    </p>
-                    <div className="product-price">
-                      {/* v1.8.4: format with 2dp so derived per-packaging
-                          prices (basePrice × conv with non-terminating base)
-                          don't print as '28.000080000000004'. */}
-                      <div className="price">{curSym}{(parseFloat(displayUnit.price) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span>/ {displayUnit.name}</span></div>
-                    </div>
-                    {/* Alt-unit buttons only — the default unit is added by
-                        tapping the card body, so its button would be redundant. */}
-                    {(() => {
-                      const altUnits = units.filter(u => u.name !== displayUnit.name);
-                      if (altUnits.length === 0) return null;
-                      return (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
-                          {altUnits.map(u => (
-                            <button
-                              key={u.name}
-                              onClick={e => { e.stopPropagation(); setQtyOnAdd({ product, unit: u.name, value: '1' }); }}
-                              title={`Add 1 ${u.name} (${curSym}${(parseFloat(u.price) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`}
-                              style={{
-                                padding: '6px 12px', borderRadius: 14, fontSize: 12.5, fontWeight: 700, cursor: 'pointer',
-                                minHeight: 30,
-                                background: '#f1f5f9',
-                                border: '1px solid #cbd5e1',
-                                color: '#334155',
-                              }}
-                            >
-                              + {u.name}
-                            </button>
-                          ))}
-                        </div>
-                      );
-                    })()}
-                  </div>
-                  {product.image_url ? (
-                    <img
-                      src={`${API_BASE}${product.image_url}`}
-                      alt={product.name}
-                      style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }}
-                    />
-                  ) : null}
-                </div>
-              );
-            })}
+            {productGridNodes}
           </div>
         </div>
 
