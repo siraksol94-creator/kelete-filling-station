@@ -845,4 +845,27 @@ module.exports = [
       db.exec('CREATE INDEX IF NOT EXISTS idx_attendant_shifts_business_user_status ON attendant_shifts (business_type, attendant_user_id, status)');
     },
   },
+  {
+    version: 39,
+    name: 'orders_trading_day_index',
+    // 2027-01-02 — the Sales Report / Cash Report both range-scan
+    // orders by (tenant, trading day) and then exclude deleted rows.
+    // Without an index on those columns SQLite walks the orders table
+    // for every page load — the main cause of the "Loading…" pause
+    // users see on both reports. One compound index makes the scan a
+    // seek; adding created_at at the tail keeps the ORDER BY cheap.
+    up(db) {
+      db.exec(
+        'CREATE INDEX IF NOT EXISTS idx_orders_tenant_busday_deleted '
+        + 'ON orders (tenant_id, business_date, deleted_at, created_at)'
+      );
+      // Fallback scans that fall through to DATE(created_at) (rows that
+      // pre-date business_date) still benefit from a plain created_at
+      // index per tenant.
+      db.exec(
+        'CREATE INDEX IF NOT EXISTS idx_orders_tenant_created_deleted '
+        + 'ON orders (tenant_id, created_at, deleted_at)'
+      );
+    },
+  },
 ];
