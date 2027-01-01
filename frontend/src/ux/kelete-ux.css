@@ -2,6 +2,46 @@
    Loaded after index.css. Class names start with "k-" so nothing existing
    is restyled by accident. */
 
+/* 2027-01-01 — performance override. The UX layer carries ~35 infinite
+   animations (car/tanker/pump/wave/bubble/etc). On low-RAM devices the
+   cumulative paint cost made the shell feel sluggish on pages where one
+   of these decorative elements happened to be mounted. Silence the
+   background loops while keeping one-shot entrance animations (k-pop,
+   k-l3-rise, k-fill-up, k-donut-in, k-grow, k-bar-grow, k-stamp-in,
+   k-sd-*, k-lc-draw) and the short spinner used in modals (k-l3-spin).
+   Re-enable any of these the day a proper prefers-reduced-motion
+   opt-in UI ships. */
+.k-activity-fuel,
+.k-activity-car,
+.k-fuel-flow,
+.k-gauge-fill,
+.k-car-bob,
+.k-pump-digits text,
+.k-shimmer,
+.k-star,
+.k-login-car,
+.k-tank-surface,
+.k-wave-back,
+.k-wave-front,
+.k-bubble,
+.k-low-pulse,
+.k-wx-rays,
+.k-wx-cloud,
+.k-wx-drop,
+.k-wx-bolt,
+.k-wx-fog,
+.k-wx-moon,
+.k-emblem-light,
+.k-wx-geo-pin.is-finding::after,
+.k-pipe-flow,
+.k-tank-link-ico,
+.k-tanker.is-moving,
+.k-tanker.is-moving .k-tanker-wheel,
+.k-pump.is-live .k-pump-glow,
+.k-pump-dot {
+  animation: none !important;
+}
+
 :root {
   --k-space-1: 4px; --k-space-2: 8px; --k-space-3: 12px; --k-space-4: 16px; --k-space-5: 24px;
   --k-text-xs: 11px; --k-text-sm: 13px; --k-text-md: 14px; --k-text-lg: 16px;

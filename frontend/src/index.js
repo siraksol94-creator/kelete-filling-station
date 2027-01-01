@@ -13,8 +13,12 @@ import './mobile.css'; // 2027-01-01 — Capacitor APK safety-net layer (loads L
 import './i18n'; // init i18next before App mounts so t() works on first render
 import App from './App';
 import api from './services/api';
-import ActivityBar from './ux/ActivityBar';
-import { installActivity, listenForIntent } from './ux/activity';
+// 2027-01-01 — ActivityBar (the fuel-car overlay that slid across the top
+// during every request) was kept in RAM across every page and animated
+// continuously on slow requests. Removed to keep the shell light on low-RAM
+// devices; requests that really take long show their own loader.
+// import ActivityBar from './ux/ActivityBar';
+// import { installActivity, listenForIntent } from './ux/activity';
 import installForceUppercase from './utils/forceUppercase';
 import { installZambiaTime } from './utils/zambiaTime';
 
@@ -26,10 +30,5 @@ installZambiaTime();
 // 2026-09-16 — every text box types in capital letters (utils/forceUppercase.js).
 installForceUppercase();
 
-// UX-2 — one fuelling-car activity bar for every screen: counts API calls that
-// follow something the user did (timer refreshes are ignored).
-installActivity(api);
-listenForIntent();
-
 const root = ReactDOM.createRoot(document.getElementById('root'));
-root.render(<><ActivityBar /><App /></>);
+root.render(<App />);

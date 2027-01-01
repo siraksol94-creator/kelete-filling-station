@@ -652,7 +652,7 @@ const POS = () => {
     const matchSearch = matchTokens(search, p.name, p.code, p.barcode, barcodeText(p));
     return matchCategory && matchSearch && hasSalesStock;
   }), [products, activeCatIds, search]);
-  const POS_DISPLAY_CAP = 200;
+  const POS_DISPLAY_CAP = 50;
   const displayProducts = React.useMemo(
     () => filteredProducts.slice(0, POS_DISPLAY_CAP),
     [filteredProducts]
@@ -2859,6 +2859,8 @@ const POS = () => {
           <img
             src={`${API_BASE}${product.image_url}`}
             alt={product.name}
+            loading="lazy"
+            decoding="async"
             style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }}
           />
         ) : null}
