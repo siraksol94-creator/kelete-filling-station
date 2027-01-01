@@ -139,7 +139,6 @@ export function TicketsPage({ method }) {
       net += amt;
     }
     return { litres, gross, discount, net };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.lines, isDiscount]);
 
   const submit = async (e) => {
