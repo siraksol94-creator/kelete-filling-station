@@ -57,3 +57,11 @@ frontend/build.rolledback/
 # Throw-away TEST database (ops/test-db/make-test-db.js): logins, its own
 # sign-in key and databases. Never commit (2026-12-16).
 /test-data/
+
+# Local working notes and git-export artifacts (2027-01-02). These slipped
+# into the repo once via a stray `git add -A`; block them so it can't
+# happen again.
+/KELETE-SYSTEM.md
+/PENDING-DISCUSSIONS.md
+*.mbox
+*.patch
