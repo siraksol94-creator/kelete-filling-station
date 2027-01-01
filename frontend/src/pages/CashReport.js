@@ -1278,7 +1278,7 @@ const CashReport = () => {
             )}
             {/* v1.10.9 — Admin-only delete of the saved snapshot. After delete,
                 the bottom per-currency cards fall back to live daily figures. */}
-            {!editMode && savedReportId && isShopTenant && canReopenShift && (
+            {!editMode && savedReportId && isShopTenant && canReopenShift && !shopShift && (
               <button
                 className="btn"
                 onClick={async () => {
