@@ -151,13 +151,17 @@ function syncFuelDayReceipt(db, { date, tenantId, userId = null, branchId = null
 
 // Fuel revenue by trading day for the Dashboard: what the closed shifts sold
 // (litres × price at the nozzles) minus credit tickets, which are already
-// customer orders (F2) and so already in the order totals.
+// customer orders (F2) and so already in the order totals. 2027-01-01 — also
+// less every shift's discount_amount: Discount tickets sold fuel at a cut
+// price, so gross nozzle receipts over-state what the business actually earned.
 function fuelRevenueByDay(db, fromDate, toDate) {
   const rows = db.prepare(`
     SELECT ${SHIFT_DAY} AS day,
            COALESCE(SUM((SELECT COALESCE(SUM(r.expected_cash), 0) FROM shift_nozzle_readings r WHERE r.shift_id = s.id)), 0)
          - COALESCE(SUM((SELECT COALESCE(SUM(c.amount), 0) FROM shift_credit_sales c
-                          WHERE c.shift_id = s.id AND COALESCE(c.payment_method, 'Credit') = 'Credit')), 0) AS revenue
+                          WHERE c.shift_id = s.id AND COALESCE(c.payment_method, 'Credit') = 'Credit')), 0)
+         - COALESCE(SUM((SELECT COALESCE(SUM(c.discount_amount), 0) FROM shift_credit_sales c
+                          WHERE c.shift_id = s.id AND c.payment_method = 'Discount')), 0) AS revenue
       FROM attendant_shifts s
      WHERE s.status = 'Closed' AND ${SHIFT_DAY} >= ? AND ${SHIFT_DAY} <= ?
      GROUP BY day

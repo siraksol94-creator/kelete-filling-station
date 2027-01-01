@@ -749,27 +749,6 @@ module.exports = [
     },
   },
   {
-    version: 34,
-    name: 'shift_credit_sales_discount_amount',
-    // 2027-01-01 — Discount Sales (payment_method='Discount'): fuel sold at a
-    // cut price to specific customers (walk-in allowed). Saved here alongside
-    // Credit and 1Card tickets so the shift reconciles. Two new columns:
-    //   discount_per_litre  K per litre off the posted price
-    //   discount_amount     litres × discount_per_litre (stored once so the
-    //                       shift summary doesn't have to recompute it)
-    // Both default to 0 so existing Credit / 1Card / Cash tickets are unaffected.
-    up(db) {
-      const cols = db.prepare('PRAGMA table_info(shift_credit_sales)').all().map((c) => c.name);
-      if (cols.length === 0) return; // table doesn't exist on this book (shop-only branch)
-      if (!cols.includes('discount_per_litre')) {
-        db.exec('ALTER TABLE shift_credit_sales ADD COLUMN discount_per_litre REAL NOT NULL DEFAULT 0');
-      }
-      if (!cols.includes('discount_amount')) {
-        db.exec('ALTER TABLE shift_credit_sales ADD COLUMN discount_amount REAL NOT NULL DEFAULT 0');
-      }
-    },
-  },
-  {
     version: 35,
     name: 'tank_opening_row_editable',
     // 2027-01-01 — relax the F4 tank-ledger guards so the tank's single
@@ -795,6 +774,27 @@ module.exports = [
         WHEN OLD.type != 'opening'
         BEGIN SELECT RAISE(ABORT, 'Tank ledger rows cannot be changed. Post an adjustment instead.'); END;
       `);
+    },
+  },
+  {
+    version: 36,
+    name: 'shift_credit_sales_discount_amount',
+    // 2027-01-01 — Discount Sales (payment_method='Discount'): fuel sold at a
+    // cut price to specific customers (walk-in allowed). Saved here alongside
+    // Credit and 1Card tickets so the shift reconciles. Two new columns:
+    //   discount_per_litre  K per litre off the posted price
+    //   discount_amount     litres × discount_per_litre (stored once so the
+    //                       shift summary doesn't have to recompute it)
+    // Both default to 0 so existing Credit / 1Card / Cash tickets are unaffected.
+    up(db) {
+      const cols = db.prepare('PRAGMA table_info(shift_credit_sales)').all().map((c) => c.name);
+      if (cols.length === 0) return; // table doesn't exist on this book (shop-only branch)
+      if (!cols.includes('discount_per_litre')) {
+        db.exec('ALTER TABLE shift_credit_sales ADD COLUMN discount_per_litre REAL NOT NULL DEFAULT 0');
+      }
+      if (!cols.includes('discount_amount')) {
+        db.exec('ALTER TABLE shift_credit_sales ADD COLUMN discount_amount REAL NOT NULL DEFAULT 0');
+      }
     },
   },
 ];

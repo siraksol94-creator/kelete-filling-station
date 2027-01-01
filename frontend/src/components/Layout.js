@@ -801,7 +801,7 @@ const Layout = () => {
       '/messages': 'Messages',
       '/hr': 'HR & Payroll',
       // UX-6 — pages that showed "Dashboard" as their title.
-      '/fuel/shifts': 'Attendant Shifts', '/fuel/credit-sales': 'Credit Sales', '/fuel/onecard-sales': '1Card Sales',
+      '/fuel/shifts': 'Attendant Shifts', '/fuel/credit-sales': 'Credit Sales', '/fuel/onecard-sales': '1Card Sales', '/fuel/discount-sales': 'Discount Sales',
       '/fuel/cash-report': 'Fuel Cash Report', '/fuel/deliveries': 'Fuel Deliveries', '/fuel/tanks': 'Tanks Setup',
       '/fuel/tank-dips': 'Tank Dips', '/fuel/tank-ledger': 'Tank Ledger', '/fuel/bin-card': 'Fuel Bin Card',
       '/fuel/pumps': 'Pumps & Nozzles', '/fuel/grades': 'Fuel Grades',
@@ -926,6 +926,11 @@ const Layout = () => {
                   {!hq && hasPageAccess('FuelCard') && (
                   <div className={`nav-item ${isActive('/fuel/onecard-sales') ? 'active' : ''}`} onClick={() => navigate('/fuel/onecard-sales')}>
                     <FiCreditCard className="nav-icon" /> <span>1Card Sales</span>
+                  </div>
+                  )}
+                  {!hq && hasPageAccess('FuelDiscount') && (
+                  <div className={`nav-item ${isActive('/fuel/discount-sales') ? 'active' : ''}`} onClick={() => navigate('/fuel/discount-sales')}>
+                    <FiCreditCard className="nav-icon" /> <span>Discount Sales</span>
                   </div>
                   )}
                   {!hq && hasPageAccess('FuelCashReport') && (

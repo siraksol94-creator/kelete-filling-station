@@ -42,10 +42,13 @@ const shiftAuth = require('../middleware/auth');
 const canReadShifts = (req, res, next) => (shiftAuth.hasActiveRole(req, shiftAuth.SUPERVISOR_ROLES)
   ? next() : shiftAuth.requirePagePerm('Fuel', 'FuelShifts', 'FuelCredit', 'FuelCard', 'FuelCashReport', 'FuelDeliveries', 'FuelTanks', 'FuelPumps')(req, res, next));
 // 2026-12-30 — credit and 1Card tickets share an address but are two pages, each
-// with its own right.
+// with its own right. 2027-01-01 — add Discount (fuel sold at a cut price to
+// walk-in or named customers; saved paid, no AR).
 const { holdsPage } = require('../middleware/permissions');
-const mayTicket = (req, res, next, method) => (holdsPage(req, method === '1Card' ? 'FuelCard' : 'FuelCredit') ? next()
-  : res.status(403).json({ error: `You do not have permission for ${method === '1Card' ? '1Card' : 'credit'} tickets.`, code: 'PERMISSION_DENIED' }));
+const TICKET_PAGE = { Credit: 'FuelCredit', '1Card': 'FuelCard', Discount: 'FuelDiscount' };
+const TICKET_LABEL = { Credit: 'credit', '1Card': '1Card', Discount: 'discount' };
+const mayTicket = (req, res, next, method) => (holdsPage(req, TICKET_PAGE[method] || 'FuelCredit') ? next()
+  : res.status(403).json({ error: `You do not have permission for ${TICKET_LABEL[method] || 'credit'} tickets.`, code: 'PERMISSION_DENIED' }));
 const canAddTicket = (req, res, next) => mayTicket(req, res, next, String((req.body || {}).payment_method || 'Credit').trim());
 const canDeleteTicket = (req, res, next) => mayTicket(req, res, next, (db.prepare('SELECT payment_method FROM shift_credit_sales WHERE id = ?').get(req.params.cid) || {}).payment_method);
 router.get('/', auth, canReadShifts, (req, res) => {
@@ -167,6 +170,8 @@ router.get('/daily-rollup', auth, (req, res) => {
       s.gross_from_nozzles = db.prepare("SELECT COALESCE(SUM(expected_cash),0) AS t FROM shift_nozzle_readings WHERE shift_id = ?").get(s.id).t;
       s.credit_total  = db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = 'Credit'").get(s.id).t;
       s.onecard_total = db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = '1Card'").get(s.id).t;
+      // 2027-01-01 — Discount-method tickets: K discounted on this shift.
+      s.discount_total = db.prepare("SELECT COALESCE(SUM(discount_amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = 'Discount'").get(s.id).t;
 
       // POS sales rolled up per shift (services/shiftPos — the same count the
       // server uses for expected cash).
@@ -378,6 +383,19 @@ router.get('/day-summary', auth, (req, res) => {
        ORDER BY customer_name
     `).all(...shiftIds);
 
+    // 2027-01-01 — Discount-method tickets per customer: the attendant sold
+    // fuel at a cut price, so the report shows how much was given away.
+    const discounts = shiftIds.length === 0 ? [] : db.prepare(`
+      SELECT customer_name,
+             COALESCE(SUM(litres), 0) AS litres,
+             COALESCE(SUM(amount), 0) AS paid,
+             COALESCE(SUM(discount_amount), 0) AS total
+        FROM shift_credit_sales
+       WHERE shift_id IN (${placeholders}) AND payment_method = 'Discount'
+       GROUP BY customer_name
+       ORDER BY customer_name
+    `).all(...shiftIds);
+
     // Totals
     const grossRow = shiftIds.length === 0 ? { t: 0 } : db.prepare(`
       SELECT COALESCE(SUM(expected_cash), 0) AS t
@@ -389,18 +407,20 @@ router.get('/day-summary', auth, (req, res) => {
     const swipes      = shifts.reduce((s, x) => s + Number(x.payment_swipes || 0), 0);
     const creditTotal = credits.reduce((s, r) => s + Number(r.total), 0);
     const onecardTotal = onecards.reduce((s, r) => s + Number(r.total), 0);
+    // 2027-01-01 — K given away on Discount tickets for these shifts.
+    const discountTotal = discounts.reduce((s, r) => s + Number(r.total), 0);
     const otherTotal  = shifts.reduce((s, x) => s + Number(x.payment_other || 0), 0); // "Other" tender
     // till sales on these shifts (lubricants etc.): in the takings, and their
     // non-cash part off the cash (as the Fuel Cash Report)
     const pos = posOnShifts(db, shiftIds);
-    const totalDeductions = mobileMoney + swipes + otherTotal + creditTotal + onecardTotal + pos.credit + pos.momo + pos.bank;
+    const totalDeductions = mobileMoney + swipes + otherTotal + creditTotal + onecardTotal + discountTotal + pos.credit + pos.momo + pos.bank;
     const expectedCash = Math.max(0, Number((gross + pos.gross - totalDeductions).toFixed(2)));
     const cashInHand   = shifts.reduce((s, x) => s + Number(x.payment_cash || 0), 0);
     const variance     = Number((cashInHand - expectedCash).toFixed(2));
 
     res.json({
-      pumpGrades, dips, tank_dips_detail: tankDipsDetail, credits, onecards,
-      deductions: { mobile_money: mobileMoney + pos.momo, swipes: swipes + pos.bank, other: otherTotal, onecard_total: onecardTotal, credit_total: creditTotal + pos.credit, total: totalDeductions },
+      pumpGrades, dips, tank_dips_detail: tankDipsDetail, credits, onecards, discounts,
+      deductions: { mobile_money: mobileMoney + pos.momo, swipes: swipes + pos.bank, other: otherTotal, onecard_total: onecardTotal, credit_total: creditTotal + pos.credit, discount_total: discountTotal, total: totalDeductions },
       totals: { gross: Number((gross + pos.gross).toFixed(2)), fuel_gross: gross, pos_gross: pos.gross, expected_cash: expectedCash, cash_in_hand: cashInHand, variance },
     });
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -592,9 +612,15 @@ router.post('/:id/credit-sales', auth, canAddTicket, (req, res) => {
             supplier_id = null,
             vehicle_registration = '', fuel_grade_id = null,
             litres, price_per_litre, amount = null,
+            discount_per_litre = 0,
             receipt_number = '', notes = '', date = null } = req.body;
     const method = String(payment_method).trim() || 'Credit';
-    if (!customer_name || !(Number(litres) > 0)) throw new Error('customer_name and litres are required');
+    // 2027-01-01 — Discount tickets may be walk-in: customer_name is optional
+    // (defaults to 'Walk-in'). Credit / 1Card still demand it for the audit
+    // trail (who got the fuel on account / on the card).
+    const name = String(customer_name || '').trim()
+      || (method === 'Discount' ? 'Walk-in' : '');
+    if (!name || !(Number(litres) > 0)) throw new Error('customer_name and litres are required');
     // 2026-12-29 — credit + 1Card tickets must land on the shift's trading
     // day, not on the clock-day of the save: a shift opened on the 28th but
     // reported on the 29th was filing its tickets under the 29th and
@@ -602,7 +628,14 @@ router.post('/:id/credit-sales', auth, canAddTicket, (req, res) => {
     const shiftDay = shift.shift_date || String(shift.opened_at || '').slice(0, 10) || businessTime.businessDate();
     const ppl = Number(price_per_litre) || 0;
     const qty = Number(litres);
-    const amt = amount != null ? Number(amount) : Number((qty * ppl).toFixed(2));
+    // 2027-01-01 — Discount tickets: save the amount NET of the discount. The
+    // attendant types the posted price and per-litre discount; stored amount
+    // is what the customer actually paid (qty × (ppl − discPerL)). Credit /
+    // 1Card keep the existing rule (amt = qty × ppl).
+    const discPerL = method === 'Discount' ? Math.max(0, Number(discount_per_litre) || 0) : 0;
+    const netPpl = method === 'Discount' ? Math.max(0, ppl - discPerL) : ppl;
+    const amt = amount != null ? Number(amount) : Number((qty * netPpl).toFixed(2));
+    const discAmt = Number((qty * discPerL).toFixed(2));
     // Typed as money: the litres are rounded to 2 decimals, so allow that much.
     if (method === '1Card' && amount != null && !(amt > 0 && Math.abs(qty * ppl - amt) <= ppl * 0.005 + 0.011)) {
       throw Object.assign(new Error(`${qty} litres at K${ppl} does not come to K${amt.toFixed(2)}.`), { status: 400 });
@@ -759,7 +792,7 @@ router.post('/:id/credit-sales', auth, canAddTicket, (req, res) => {
         ? (db.prepare('SELECT name FROM fuel_grades WHERE id = ?').get(fuel_grade_id)?.name || 'Fuel')
         : 'Fuel';
       const cardLabel = card_number ? ` · ${String(card_number).trim()}` : '';
-      const desc = `1Card Sale — ${customer_name.trim()}${cardLabel} — ${qty.toFixed(2)}L ${gradeName}`;
+      const desc = `1Card Sale — ${name}${cardLabel} — ${qty.toFixed(2)}L ${gradeName}`;
       // 2026-12-29 — when the picker returned an HQ-pool supplier, supplier.id
       // is an id from HQ's own DB and does not exist in this branch's
       // `suppliers` table. ap_payments.supplier_id has a real FK against local
@@ -795,9 +828,10 @@ router.post('/:id/credit-sales', auth, canAddTicket, (req, res) => {
         linked_order_id, linked_order_sync_id,
         supplier_id, supplier_sync_id,
         linked_ap_payment_id, linked_ap_payment_sync_id,
+        discount_per_litre, discount_amount,
         date
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-    `).run(req.params.id, method, customer?.id || null, customer?.sync_id || null, customer_name.trim(),
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    `).run(req.params.id, method, customer?.id || null, customer?.sync_id || null, name,
            card_number, vehicle_registration, fuel_grade_id,
            qty, ppl, amt, receipt_number, notes,
            linkedOrderId, linkedOrderSyncId,
@@ -808,6 +842,7 @@ router.post('/:id/credit-sales', auth, canAddTicket, (req, res) => {
              : (supplier?.id ?? null),
            supplier?.sync_id || null,
            linkedApPaymentId, linkedApPaymentSyncId,
+           discPerL, discAmt,
            date || shiftDay);
 
     return db.prepare('SELECT * FROM shift_credit_sales WHERE id = ?').get(info.lastInsertRowid);
@@ -835,9 +870,13 @@ router.post('/:id/finalize', auth, (req, res) => {
     const gross = db.prepare("SELECT COALESCE(SUM(expected_cash),0) AS t FROM shift_nozzle_readings WHERE shift_id = ?").get(req.params.id).t;
     const credit  = db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = 'Credit'").get(req.params.id).t;
     const onecard = db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = '1Card'").get(req.params.id).t;
+    // 2027-01-01 — Discount tickets: the drawer holds net, not gross. Sum the
+    // stored discount_amount (already litres × disc/L) across this shift and
+    // feed it to shiftExpectedCash as another non-cash deduction.
+    const discount = db.prepare("SELECT COALESCE(SUM(discount_amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = 'Discount'").get(req.params.id).t;
     // Decision 2026-11-18: "Other" tender reduces expected cash (the stored value when none is sent).
     const other = payment_other == null ? Number(shift.payment_other || 0) : Number(payment_other || 0);
-    const expectedCash = shiftExpectedCash({ fuelGross: gross, credit, onecard, mobile: payment_mobile, swipes: payment_swipes, other, pos: posOnShifts(db, [req.params.id]) });
+    const expectedCash = shiftExpectedCash({ fuelGross: gross, credit, onecard, discount, mobile: payment_mobile, swipes: payment_swipes, other, pos: posOnShifts(db, [req.params.id]) });
     const variance = Number((Number(payment_cash) - expectedCash).toFixed(2));
     db.prepare(`
       UPDATE attendant_shifts
@@ -1139,12 +1178,15 @@ router.post('/:id/close', auth, (req, res) => {
     //    shift_credit_sales ledger — the attendant doesn't type them.
     const creditTotal  = db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = 'Credit'").get(req.params.id).t;
     const onecardTotal = db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = '1Card'").get(req.params.id).t;
+    // 2027-01-01 — total K discounted across Discount-method tickets on this shift.
+    const discountTotal = db.prepare("SELECT COALESCE(SUM(discount_amount),0) AS t FROM shift_credit_sales WHERE shift_id = ? AND payment_method = 'Discount'").get(req.params.id).t;
 
     // 5. Expected cash = gross - all non-cash deductions. Only Mobile Money
-    //    and Swipes come in as typed numbers; Credit + 1Card are computed.
+    //    and Swipes come in as typed numbers; Credit + 1Card + Discount are
+    //    computed from shift_credit_sales.
     // Decision 2026-11-18: an "Other" tender (e.g. vouchers) also reduces expected cash.
     // Till sales made on this shift are in it too (services/shiftPos).
-    const expectedCash = shiftExpectedCash({ fuelGross: grossSales, credit: creditTotal, onecard: onecardTotal,
+    const expectedCash = shiftExpectedCash({ fuelGross: grossSales, credit: creditTotal, onecard: onecardTotal, discount: discountTotal,
       mobile: payment_mobile || 0, swipes: payment_swipes || 0, other: payment_other || 0, pos: posOnShifts(db, [req.params.id]) });
     const variance = Number((Number(payment_cash || 0) - expectedCash).toFixed(2));
 

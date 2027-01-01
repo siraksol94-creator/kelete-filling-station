@@ -12,6 +12,7 @@ const LEGACY_MAP = {
   CreditSales:      'Fuel',
   FleetCustomers:   'Fuel',
   FuelCard:         'Fuel',
+  FuelDiscount:     'Fuel',
   FuelCashReport:   'Fuel',
   FuelDeliveries:   'Fuel',
   TankDips:         'Fuel',

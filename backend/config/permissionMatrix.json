@@ -8,6 +8,7 @@
   "CreditSales": "Fuel",
   "FleetCustomers": "Fuel",
   "FuelCard": "Fuel",
+  "FuelDiscount": "Fuel",
   "FuelCashReport": "Fuel",
   "FuelDeliveries": "Fuel",
   "TankDips": "Fuel",
@@ -365,6 +366,11 @@
     "FuelCard:Delete",
     "FuelCard:Edit",
     "FuelCard:View",
+    "FuelDiscount",
+    "FuelDiscount:Add",
+    "FuelDiscount:Delete",
+    "FuelDiscount:Edit",
+    "FuelDiscount:View",
     "FuelShifts",
     "FuelShifts:Add",
     "FuelShifts:Delete",
@@ -373,6 +379,7 @@
    ],
    "screens": [
     "fuel/credit-sales",
+    "fuel/discount-sales",
     "fuel/onecard-sales",
     "fuel/shifts"
    ]
@@ -446,10 +453,16 @@
     "FuelCard:Add",
     "FuelCard:Delete",
     "FuelCard:Edit",
-    "FuelCard:View"
+    "FuelCard:View",
+    "FuelDiscount",
+    "FuelDiscount:Add",
+    "FuelDiscount:Delete",
+    "FuelDiscount:Edit",
+    "FuelDiscount:View"
    ],
    "screens": [
     "fuel/credit-sales",
+    "fuel/discount-sales",
     "fuel/onecard-sales"
    ]
   },
@@ -466,10 +479,16 @@
     "FuelCard:Add",
     "FuelCard:Delete",
     "FuelCard:Edit",
-    "FuelCard:View"
+    "FuelCard:View",
+    "FuelDiscount",
+    "FuelDiscount:Add",
+    "FuelDiscount:Delete",
+    "FuelDiscount:Edit",
+    "FuelDiscount:View"
    ],
    "screens": [
     "fuel/credit-sales",
+    "fuel/discount-sales",
     "fuel/onecard-sales"
    ]
   },
@@ -548,6 +567,11 @@
     "FuelCashReport:Delete",
     "FuelCashReport:Edit",
     "FuelCashReport:View",
+    "FuelDiscount",
+    "FuelDiscount:Add",
+    "FuelDiscount:Delete",
+    "FuelDiscount:Edit",
+    "FuelDiscount:View",
     "FuelShifts",
     "FuelShifts:Add",
     "FuelShifts:Delete",
@@ -563,6 +587,7 @@
    "screens": [
     "fuel/cash-report",
     "fuel/credit-sales",
+    "fuel/discount-sales",
     "fuel/onecard-sales",
     "fuel/shifts",
     "pos"
@@ -2065,6 +2090,7 @@
     "/",
     "accounting/account-receivables",
     "fuel/credit-sales",
+    "fuel/discount-sales",
     "fuel/onecard-sales",
     "fuel/shifts",
     "pos",
@@ -6925,6 +6951,11 @@
     "FuelCard:Delete",
     "FuelCard:Edit",
     "FuelCard:View",
+    "FuelDiscount",
+    "FuelDiscount:Add",
+    "FuelDiscount:Delete",
+    "FuelDiscount:Edit",
+    "FuelDiscount:View",
     "FuelShifts",
     "FuelShifts:Add",
     "FuelShifts:Delete",
@@ -6933,6 +6964,7 @@
    ],
    "screens": [
     "fuel/credit-sales",
+    "fuel/discount-sales",
     "fuel/onecard-sales",
     "fuel/shifts"
    ]
@@ -7319,6 +7351,7 @@
     "fuel/bin-card",
     "fuel/cash-report",
     "fuel/credit-sales",
+    "fuel/discount-sales",
     "fuel/onecard-sales",
     "fuel/tank-dips",
     "fuel/tank-ledger",
@@ -7868,6 +7901,7 @@
     "accounting/credit-notes",
     "fuel/credit-sales",
     "fuel/deliveries",
+    "fuel/discount-sales",
     "fuel/onecard-sales",
     "stock/empty-returns",
     "stock/grn",
@@ -8560,6 +8594,11 @@
     "FuelCard:Delete",
     "FuelCard:Edit",
     "FuelCard:View",
+    "FuelDiscount",
+    "FuelDiscount:Add",
+    "FuelDiscount:Delete",
+    "FuelDiscount:Edit",
+    "FuelDiscount:View",
     "FuelShifts",
     "FuelShifts:Add",
     "FuelShifts:Delete",
@@ -8570,6 +8609,7 @@
    ],
    "screens": [
     "fuel/credit-sales",
+    "fuel/discount-sales",
     "fuel/onecard-sales",
     "fuel/shifts",
     "pos/cash-report",

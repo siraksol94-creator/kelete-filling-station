@@ -19,9 +19,23 @@ export default function CreditSales() {
   return <TicketsPage method="Credit" />;
 }
 
-// Shared implementation used by both Credit Sales and 1Card Sales pages.
+// One vehicle on the ticket: the attendant can stack several vehicles onto a
+// single save. Each line carries its own grade, litres, price, amount — and,
+// for Discount tickets, a per-litre discount.
+const emptyLine = () => ({
+  vehicle_registration: '', fuel_grade_id: '',
+  litres: '', amount: '', typed: 'litres',
+  price_per_litre: '', discount_per_litre: '',
+  receipt_number: '',
+});
+
+// Shared implementation used by the Credit Sales, 1Card Sales and Discount
+// Sales pages (each page is a thin re-export of TicketsPage with a different
+// `method` prop).
 export function TicketsPage({ method }) {
   const isCard = method === '1Card';
+  const isDiscount = method === 'Discount';
+  const pageLabel = isCard ? '1Card' : isDiscount ? 'Discount' : 'Credit';
   const [rows, setRows] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
@@ -32,7 +46,7 @@ export function TicketsPage({ method }) {
   const logoUrl = useMemo(() => new URL(keleteLogo, window.location.origin).href, []);
   const [filter, setFilter] = useState({ from: today(), to: today(), customer_id: '', attendant_user_id: '' });
   const [showForm, setShowForm] = useState(false);
-  const emptyForm = { shift_id: '', customer_id: '', customer_name: '', card_number: '', supplier_id: '', vehicle_registration: '', fuel_grade_id: '', litres: '', amount: '', typed: 'litres', price_per_litre: '', receipt_number: '' };
+  const emptyForm = { shift_id: '', customer_id: '', customer_sync_id: '', customer_name: '', card_number: '', supplier_id: '', lines: [emptyLine()] };
   const [form, setForm] = useState(emptyForm);
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
@@ -40,16 +54,12 @@ export function TicketsPage({ method }) {
   const [printed, setPrinted] = useState(null);   // brief "printed" stamp after a save
   useEffect(() => { if (!printed) return undefined; const t = setTimeout(() => setPrinted(null), 2800); return () => clearTimeout(t); }, [printed]);
   // Vehicles the picked customer has used before — surfaced as a datalist
-  // on the Vehicle input so the operator can pick a plate they already
+  // on every Vehicle input so the operator can pick a plate they already
   // know, but typing a brand-new plate still works (datalist is a
   // suggestion, not a validator).
   const [customerVehicles, setCustomerVehicles] = useState([]);
   useEffect(() => {
     if (isCard) { setCustomerVehicles([]); return; }
-    // 2026-12-18 — resolve the customer id from either form.customer_id
-    // or, if that's blank (customers list loaded AFTER the name was typed),
-    // from the current customer_name against the customers list. Trim +
-    // case-insensitive so a stray space / Caps doesn't silently miss.
     let cid = form.customer_id;
     if (!cid && form.customer_name) {
       const needle = form.customer_name.trim().toLowerCase();
@@ -76,13 +86,12 @@ export function TicketsPage({ method }) {
         getNozzles(),
         getSettings().catch(() => ({ data: {} })),
         // 1Card picks from suppliers (Engen, Puma, …); harmless on the
-        // Credit Sales page too.
+        // Credit / Discount pages too.
         isCard ? getSuppliers().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
         getUsers().catch(() => ({ data: [] })),
       ]);
       setRows(tks.data || []); setCustomers(cs.data || []); setOpenShifts(sh.data || []); setNozzles(nz.data || []);
       setSeller(st.data?.business || {});
-      // 1Card is drawn against a fuel supplier: shop-only and inactive ones are left out.
       setSuppliers(fuelSuppliers(sp.data));
       setAttendants(us.data || []);
     } catch (e) {}
@@ -97,19 +106,57 @@ export function TicketsPage({ method }) {
   // 2026-12-30 — picked by sync_id: a station's supplier and HQ's can share a number.
   const supplierKey = (s) => s.sync_id || String(s.id);
   const pickedSupplier = isCard ? suppliers.find(s => supplierKey(s) === form.supplier_id) || null : null;
-  // Litres or money: the one typed stays, the other is worked out from the price.
+
+  // Per-line helpers. Each takes the index and the new value / grade id; the
+  // line-level calculators (typeLitres, typeAmount, setPrice, setGrade)
+  // operate on a plain {litres, amount, price_per_litre, typed, ...} object,
+  // so they compose cleanly here.
+  const patchLine = (i, patch) => setForm((f) => ({ ...f, lines: f.lines.map((ln, idx) => idx === i ? { ...ln, ...patch } : ln) }));
+  const applyLine = (i, fn) => setForm((f) => ({ ...f, lines: f.lines.map((ln, idx) => idx === i ? fn(ln) : ln) }));
+  const addLine = () => setForm((f) => ({ ...f, lines: [...f.lines, emptyLine()] }));
+  const removeLine = (i) => setForm((f) => ({ ...f, lines: f.lines.length <= 1 ? f.lines : f.lines.filter((_, idx) => idx !== i) }));
+
+  // Live totals across every line in the modal.
+  const lineAmount = (ln) => {
+    const qty = Number(ln.litres || 0);
+    const ppl = Number(ln.price_per_litre || 0);
+    const disc = isDiscount ? Math.max(0, Number(ln.discount_per_litre || 0)) : 0;
+    const net = Math.max(0, ppl - disc);
+    // Respect a typed amount when the user entered money rather than litres.
+    if (ln.typed === 'amount' && Number(ln.amount) > 0) return Number(ln.amount);
+    return Number((qty * net).toFixed(2));
+  };
+  const formTotals = useMemo(() => {
+    let litres = 0, gross = 0, discount = 0, net = 0;
+    for (const ln of form.lines) {
+      const qty = Number(ln.litres || 0);
+      const ppl = Number(ln.price_per_litre || 0);
+      const disc = isDiscount ? Math.max(0, Number(ln.discount_per_litre || 0)) : 0;
+      const amt = lineAmount(ln);
+      litres += qty;
+      gross += Number((qty * ppl).toFixed(2));
+      discount += Number((qty * disc).toFixed(2));
+      net += amt;
+    }
+    return { litres, gross, discount, net };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.lines, isDiscount]);
+
   const submit = async (e) => {
     e.preventDefault(); setErr(''); setSaving(true);
     try {
       if (!form.shift_id) throw new Error('Pick an open shift / attendant');
       if (isCard && !form.supplier_id) throw new Error('Pick the fuel-card supplier (Engen, Puma, …)');
-      if (!(Number(form.price_per_litre) > 0)) throw new Error('Pick the grade, or enter the price per litre.');
-      if (!(Number(form.litres) > 0) || !(Number(form.amount) > 0)) throw new Error('Enter the litres or the amount.');
-      // 2026-12-18 — resolve customer_id from the typed name as a fallback
-      // if onChange missed the match (trailing whitespace, case, or a race
-      // where the customers list loaded after the name was typed). Without
-      // this, the ticket saved with customer_id=NULL and the Customer
-      // filter + vehicle-history lookup both silently found nothing.
+      const nameRequired = !isDiscount;
+      if (nameRequired && !form.customer_name.trim()) throw new Error(isCard ? 'Enter the card-holder name.' : 'Pick the customer.');
+      if (!form.lines.length) throw new Error('Add at least one vehicle.');
+      for (let i = 0; i < form.lines.length; i++) {
+        const ln = form.lines[i];
+        if (!(Number(ln.price_per_litre) > 0)) throw new Error(`Line ${i + 1}: pick the grade, or enter the price per litre.`);
+        if (!(Number(ln.litres) > 0) || !(lineAmount(ln) > 0)) throw new Error(`Line ${i + 1}: enter the litres or the amount.`);
+      }
+      // Resolve the customer id from the typed name as a fallback (trailing
+      // whitespace / case / a race where the customers list loaded after).
       let resolvedCustomerId = form.customer_id;
       let resolvedCustomerSync = form.customer_sync_id;
       if (!isCard && !resolvedCustomerId && form.customer_name) {
@@ -117,34 +164,66 @@ export function TicketsPage({ method }) {
         const m = customers.find(c => String(c.name || '').trim().toLowerCase() === needle);
         if (m) { resolvedCustomerId = m.id; resolvedCustomerSync = m.sync_id || ''; }
       }
-      const res = await addShiftCreditSale(form.shift_id, {
-        payment_method: method,
-        customer_name: form.customer_name.trim(),
-        customer_id: !isCard ? (resolvedCustomerId || null) : null,
-        customer_sync_id: !isCard ? (resolvedCustomerSync || null) : null,
-        supplier_id: pickedSupplier?.id || null,
-        supplier_sync_id: pickedSupplier?.sync_id || null,
-        card_number: isCard ? form.card_number : '',
-        vehicle_registration: form.vehicle_registration,
-        fuel_grade_id: form.fuel_grade_id || null,
-        litres: Number(form.litres),
-        price_per_litre: Number(form.price_per_litre || 0),
-        amount: Number(form.amount),
-        receipt_number: form.receipt_number || '',
-      });
-      // Enrich the backend row with the human labels we already have in
-      // state so the receipt reads properly without a round-trip
-      const sh = openShifts.find(s => Number(s.id) === Number(form.shift_id));
-      const g  = grades.find(x => Number(x.grade_id) === Number(form.fuel_grade_id));
-      const sp = pickedSupplier;
-      const saved = { ...(res.data || {}),
-        attendant_name: sh?.attendant_name || '',
-        grade_name: g?.grade_name || '',
-        supplier_name: sp?.name || '',
-      };
+
+      // Save the lines one at a time: the backend is a per-ticket endpoint and
+      // credit-limit / supplier / shift-lock rules must run per insert. If one
+      // fails we stop, keep the modal open, drop the saved lines off the list
+      // and show the error against what's left.
+      const savedRows = [];
+      let remaining = form.lines.slice();
+      for (let i = 0; i < form.lines.length; i++) {
+        const ln = form.lines[i];
+        const ppl = Number(ln.price_per_litre || 0);
+        const disc = isDiscount ? Math.max(0, Number(ln.discount_per_litre || 0)) : 0;
+        const amt = lineAmount(ln);
+        try {
+          const res = await addShiftCreditSale(form.shift_id, {
+            payment_method: method,
+            customer_name: form.customer_name.trim(),
+            customer_id: !isCard ? (resolvedCustomerId || null) : null,
+            customer_sync_id: !isCard ? (resolvedCustomerSync || null) : null,
+            supplier_id: pickedSupplier?.id || null,
+            supplier_sync_id: pickedSupplier?.sync_id || null,
+            card_number: isCard ? form.card_number : '',
+            vehicle_registration: ln.vehicle_registration,
+            fuel_grade_id: ln.fuel_grade_id || null,
+            litres: Number(ln.litres),
+            price_per_litre: ppl,
+            amount: Number(amt),
+            discount_per_litre: disc,
+            receipt_number: ln.receipt_number || '',
+          });
+          const sh = openShifts.find(s => Number(s.id) === Number(form.shift_id));
+          const g  = grades.find(x => Number(x.grade_id) === Number(ln.fuel_grade_id));
+          savedRows.push({ ...(res.data || {}),
+            attendant_name: sh?.attendant_name || '',
+            grade_name: g?.grade_name || '',
+            grade_color: g?.grade_color || '',
+            supplier_name: pickedSupplier?.name || '',
+          });
+          remaining = remaining.slice(1);
+        } catch (ex) {
+          // Stop here. Keep whatever the attendant still has to save on-screen
+          // so they can fix the one line that failed without retyping the rest.
+          setForm((f) => ({ ...f, lines: remaining }));
+          const msg = ex.response?.data?.error || ex.message || 'Save failed';
+          const savedCount = savedRows.length;
+          setErr(savedCount > 0
+            ? `Line ${i + 1}: ${msg} — ${savedCount} ticket${savedCount === 1 ? '' : 's'} saved so far.`
+            : `Line ${i + 1}: ${msg}`);
+          if (savedCount > 0) await load();
+          return;
+        }
+      }
+      // All lines saved — close the modal, refresh the list, and print them
+      // as ONE run (rather than popping a print dialog per line).
       setShowForm(false); setForm(emptyForm); await load();
-      printTicket(saved, method, seller, logoUrl);
-      setPrinted(saved.customer_name || 'Ticket');
+      if (savedRows.length === 1) {
+        printTicket(savedRows[0], method, seller, logoUrl);
+      } else if (savedRows.length > 1) {
+        printTicketList(savedRows, method, { from: today(), to: today() }, seller, logoUrl);
+      }
+      setPrinted(`${savedRows.length} ticket${savedRows.length === 1 ? '' : 's'}`);
     } catch (ex) { setErr(ex.response?.data?.error || ex.message || 'Save failed'); }
     finally { setSaving(false); }
   };
@@ -155,16 +234,27 @@ export function TicketsPage({ method }) {
     catch (ex) { await ui.alert({ title: 'Delete failed', text: ex.response?.data?.error || 'Delete failed' }); }
   };
 
+  const heroTitle = isCard
+    ? '1Card Sales (Supplier Offset)'
+    : isDiscount
+      ? 'Discount Sales (Cut-Price Fuel)'
+      : 'Credit Sales (Receivables)';
+  const heroSubtitle = isCard
+    ? 'Fuel drawn against a supplier\u2019s 1Card — each ticket pays down that supplier\u2019s AP'
+    : isDiscount
+      ? 'Fuel sold at a cut price — paid in cash at the net amount, no receivable created'
+      : 'Fuel taken on account — every ticket adds to what the customer owes';
+
   return (
     <div style={S.page} className="k-page">
-      <PageHero icon={<FiCreditCard />} title={isCard ? '1Card Sales (Supplier Offset)' : 'Credit Sales (Receivables)'} date={today()}
-        subtitle={isCard ? 'Fuel drawn against a supplier’s 1Card — each ticket pays down that supplier’s AP' : 'Fuel taken on account — every ticket adds to what the customer owes'}
+      <PageHero icon={<FiCreditCard />} title={heroTitle} date={today()}
+        subtitle={heroSubtitle}
         actions={<>
           <button type="button" onClick={() => printTicketList(rows, method, filter, seller, logoUrl)} className="k-fc-btn-ghost" disabled={rows.length === 0} title="Print the full list below"><FiPrinter /> Print List</button>
-          <button type="button" onClick={() => { setForm(emptyForm); setErr(''); setShowForm(true); }} className="k-fc-btn-hero"><FiPlus /> New {isCard ? '1Card' : 'Credit'} Ticket</button>
+          <button type="button" onClick={() => { setForm({ ...emptyForm, lines: [emptyLine()] }); setErr(''); setShowForm(true); }} className="k-fc-btn-hero"><FiPlus /> New {pageLabel} Ticket</button>
         </>} />
 
-      {printed && <div className="k-stamp" role="status"><FiCheckCircle aria-hidden="true" /> Ticket saved and sent to the printer — {printed}</div>}
+      {printed && <div className="k-stamp" role="status"><FiCheckCircle aria-hidden="true" /> Saved and sent to the printer — {printed}</div>}
 
       {(() => {
         const sum = ticketSummary(rows);
@@ -224,6 +314,7 @@ export function TicketsPage({ method }) {
             <th style={S.th}>Grade</th>
             <th style={{ ...S.th, textAlign: 'right' }}>Litres</th>
             <th style={{ ...S.th, textAlign: 'right' }}>K/L</th>
+            {isDiscount && <th style={{ ...S.th, textAlign: 'right' }}>Disc K/L</th>}
             <th style={{ ...S.th, textAlign: 'right' }}>Amount</th>
             <th style={S.th}>Receipt #</th>
             <th style={S.th}></th>
@@ -239,6 +330,7 @@ export function TicketsPage({ method }) {
                 <td style={S.td}><span style={S.pill(r.grade_color || '#64748b')}>{r.grade_name || '-'}</span></td>
                 <td style={S.tdR}>{fmtL(r.litres, 2)}</td>
                 <td style={S.tdR}>{fmtK(r.price_per_litre)}</td>
+                {isDiscount && <td style={S.tdR}>{fmtK(r.discount_per_litre || 0)}</td>}
                 <td style={S.tdR}><strong>{fmtK(r.amount)}</strong></td>
                 <td style={S.td}>{r.receipt_number || '-'}</td>
                 <td style={S.td}>
@@ -249,7 +341,7 @@ export function TicketsPage({ method }) {
                 </td>
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan={isCard ? 11 : 10} style={{ padding: 0 }}><EmptyState art={<FiCreditCard size={40} color="#b45309" />} title="No tickets in this range" text={`Change the dates, or write a new ${isCard ? '1Card' : 'credit'} ticket for an attendant on an open shift.`} /></td></tr>}
+            {rows.length === 0 && <tr><td colSpan={12} style={{ padding: 0 }}><EmptyState art={<FiCreditCard size={40} color="#b45309" />} title="No tickets in this range" text={`Change the dates, or write a new ${pageLabel.toLowerCase()} ticket for an attendant on an open shift.`} /></td></tr>}
           </tbody>
         </table>
       </div>
@@ -257,9 +349,9 @@ export function TicketsPage({ method }) {
       {/* New ticket modal */}
       {showForm && (
         <div style={S.backdrop} className="k-modal-backdrop" onClick={() => setShowForm(false)}>
-          <div style={{ ...S.modal, width: 'min(640px, 95vw)' }} className="k-modal" onClick={e => e.stopPropagation()}>
+          <div style={{ ...S.modal, width: 'min(820px, 95vw)' }} className="k-modal" onClick={e => e.stopPropagation()}>
             <div style={S.modalHeader}>
-              <h3 style={{ margin: 0 }}>New {isCard ? '1Card' : 'Credit'} Ticket</h3>
+              <h3 style={{ margin: 0 }}>New {pageLabel} Ticket</h3>
               <button onClick={() => setShowForm(false)} style={S.iconBtn}><FiX /></button>
             </div>
             <form onSubmit={submit}>
@@ -269,11 +361,6 @@ export function TicketsPage({ method }) {
                   <select value={form.shift_id} onChange={e => setForm({ ...form, shift_id: e.target.value })} required style={S.input}>
                     <option value="">-- pick an open shift --</option>
                     {openShifts.map(s => {
-                      // Show the SHIFT'S trading day, not the physical click
-                      // time. A shift opened late (operator stamping it the
-                      // next morning) was labelled with the stamp day, so
-                      // tickets were being filed under the wrong business
-                      // day. Fall back to the stamp for pre-back-date rows.
                       const biz = s.shift_date || String(s.opened_at || '').slice(0, 10);
                       const stampDay = String(s.opened_at || '').slice(0, 10);
                       const label = (biz && biz !== stampDay)
@@ -301,84 +388,61 @@ export function TicketsPage({ method }) {
                     </label>
                   </>
                 ) : (
-                  <label style={{ ...S.lbl, gridColumn: '1 / -1' }}>Customer *
+                  <label style={{ ...S.lbl, gridColumn: '1 / -1' }}>{isDiscount ? 'Customer' : 'Customer *'}
                     <input list="cs-customer-list" value={form.customer_name} onChange={e => {
                       const match = customers.find(c => c.name === e.target.value);
                       setForm({ ...form, customer_name: e.target.value, customer_id: match?.id || '', customer_sync_id: match?.sync_id || '' });
-                    }} required style={S.input} placeholder="Type or pick from Suppliers & Customers → Customers" />
+                    }} required={!isDiscount} style={S.input}
+                    placeholder={isDiscount ? 'Optional — leave blank for a walk-in sale' : 'Type or pick from Suppliers & Customers → Customers'} />
                     <datalist id="cs-customer-list">
                       {customers.map(c => <option key={c.id} value={c.name} />)}
                     </datalist>
                   </label>
                 )}
-                <label style={S.lbl}>Vehicle
-                  <input list="cs-vehicle-list"
-                    value={form.vehicle_registration}
-                    onChange={e => setForm({ ...form, vehicle_registration: e.target.value.toUpperCase() })}
-                    style={S.input}
-                    placeholder={customerVehicles.length ? 'Pick a saved plate or type a new one' : 'e.g. CAA 3626'} />
-                  {/* 2026-12-18 — always render the Used-before strip when a
-                      non-1Card customer is picked, so an empty history is
-                      visibly distinct from a broken fetch. Chips are
-                      clickable; typing a brand-new plate still works. */}
-                  {!isCard && (form.customer_id || form.customer_name) && (
-                    <>
-                      {customerVehicles.length > 0 && (
-                        <datalist id="cs-vehicle-list">
-                          {customerVehicles.map(v => <option key={v} value={v} />)}
-                        </datalist>
-                      )}
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4, alignItems: 'center' }}>
-                        <span style={{ fontSize: 10, color: '#64748b', marginRight: 2 }}>Used before:</span>
-                        {customerVehicles.length === 0 ? (
-                          <span style={{ fontSize: 10, color: '#94a3b8', fontStyle: 'italic' }}>
-                            no prior vehicle on this customer's tickets
-                          </span>
-                        ) : customerVehicles.map(v => {
-                          const active = form.vehicle_registration === v;
-                          return (
-                            <button key={v} type="button"
-                              onClick={() => setForm({ ...form, vehicle_registration: v })}
-                              style={{
-                                padding: '2px 8px', fontSize: 11, fontWeight: 600,
-                                borderRadius: 10, cursor: 'pointer',
-                                border: `1px solid ${active ? '#0369a1' : '#cbd5e1'}`,
-                                background: active ? '#0ea5e9' : '#f1f5f9',
-                                color: active ? '#fff' : '#334155',
-                              }}>
-                              {v}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </>
-                  )}
-                </label>
-                <label style={S.lbl}>Receipt #
-                  <input value={form.receipt_number} onChange={e => setForm({ ...form, receipt_number: e.target.value })} style={S.input} />
-                </label>
-                <label style={S.lbl}>Grade
-                  <select value={form.fuel_grade_id} onChange={e => { const id = e.target.value; setForm(c => setGrade(c, id, grades.find(g => Number(g.grade_id) === Number(id))?.price_per_litre)); }} style={S.input}>
-                    <option value="">—</option>
-                    {grades.map(g => <option key={g.grade_id} value={g.grade_id}>{g.grade_name}</option>)}
-                  </select>
-                </label>
-                <label style={S.lbl}>Litres *<NumberField value={form.litres} onChange={v => setForm(c => typeLitres(c, v))} style={S.input} suffix="L" /></label>
-                <label style={S.lbl}>Price per litre<NumberField decimals={4} value={form.price_per_litre} onChange={v => setForm(c => setPrice(c, v))} style={S.input} prefix="K" suffix="/L" /></label>
-                <label style={S.lbl}>Amount *<NumberField value={form.amount} onChange={v => setForm(c => typeAmount(c, v))} style={{ ...S.input, fontWeight: 800 }} prefix="K" /></label>
-                <div className="k-muted" style={{ gridColumn: '1 / -1', fontSize: 12.5 }}>Type the litres or the amount. The other fills in from the price.</div>
+
+                {/* Lines — one row per vehicle being fuelled on this save. */}
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 4 }}>
+                    <div style={{ fontWeight: 700, color: '#334155' }}>Vehicles on this ticket</div>
+                    <button type="button" onClick={addLine} className="k-fc-btn-ghost" style={{ padding: '4px 10px', fontSize: 12 }}>
+                      <FiPlus /> Add vehicle
+                    </button>
+                  </div>
+                  <div style={{ display: 'grid', gap: 8, marginTop: 6 }}>
+                    {form.lines.map((ln, i) => (
+                      <LineRow key={i} index={i} line={ln} grades={grades} isDiscount={isDiscount}
+                        customerVehicles={!isCard ? customerVehicles : []}
+                        onChange={(patch) => patchLine(i, patch)}
+                        onApply={(fn) => applyLine(i, fn)}
+                        onRemove={() => removeLine(i)}
+                        removable={form.lines.length > 1}
+                      />
+                    ))}
+                  </div>
+                </div>
+
                 {(() => {
-                  const amt = Number(form.amount || 0);
                   const cust = !isCard ? customers.find((c) => String(c.id) === String(form.customer_id)) : null;
-                  const cu = cust ? creditUse(cust, amt) : null;
+                  const cu = cust && !isDiscount ? creditUse(cust, formTotals.net) : null;
                   return (
                     <div className="k-calc" style={{ gridColumn: '1 / -1' }} aria-live="polite">
                       <div className="k-calc-sum k-fc-num">
-                        <span><b>{fmtL(form.litres || 0, 2)}</b><em>litres</em></span>
-                        <i aria-hidden="true">×</i>
-                        <span><b>{fmtK(form.price_per_litre || 0)}</b><em>per litre</em></span>
-                        <i aria-hidden="true">=</i>
-                        <span className="k-calc-total"><b>{fmtK(amt)}</b><em>on this ticket</em></span>
+                        <span><b>{fmtL(formTotals.litres, 2)}</b><em>litres total</em></span>
+                        {isDiscount ? (
+                          <>
+                            <i aria-hidden="true">=</i>
+                            <span><b>{fmtK(formTotals.gross)}</b><em>gross</em></span>
+                            <i aria-hidden="true">−</i>
+                            <span><b>{fmtK(formTotals.discount)}</b><em>discount</em></span>
+                            <i aria-hidden="true">=</i>
+                            <span className="k-calc-total"><b>{fmtK(formTotals.net)}</b><em>customer pays</em></span>
+                          </>
+                        ) : (
+                          <>
+                            <i aria-hidden="true">=</i>
+                            <span className="k-calc-total"><b>{fmtK(formTotals.net)}</b><em>on this ticket</em></span>
+                          </>
+                        )}
                       </div>
                       {cu && cu.limit != null && (
                         <div className={`k-credit${cu.over > 0 ? ' is-over' : ''}`}>
@@ -399,13 +463,69 @@ export function TicketsPage({ method }) {
               </div>
               <div style={S.modalFooter}>
                 <button type="button" onClick={() => setShowForm(false)} style={S.btnSecondary}>Cancel</button>
-                <button type="submit" disabled={saving} style={S.btnPrimary}>{saving ? 'Saving…' : 'Save Ticket'}</button>
+                <button type="submit" disabled={saving} style={S.btnPrimary}>
+                  {saving ? 'Saving…' : `Save ${form.lines.length} Ticket${form.lines.length === 1 ? '' : 's'}`}
+                </button>
               </div>
             </form>
           </div>
         </div>
       )}
       {dialog}
+    </div>
+  );
+}
+
+// One editable vehicle line inside the New-Ticket modal.
+function LineRow({ index, line, grades, isDiscount, customerVehicles, onChange, onApply, onRemove, removable }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: isDiscount ? '1fr 1.2fr 1fr 1fr 1fr 1fr auto' : '1fr 1.2fr 1fr 1fr 1fr auto',
+                   gap: 8, alignItems: 'end', padding: '8px 10px', background: '#f8fafc',
+                   border: '1px solid #e2e8f0', borderRadius: 8 }}
+         className="k-line-row">
+      <label style={S.lbl}>Vehicle
+        <input list={`cs-vehicle-list-${index}`}
+          value={line.vehicle_registration}
+          onChange={e => onChange({ vehicle_registration: e.target.value.toUpperCase() })}
+          style={S.input}
+          placeholder={customerVehicles.length ? 'Pick or type' : 'e.g. CAA 3626'} />
+        {customerVehicles.length > 0 && (
+          <datalist id={`cs-vehicle-list-${index}`}>
+            {customerVehicles.map(v => <option key={v} value={v} />)}
+          </datalist>
+        )}
+      </label>
+      <label style={S.lbl}>Grade
+        <select value={line.fuel_grade_id} onChange={e => {
+          const id = e.target.value;
+          onApply((c) => setGrade(c, id, grades.find(g => Number(g.grade_id) === Number(id))?.price_per_litre));
+        }} style={S.input}>
+          <option value="">—</option>
+          {grades.map(g => <option key={g.grade_id} value={g.grade_id}>{g.grade_name}</option>)}
+        </select>
+      </label>
+      <label style={S.lbl}>Litres *
+        <NumberField value={line.litres} onChange={v => onApply((c) => typeLitres(c, v))} style={S.input} suffix="L" />
+      </label>
+      <label style={S.lbl}>Price / L
+        <NumberField decimals={4} value={line.price_per_litre} onChange={v => onApply((c) => setPrice(c, v))} style={S.input} prefix="K" suffix="/L" />
+      </label>
+      {isDiscount && (
+        <label style={S.lbl}>Disc / L
+          <NumberField decimals={4} value={line.discount_per_litre}
+            onChange={v => onChange({ discount_per_litre: v })}
+            style={S.input} prefix="K" suffix="/L" />
+        </label>
+      )}
+      <label style={S.lbl}>Amount *
+        <NumberField value={line.amount} onChange={v => onApply((c) => typeAmount(c, v))} style={{ ...S.input, fontWeight: 800 }} prefix="K" />
+      </label>
+      <button type="button" onClick={onRemove} disabled={!removable}
+              style={{ ...S.iconBtnDanger, opacity: removable ? 1 : 0.4, cursor: removable ? 'pointer' : 'not-allowed' }}
+              title={removable ? 'Remove this vehicle' : 'At least one vehicle is required'}
+              aria-label={`Remove vehicle line ${index + 1}`}>
+        <FiTrash2 />
+      </button>
     </div>
   );
 }

@@ -103,6 +103,7 @@ const FuelDeliveries = lazyPage(() => import('./pages/FuelDeliveries'));
 const AttendantShifts = lazyPage(() => import('./pages/AttendantShifts'));
 const CreditSales = lazyPage(() => import('./pages/CreditSales'));
 const OneCardSales = lazyPage(() => import('./pages/OneCardSales'));
+const DiscountSales = lazyPage(() => import('./pages/DiscountSales'));
 const FuelCashReport = lazyPage(() => import('./pages/FuelCashReport'));
 // FuelPOS removed — fuel sales happen at shift close, not per-transaction
 
@@ -178,6 +179,7 @@ const CUSTOM_PRIORITY = [
   { page: 'CreditSales',      path: '/fuel/credit-sales' },
   { page: 'FleetCustomers',   path: '/fuel/fleet' },
   { page: 'FuelCard',         path: '/fuel/onecard-sales' },
+  { page: 'FuelDiscount',     path: '/fuel/discount-sales' },
   { page: 'FuelCashReport',   path: '/fuel/cash-report' },
   { page: 'TankDips',         path: '/fuel/tank-dips' },
   { page: 'TankLedger',       path: '/fuel/tank-ledger' },
@@ -483,6 +485,7 @@ function AppRoutes() {
         <Route path="fuel/shifts"        element={<PermRoute perms={['FuelShifts', 'FuelShifts:View', 'FuelShifts:Add', 'FuelShifts:Edit', 'FuelShifts:Delete']}><AttendantShifts /></PermRoute>} />
         <Route path="fuel/credit-sales"  element={<PermRoute perms={['CreditSales', 'CreditSales:View', 'CreditSales:Add', 'CreditSales:Edit', 'CreditSales:Delete']}><CreditSales /></PermRoute>} />
         <Route path="fuel/onecard-sales" element={<PermRoute perms={['FuelCard', 'FuelCard:View', 'FuelCard:Add', 'FuelCard:Edit', 'FuelCard:Delete']}><OneCardSales /></PermRoute>} />
+        <Route path="fuel/discount-sales" element={<PermRoute perms={['FuelDiscount', 'FuelDiscount:View', 'FuelDiscount:Add', 'FuelDiscount:Edit', 'FuelDiscount:Delete']}><DiscountSales /></PermRoute>} />
         <Route path="fuel/cash-report"   element={<PermRoute perms={['FuelCashReport', 'FuelCashReport:View', 'FuelCashReport:Add', 'FuelCashReport:Edit', 'FuelCashReport:Delete']}><FuelCashReport /></PermRoute>} />
         {/* Tank Dips and Tank Ledger URLs are bookmarkable but render
             the Tanks page (which detects the path and opens the right tab). */}
