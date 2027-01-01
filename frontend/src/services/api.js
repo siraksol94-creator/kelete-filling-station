@@ -871,6 +871,7 @@ export const pushZraPendingBatch = (limit = 10) => api.post('/zra/push-pending',
 // Self-Declaration ("provision for backup in case of power/system failure").
 export const getSystemBackups    = () => api.get('/system/backups');
 export const createSystemBackup  = () => api.post('/system/backup');
+export const getAuditLog         = (params = {}) => api.get('/system/audit-log', { params });
 // Authenticated download — fetches the tar.gz with the JWT header (a
 // plain <a href> would send no auth and get "Access denied"), then
 // triggers a save-as via an object URL.

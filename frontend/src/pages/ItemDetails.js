@@ -143,11 +143,8 @@ const ItemDetails = () => {
   // Show only the items still missing a category (to clean up old ones).
   const [noCatOnly, setNoCatOnly] = useState(false);
   const [search, setSearch] = useState('');
-  // 2026-12-31 — type in `pendingSearch`, commit to `search` on Enter / Search
-  // button click. Searching on every keystroke made the 6k-row catalogue lag.
-  const [pendingSearch, setPendingSearch] = useState('');
-  const commitSearch = () => setSearch(pendingSearch);
-  const clearSearch  = () => { setPendingSearch(''); setSearch(''); };
+  // 2027-01-01 — live search. The memoized filter + 200-row display cap keep
+  // typing snappy even on 6k+ items, same as POS, so the Search button went.
   // 2026-09-12 — phone only: the full category filter sits behind "Filters".
   const [showPhoneFilters, setShowPhoneFilters] = useState(false);
   // 2026-09-13 — Sync Products to All, moved here from HQ Overview: products
@@ -1039,18 +1036,13 @@ const ItemDetails = () => {
           <div className="search-input-container" style={{ flex: 1, minWidth: 0, margin: 0 }}>
             <FiSearch style={{ color: '#64748b' }} />
             <input type="text" placeholder={t('searchByItemOrCode')}
-              value={pendingSearch}
-              onChange={e => setPendingSearch(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commitSearch(); } }} />
+              value={search}
+              onChange={e => setSearch(e.target.value)} />
             {search && (
-              <button type="button" onClick={clearSearch} title="Clear search" aria-label="Clear search"
+              <button type="button" onClick={() => setSearch('')} title="Clear search" aria-label="Clear search"
                 style={{ background: 'transparent', border: 'none', color: '#64748b', cursor: 'pointer', padding: '0 6px' }}>×</button>
             )}
           </div>
-          <button type="button" onClick={commitSearch} title="Search" aria-label="Search"
-            style={{ width: 38, height: 38, flexShrink: 0, background: '#0f172a', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
-            <FiSearch />
-          </button>
           {isHqHost() && (
             <button onClick={runMirror} disabled={mirroring} title="Sync Products to All" aria-label="Sync Products to All"
               style={{ width: 38, height: 38, flexShrink: 0, background: mirroring ? '#94a3b8' : '#16a34a', color: '#fff', border: 'none', borderRadius: 8, cursor: mirroring ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -1154,18 +1146,13 @@ const ItemDetails = () => {
         <div className="search-input-container" style={{ flex: 1, margin: 0 }}>
           <FiSearch style={{ color: '#64748b' }} />
           <input type="text" placeholder={t('searchByItemOrCode')}
-            value={pendingSearch}
-            onChange={e => setPendingSearch(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commitSearch(); } }} />
+            value={search}
+            onChange={e => setSearch(e.target.value)} />
           {search && (
-            <button type="button" onClick={clearSearch} title="Clear search" aria-label="Clear search"
+            <button type="button" onClick={() => setSearch('')} title="Clear search" aria-label="Clear search"
               style={{ background: 'transparent', border: 'none', color: '#64748b', cursor: 'pointer', padding: '0 6px', fontSize: 18 }}>×</button>
           )}
         </div>
-        <button type="button" onClick={commitSearch}
-          style={{ padding: '8px 16px', background: '#0f172a', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <FiSearch /> Search
-        </button>
       </div>
 
       <div className="desk-only">

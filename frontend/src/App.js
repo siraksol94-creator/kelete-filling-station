@@ -93,6 +93,7 @@ const ExpiryReport = lazyPage(() => import('./pages/ExpiryReport'));
 const StockCount = lazyPage(() => import('./pages/StockCount'));
 import CustomerDisplay from './pages/CustomerDisplay';
 const Backups = lazyPage(() => import('./pages/Backups'));
+const AuditLog = lazyPage(() => import('./pages/AuditLog'));
 // Kelete fuel-station modules
 const FuelGrades = lazyPage(() => import('./pages/FuelGrades'));
 const Tanks = lazyPage(() => import('./pages/Tanks'));
@@ -470,6 +471,7 @@ function AppRoutes() {
         <Route path="hq/zra-imports" element={<HqRoute><PermRoute allAccessOnly adminOnly><ZraImports /></PermRoute></HqRoute>} />
         <Route path="settings/users" element={<PermRoute allAccessOnly adminOnly><Users /></PermRoute>} />
         <Route path="settings/backups" element={<PermRoute allAccessOnly adminOnly><Backups /></PermRoute>} />
+        <Route path="settings/audit-log" element={<PermRoute allAccessOnly adminOnly><AuditLog /></PermRoute>} />
         <Route path="approvals/discounts" element={<PermRoute allAccessOnly adminOnly><PendingApprovals /></PermRoute>} />
         {/* Kelete fuel-station modules. Each page has its own right (Users →
             Permissions; Administrators have them all): a shop cashier without one never sees it.

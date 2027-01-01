@@ -795,7 +795,7 @@ const Layout = () => {
       '/accounting/shareholders': 'Shareholders',
       '/accounting/loans': 'Loan Account',
       '/suppliers-customers/suppliers': t('suppliers'), '/suppliers-customers/customers': t('customers'),
-      '/settings/profile': t('profile'), '/settings/system': 'System Settings', '/settings/users': t('users'), '/settings/zra': 'ZRA Smart Invoice', '/settings/backups': 'Backups',
+      '/settings/profile': t('profile'), '/settings/system': 'System Settings', '/settings/users': t('users'), '/settings/zra': 'ZRA Smart Invoice', '/settings/backups': 'Backups', '/settings/audit-log': 'Audit Log',
       '/hq/zra-purchases': 'HQ ZRA Purchase Queue',
       '/hq/zra-imports': 'HQ ZRA Import Queue',
       '/messages': 'Messages',
@@ -1504,6 +1504,11 @@ const Layout = () => {
                   {user?.role === 'Administrator' && (
                     <div className={`nav-item ${isActive('/settings/backups') ? 'active' : ''}`} onClick={() => navigate('/settings/backups')}>
                       <FiHardDrive className="nav-icon" /> <span>Backups</span>
+                    </div>
+                  )}
+                  {user?.role === 'Administrator' && (
+                    <div className={`nav-item ${isActive('/settings/audit-log') ? 'active' : ''}`} onClick={() => navigate('/settings/audit-log')}>
+                      <FiFileText className="nav-icon" /> <span>Audit Log</span>
                     </div>
                   )}
                   {user?.role === 'Administrator' && (
