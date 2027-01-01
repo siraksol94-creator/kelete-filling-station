@@ -553,13 +553,7 @@ router.get('/cashier-inbox', auth, requirePagePerm('Cashier'), readOnlyGuard, (r
 
 // Create order (POS checkout)
 router.post('/', auth, async (req, res) => {
-  const __traceId = Math.random().toString(36).slice(2, 8);
-  const __t0 = Date.now();
-  const __marks = [];
-  let __perItemSelectMs = 0;
-  const mark = (label) => { __marks.push(`${label}=${Date.now() - __t0}ms`); };
   try {
-    mark('start');
     // Kelete fuel-side gate: every POS sale must sit under an open
     // attendant_shift so Fuel Cash Report can reconcile it. Admin
     // webhook sync and the fuel credit-sale route stamp the shift
@@ -574,7 +568,6 @@ router.post('/', auth, async (req, res) => {
       const bt = db.prepare('SELECT business_type FROM business_settings ORDER BY id ASC LIMIT 1').get();
       isShop = String(bt?.business_type || '').toLowerCase() === 'grocery';
     } catch (_) { /* older book: treated as a fuel station, as before */ }
-    mark('settings-read');
     // 2026-12-12 — at a shop, block the till if the cashier has a previous
     // day with sales and no saved Cash Report. The old behaviour (absorb
     // new sales into the open day via shopDay.openDayFor) silently posted
@@ -921,7 +914,6 @@ router.post('/', auth, async (req, res) => {
     // means receipts JOIN to the correct user on any device, regardless of
     // local-id collisions when the order syncs cross-device.
     const userSyncId = db.prepare('SELECT sync_id FROM users WHERE id = ?').get(req.user.id)?.sync_id || null;
-    mark('pre-tx');
 
     const order = db.transaction(() => {
       const orderSyncId = randomUUID();
@@ -1043,11 +1035,8 @@ router.post('/', auth, async (req, res) => {
       // to compute the fiscal snapshot for each line.
       const ZRA_VAT_RATES = { A: 16, B: 16, C1: 0, C2: 0, C3: 0, D: 0, E: 0, F: 10, RVAT: 16 };
 
-      mark('items-loop-start');
       for (const item of items) {
-        const __ti = Date.now();
         const prod = db.prepare('SELECT sync_id, unit, alt_unit, conversion_factor, units_json, zra_vat_cat_cd, zra_rrp FROM products WHERE id = ?').get(item.product_id);
-        __perItemSelectMs += Date.now() - __ti;
         // Prefer client-sent product_sync_id to avoid mis-attributing a sale to
         // the wrong product when local ids drift across PCs.
         const productSyncId = item.product_sync_id || prod?.sync_id || null;
@@ -1257,7 +1246,6 @@ router.post('/', auth, async (req, res) => {
       const orderDate = overrideDate || req._keleteShiftDate || req._shopOpenDay || require('../config/businessTime').businessDate();
       deferredProfitRecalc = { orderDate, tenantId: req.user.tenantId };
     }
-    mark('post-tx');
 
     // ZRA saveSales — fires here for every flow EXCEPT PENDING_PAYMENT,
     // where the Cashier collection step owns it. Notably that includes
@@ -1274,12 +1262,10 @@ router.post('/', auth, async (req, res) => {
            LEFT JOIN products p ON p.id = oi.product_id
           WHERE oi.order_id = ? AND (oi.deleted_at IS NULL)`
       ).all(order.id);
-      mark('vsdc-call-start');
       zra = await vsdc.saveSales(req.user.tenantId, order, zraItems, {
         actor:   String(req.user?.id || 'system'),
         actorNm: req.user?.name || req.user?.email || String(req.user?.id || 'system'),
       });
-      mark('vsdc-call-end');
       // Stock chain — mandatory per ZRA checklist item 27-29. Runs only
       // when saveSales succeeded, so a failed sale doesn't emit stock
       // updates and mislead ZRA's view.
@@ -1341,8 +1327,6 @@ router.post('/', auth, async (req, res) => {
        LEFT JOIN products p ON p.sync_id = oi.product_sync_id
        WHERE oi.order_sync_id = ? AND oi.deleted_at IS NULL`
     ).all(finalOrder.sync_id);
-    mark('res-json');
-    console.log(`[pos-trace] ${__traceId} total=${Date.now() - __t0}ms per-item-SELECT=${__perItemSelectMs}ms items=${items?.length || 0} ${__marks.join(' | ')}`);
     res.status(201).json({ ...finalOrder, zra, items: responseItems });
 
     // ── After the receipt is on its way ────────────────────────────────

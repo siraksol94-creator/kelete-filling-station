@@ -1614,22 +1614,22 @@ const POS = () => {
       }
       setShowReceipt(true);
 
-      // Refresh stock balances
-      try {
-        const updated = await getInventory();
+      // Refresh stock balances in the background. Awaiting this here kept
+      // the "Saving sale" overlay on screen for the full refetch — on a
+      // catalogue of 6k+ items that added 3–5s to every checkout even
+      // though the sale itself was already committed.
+      getInventory().then((updated) => {
         if (updated.data?.length > 0) {
-          // Same v1.5.0 filter as initial load — hide items with no price
-          // or Inactive status.
           const sellable = updated.data.filter(p =>
             p.product_type !== 'raw_material' &&
-            !isFuelSystemItem(p) && !isFuelItem(p) &&   // fuel is sold at the pumps, not on this till
-            sellsHere(p, branchKindHere) &&   // only what this kind of branch sells (2026-12-09)
+            !isFuelSystemItem(p) && !isFuelItem(p) &&
+            sellsHere(p, branchKindHere) &&
             (p.status || 'Active') === 'Active' &&
             parseFloat(p.selling_price || 0) > 0
           );
           setProducts(sellable);
         }
-      } catch (err) { /* keep current */ }
+      }).catch(() => { /* keep current */ });
     } catch (err) {
       const data = err.response?.data || {};
       const msg = data.error || err.message || 'Unknown error';
