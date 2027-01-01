@@ -1315,6 +1315,8 @@ router.post('/bulk-update-prices', auth, (req, res) => {
           ? nonBase.sort((a, b) => parseFloat(b.conv) - parseFloat(a.conv))[0].price
           : basePrice;
         update.run(JSON.stringify(updatedUnits), basePrice, altPrice, id);
+        // Fuel item: keep fuel_grades.selling_price in step with the product.
+        try { require('../services/fuelItems').syncGradeFromItem(db, id); } catch (_) {}
         count++;
       }
       return count;
@@ -1425,6 +1427,8 @@ router.post('/opening-balances', auth, readOnlyGuard, (req, res) => {
               ? row.cost_price
               : (parseFloat(u.cost_price) || 0);
             updProduct.run(JSON.stringify(updatedUnits), basePrice, altPrice, cost, id);
+            // Fuel item: mirror the new price onto fuel_grades.
+            try { require('../services/fuelItems').syncGradeFromItem(db, id); } catch (_) {}
           }
         }
 
@@ -1568,6 +1572,11 @@ function applyBasePrices(targetDb, updates) {
         ? nonBase.sort((a, b) => parseFloat(b.conv) - parseFloat(a.conv))[0].price
         : basePrice;
       update.run(JSON.stringify(updated), basePrice, altPrice, row.id);
+      // If this product is a fuel item, push the new price onto its fuel grade
+      // so the Fuel Grades page + any open-shift nozzle rate stay aligned with
+      // what was just set here. Without this, Branch Prices and Multi-Push
+      // would only update the product and leave the grade stale.
+      try { require('../services/fuelItems').syncGradeFromItem(targetDb, row.id); } catch (_) {}
       count++;
     }
     return count;
