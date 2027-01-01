@@ -105,14 +105,9 @@ const Layout = () => {
   }, [hq]);
   // 2027-01-01 — current open shop shift for the signed-in user, shown as a
   // global banner so the cashier always sees which shift they're ringing
-  // into. Refetches whenever the route changes (open/close/save reflect).
+  // into. `location` is declared further down in this function, so the
+  // effect that depends on pathname lives below (search "shopShift effect").
   const [shopShift, setShopShift] = useState(null);
-  useEffect(() => {
-    if (hq) return undefined; // HQ doesn't ring sales, no shift concept
-    let live = true;
-    getCurrentShopShift().then(r => { if (live) setShopShift(r.data?.shift || null); }).catch(() => { if (live) setShopShift(null); });
-    return () => { live = false; };
-  }, [hq, location.pathname]);
   const viewedBranch = hq && currentHqBranch ? (hqBranchList.find(b => b.slug === currentHqBranch) || { slug: currentHqBranch, name: currentHqBranch }) : null;
   // 2026-12-26 — on a branch host, wipe any stale hq.branch key left over
   // from a previous impersonation visit so it doesn't bleed into axios
@@ -450,6 +445,14 @@ const Layout = () => {
 
   const navigate = useNavigate();
   const location = useLocation();
+  // shopShift effect — refetch current shift whenever the route changes so
+  // an Open/Close/Save on Cash Report reflects immediately on the banner.
+  useEffect(() => {
+    if (hq) return undefined;
+    let live = true;
+    getCurrentShopShift().then(r => { if (live) setShopShift(r.data?.shift || null); }).catch(() => { if (live) setShopShift(null); });
+    return () => { live = false; };
+  }, [hq, location.pathname]);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showLangMenu, setShowLangMenu] = useState(false);
