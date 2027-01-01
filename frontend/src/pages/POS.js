@@ -1228,8 +1228,8 @@ const POS = () => {
     } catch (err) {
       const data = err?.response?.data || {};
       const msg = data.error || err?.message || 'Failed to send order to cashier';
-      if (data.code === 'CASH_REPORT_DUE') {
-        if (await ui.confirm({ title: 'Cash Report not saved', text: msg, okLabel: 'Go to Cash Report', cancelLabel: 'Stay here', danger: true })) {
+      if (data.code === 'CASH_REPORT_DUE' || data.code === 'NO_OPEN_SHOP_SHIFT') {
+        if (await ui.confirm({ title: data.code === 'NO_OPEN_SHOP_SHIFT' ? 'Shift not open' : 'Cash Report not saved', text: msg, okLabel: 'Go to Cash Report', cancelLabel: 'Stay here', danger: true })) {
           window.location.href = '/pos/cash-report';
         }
       } else {
@@ -1636,8 +1636,8 @@ const POS = () => {
       // 2026-12-12 — shop till blocked by an unsaved earlier-day Cash Report.
       // Offer a one-click jump to the Cash Report page so the cashier can
       // count the drawer without hunting through the menu.
-      if (data.code === 'CASH_REPORT_DUE') {
-        if (await ui.confirm({ title: 'Cash Report not saved', text: msg, okLabel: 'Go to Cash Report', cancelLabel: 'Stay here', danger: true })) {
+      if (data.code === 'CASH_REPORT_DUE' || data.code === 'NO_OPEN_SHOP_SHIFT') {
+        if (await ui.confirm({ title: data.code === 'NO_OPEN_SHOP_SHIFT' ? 'Shift not open' : 'Cash Report not saved', text: msg, okLabel: 'Go to Cash Report', cancelLabel: 'Stay here', danger: true })) {
           window.location.href = '/pos/cash-report';
         }
       } else {

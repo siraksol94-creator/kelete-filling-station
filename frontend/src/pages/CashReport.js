@@ -9,7 +9,7 @@ import Portal from '../utils/Portal';
 import useModalScrollLock from '../utils/useModalScrollLock';
 import PaymentVoucherFormModal from '../components/PaymentVoucherFormModal';
 import AdminPasswordPrompt from '../components/AdminPasswordPrompt';
-import { getOpenCashDays, getPaymentVouchers, getSettings, createCashReceipt, updateCashReceipt, checkSalesCashReceipt, getSalesCashiers, getCurrencyExchangesNet, getCurrentFxRate, deleteCashReport, getExpenseRequests, getMissingCashReports } from '../services/api';
+import { getOpenCashDays, getPaymentVouchers, getSettings, createCashReceipt, updateCashReceipt, checkSalesCashReceipt, getSalesCashiers, getCurrencyExchangesNet, getCurrentFxRate, deleteCashReport, getExpenseRequests, getMissingCashReports, getCurrentShopShift, openShopShift, closeShopShift } from '../services/api';
 import CurrencyExchangePanel from '../components/CurrencyExchangePanel';
 import useDepositTarget from '../utils/useDepositTarget';
 import { PageHero, useDialog } from '../ux/ForecourtKit';
@@ -233,6 +233,43 @@ const CashReport = () => {
     const cid = String(m.cashier_id);
     setSelectedCashier(cid);
     loadDate(m.date, cid);
+  };
+
+  // ── Shop-shift Open/Close (2027-01-01) ─────────────────────────────────
+  // Cashier's current open shop shift, refetched after open/close.
+  const [shopShift, setShopShift] = useState(null);
+  const [shiftBusy, setShiftBusy] = useState(false);
+  const [openShiftModal, setOpenShiftModal] = useState(null);       // { type } while picking DAY/NIGHT
+  const [closeShiftModal, setCloseShiftModal] = useState(null);     // { cash }
+  const [shiftMsg, setShiftMsg] = useState(null);                   // { kind:'ok'|'err', text }
+  const refreshShopShift = React.useCallback(async () => {
+    try { const r = await getCurrentShopShift(); setShopShift(r.data?.shift || null); }
+    catch (_) { setShopShift(null); }
+  }, []);
+  useEffect(() => { refreshShopShift(); }, [refreshShopShift]);
+  const doOpenShift = async () => {
+    if (!openShiftModal) return;
+    setShiftBusy(true); setShiftMsg(null);
+    try {
+      await openShopShift(openShiftModal.type);
+      setOpenShiftModal(null);
+      await refreshShopShift();
+      setShiftMsg({ kind: 'ok', text: `Shift opened (${openShiftModal.type}).` });
+    } catch (e) {
+      setShiftMsg({ kind: 'err', text: e.response?.data?.error || e.message || 'Failed to open shift' });
+    } finally { setShiftBusy(false); }
+  };
+  const doCloseShift = async () => {
+    if (!shopShift || !closeShiftModal) return;
+    setShiftBusy(true); setShiftMsg(null);
+    try {
+      await closeShopShift(shopShift.id, parseFloat(closeShiftModal.cash || 0), closeShiftModal.notes || null);
+      setCloseShiftModal(null);
+      await refreshShopShift();
+      setShiftMsg({ kind: 'ok', text: 'Shift closed.' });
+    } catch (e) {
+      setShiftMsg({ kind: 'err', text: e.response?.data?.error || e.message || 'Failed to close shift' });
+    } finally { setShiftBusy(false); }
   };
 
   const fetchReports = async () => {
@@ -1027,6 +1064,43 @@ const CashReport = () => {
       <div className="no-print">
         <PageHero icon={<FiSave />} title={t('cashReport')} subtitle={t('cashReportSubtitle')}
           actions={<button type="button" className="k-fc-btn-hero" onClick={openPrintPreview}><FiPrinter size={15} /> {t('print')}</button>} />
+
+        {/* ── Shop shift banner (2027-01-01) ─────────────────────────
+             Cashiers must open a shift here before they can sell on
+             POS. NO_OPEN_SHOP_SHIFT on the backend enforces it. */}
+        {shopShift ? (
+          <div role="status" style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', fontSize: 13, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, justifyContent: 'space-between' }}>
+            <span>
+              <b>Shift open — {String(shopShift.shift_type || 'DAY').toUpperCase()}</b>
+              {' · '}since {String(shopShift.opened_at || '').slice(11, 16)}
+            </span>
+            <button type="button" className="k-fc-btn-hero"
+              onClick={() => setCloseShiftModal({ cash: '', notes: '' })}
+              disabled={shiftBusy}
+              style={{ background: '#166534', color: '#fff' }}>
+              Close Shift
+            </button>
+          </div>
+        ) : (
+          <div role="status" style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', fontSize: 13, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, justifyContent: 'space-between' }}>
+            <span><b>No shift open.</b> Open a shift to start ringing sales.</span>
+            <button type="button" className="k-fc-btn-hero"
+              onClick={() => setOpenShiftModal({ type: 'DAY' })}
+              disabled={shiftBusy}>
+              Open Shift
+            </button>
+          </div>
+        )}
+        {shiftMsg && (
+          <div role={shiftMsg.kind === 'err' ? 'alert' : 'status'}
+            style={{ margin: '0 0 12px', padding: '8px 12px', borderRadius: 8, fontSize: 12.5,
+              background: shiftMsg.kind === 'err' ? '#fef2f2' : '#f0fdf4',
+              border: `1px solid ${shiftMsg.kind === 'err' ? '#fca5a5' : '#bbf7d0'}`,
+              color: shiftMsg.kind === 'err' ? '#7f1d1d' : '#166534' }}>
+            {shiftMsg.text}
+          </div>
+        )}
+
         {dueReports.length > 0 && (
           <div role="alert" className="no-print" style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fca5a5', color: '#7f1d1d', fontSize: 13 }}>
             <b>Blocked: {dueReports.length} {dueReports.length === 1 ? 'cashier must' : 'cashiers must'} save a previous day's Cash Report.</b> These cashiers cannot start a new day's sales until the report is saved. Click one to open its drawer and count.
@@ -2599,6 +2673,82 @@ const CashReport = () => {
         }}
         onCancel={() => setPendingDelete(null)}
       />
+
+      {/* ── Open Shift modal ───────────────────────────────────────────── */}
+      {openShiftModal && (
+        <Portal>
+          <div className="k-modal-backdrop" onClick={() => !shiftBusy && setOpenShiftModal(null)}>
+            <div className="k-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 380 }}>
+              <h3 style={{ margin: '0 0 10px', fontSize: 18 }}>Open Shift</h3>
+              <p style={{ margin: '0 0 14px', fontSize: 13, color: '#475569' }}>Pick the shift you are starting. Sales from now will be tagged to it until you close.</p>
+              <div style={{ display: 'flex', gap: 10, marginBottom: 16 }}>
+                {['DAY', 'NIGHT'].map(t => (
+                  <button key={t} type="button"
+                    onClick={() => setOpenShiftModal({ type: t })}
+                    style={{
+                      flex: 1, padding: '12px 10px', borderRadius: 10,
+                      border: `2px solid ${openShiftModal.type === t ? '#0e7490' : '#cbd5e1'}`,
+                      background: openShiftModal.type === t ? '#ecfeff' : '#fff',
+                      color: openShiftModal.type === t ? '#0e7490' : '#334155',
+                      fontWeight: 700, cursor: 'pointer', fontSize: 15,
+                    }}>
+                    {t === 'DAY' ? '☀ Day' : '🌙 Night'}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                <button type="button" onClick={() => setOpenShiftModal(null)} disabled={shiftBusy}
+                  style={{ padding: '8px 14px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }}>
+                  Cancel
+                </button>
+                <button type="button" onClick={doOpenShift} disabled={shiftBusy}
+                  className="k-fc-btn-hero">
+                  {shiftBusy ? 'Opening…' : `Open ${openShiftModal.type} Shift`}
+                </button>
+              </div>
+            </div>
+          </div>
+        </Portal>
+      )}
+
+      {/* ── Close Shift modal ──────────────────────────────────────────── */}
+      {closeShiftModal && shopShift && (
+        <Portal>
+          <div className="k-modal-backdrop" onClick={() => !shiftBusy && setCloseShiftModal(null)}>
+            <div className="k-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 400 }}>
+              <h3 style={{ margin: '0 0 10px', fontSize: 18 }}>Close Shift</h3>
+              <p style={{ margin: '0 0 14px', fontSize: 13, color: '#475569' }}>
+                Count the drawer cash and type the amount. Expected cash and variance will be computed from sales.
+              </p>
+              <label style={{ display: 'block', marginBottom: 14 }}>
+                <span style={{ display: 'block', fontSize: 12.5, color: '#475569', marginBottom: 4 }}>Cash in drawer (K)</span>
+                <input type="number" inputMode="decimal" min="0" step="0.01" autoFocus
+                  value={closeShiftModal.cash}
+                  onChange={e => setCloseShiftModal({ ...closeShiftModal, cash: e.target.value })}
+                  style={{ width: '100%', padding: '10px 12px', fontSize: 16, border: '1px solid #cbd5e1', borderRadius: 8 }} />
+              </label>
+              <label style={{ display: 'block', marginBottom: 16 }}>
+                <span style={{ display: 'block', fontSize: 12.5, color: '#475569', marginBottom: 4 }}>Notes (optional)</span>
+                <textarea rows={2}
+                  value={closeShiftModal.notes || ''}
+                  onChange={e => setCloseShiftModal({ ...closeShiftModal, notes: e.target.value })}
+                  style={{ width: '100%', padding: '8px 10px', fontSize: 13, border: '1px solid #cbd5e1', borderRadius: 8, fontFamily: 'inherit' }} />
+              </label>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                <button type="button" onClick={() => setCloseShiftModal(null)} disabled={shiftBusy}
+                  style={{ padding: '8px 14px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }}>
+                  Cancel
+                </button>
+                <button type="button" onClick={doCloseShift} disabled={shiftBusy || !closeShiftModal.cash}
+                  className="k-fc-btn-hero"
+                  style={{ background: '#166534', color: '#fff' }}>
+                  {shiftBusy ? 'Closing…' : 'Close Shift'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </Portal>
+      )}
     </div>
   );
 };

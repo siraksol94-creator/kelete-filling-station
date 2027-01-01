@@ -771,6 +771,12 @@ export const deleteFxRate = (id) => api.delete(`/fx-rates/${id}`);
 export const getLiveFxRate = () => api.get('/fx-rates/live');
 export const getLiveFxRateHistory = (days = 7) => api.get('/fx-rates/live-history', { params: { days } });
 
+// Shop shifts (Cash Report Open/Close Shift)
+export const getCurrentShopShift = () => api.get('/shop-shifts/current');
+export const openShopShift = (shift_type) => api.post('/shop-shifts/open', { shift_type });
+export const closeShopShift = (id, cash_declared, notes) => api.post(`/shop-shifts/${id}/close`, { cash_declared, notes });
+export const listShopShifts = (date) => api.get('/shop-shifts', { params: date ? { date } : {} });
+
 // Users
 export const getUsers = () => api.get('/users');
 export const getUserStats = () => api.get('/users/stats');
