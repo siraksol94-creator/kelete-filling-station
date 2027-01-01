@@ -1,15 +1,17 @@
 // routes/shopShifts.js — shop till shifts.
 //
-// Shop tills (business_type='grocery') don't have nozzle readings or dips,
-// just an open/close lifecycle + a cash count at close. Sales rung on POS
-// stamp the current open shift on this user; Cash Report groups the day by
-// shift id and shows declared cash vs expected per shift.
+// A shift is a time window with a cashier on it. Nothing more.
+// Reports (Cash, Sales) group by shift_id instead of by day so a
+// cashier who works across midnight still sees ONE report per shift.
+//
+// A cashier may open and close any number of shifts per day.
 //
 // Contract:
-//   POST /open               { shift_type: 'DAY'|'NIGHT' }  → { shift }
-//   GET  /current                                            → { shift | null }
-//   POST /:id/close          { cash_declared, notes? }       → { shift }
-//   GET  /                  ?date=YYYY-MM-DD                 → { shifts:[...] }
+//   POST /open                                       → { shift }
+//   GET  /current                                    → { shift | null }
+//   POST /:id/close                                  → { shift }
+//   GET  /                                           → { shifts:[...] }  (user's own, latest first)
+//   GET  /all                 ?from=YYYY-MM-DD&to=.. → { shifts:[...] }  (all cashiers, for Report by Shift)
 
 const router = require('express').Router();
 const db = require('../config/database');
@@ -21,20 +23,6 @@ function currentOpenFor(userId) {
   ).get(userId);
 }
 
-function shopShiftExpected(shiftId) {
-  // Cash + Mobile Money + Bank-transfer sales rung against this shift.
-  // Credit and Partial-Credit are excluded from "expected cash".
-  const row = db.prepare(`
-    SELECT
-      COALESCE(SUM(CASE WHEN payment_method = 'Cash'          THEN cash_received   ELSE 0 END), 0) AS cash,
-      COALESCE(SUM(CASE WHEN payment_method IN ('Cash','Partial-Credit') THEN momo_received ELSE 0 END), 0) AS momo,
-      COALESCE(SUM(CASE WHEN payment_method IN ('Cash','Partial-Credit') THEN bank_received ELSE 0 END), 0) AS bank
-    FROM orders
-    WHERE shift_id = ? AND (deleted_at IS NULL OR deleted_at = '')
-  `).get(shiftId) || { cash: 0, momo: 0, bank: 0 };
-  return row;
-}
-
 // ── GET /current ──────────────────────────────────────────────────────────
 router.get('/current', auth, (req, res) => {
   const shift = currentOpenFor(req.user.id);
@@ -42,23 +30,23 @@ router.get('/current', auth, (req, res) => {
 });
 
 // ── POST /open ────────────────────────────────────────────────────────────
+// A cashier opens their own shift. No DAY/NIGHT choice, no float. The only
+// inputs are who and when.
 router.post('/open', auth, (req, res) => {
-  const type = String(req.body?.shift_type || '').toUpperCase();
-  if (type !== 'DAY' && type !== 'NIGHT') {
-    return res.status(400).json({ error: "shift_type must be 'DAY' or 'NIGHT'" });
-  }
   const already = currentOpenFor(req.user.id);
   if (already) return res.status(409).json({ error: 'You already have an open shop shift', shift: already });
   const info = db.prepare(`
     INSERT INTO attendant_shifts (
-      attendant_user_id, branch_id, opened_by, shift_type, shift_date, business_type, status
-    ) VALUES (?, ?, ?, ?, DATE('now'), 'shop', 'Open')
-  `).run(req.user.id, req.user.branchId || null, req.user.id, type);
+      attendant_user_id, branch_id, opened_by, shift_date, business_type, status
+    ) VALUES (?, ?, ?, DATE('now'), 'shop', 'Open')
+  `).run(req.user.id, req.user.branchId || null, req.user.id);
   const shift = db.prepare('SELECT * FROM attendant_shifts WHERE id = ?').get(info.lastInsertRowid);
   res.status(201).json({ shift });
 });
 
 // ── POST /:id/close ───────────────────────────────────────────────────────
+// Close = stamp closed_at. Cash, variance, expected are OWNED by the Cash
+// Report for that shift — not duplicated here.
 router.post('/:id/close', auth, (req, res) => {
   const id = Number(req.params.id);
   const shift = db.prepare("SELECT * FROM attendant_shifts WHERE id = ? AND business_type = 'shop'").get(id);
@@ -68,45 +56,53 @@ router.post('/:id/close', auth, (req, res) => {
   }
   if (shift.status !== 'Open') return res.status(409).json({ error: `shift already ${shift.status}` });
 
-  const cashDeclared = Number(req.body?.cash_declared || 0);
-  const notes = String(req.body?.notes || '').trim() || null;
-  const exp = shopShiftExpected(id);
-  const expectedCash = exp.cash; // bank + momo aren't in the drawer
-  const variance = cashDeclared - expectedCash;
-
   db.prepare(`
     UPDATE attendant_shifts
-       SET status        = 'Closed',
-           closed_at     = datetime('now'),
-           closed_by     = ?,
-           actual_cash   = ?,
-           expected_cash = ?,
-           variance      = ?,
-           payment_cash  = ?,
-           payment_mobile= ?,
-           payment_swipes= ?,
-           notes         = COALESCE(?, notes),
-           updated_at    = datetime('now')
+       SET status     = 'Closed',
+           closed_at  = datetime('now'),
+           closed_by  = ?,
+           updated_at = datetime('now')
      WHERE id = ?
-  `).run(req.user.id, cashDeclared, expectedCash, variance, exp.cash, exp.momo, exp.bank, notes, id);
+  `).run(req.user.id, id);
 
   const updated = db.prepare('SELECT * FROM attendant_shifts WHERE id = ?').get(id);
   res.json({ shift: updated });
 });
 
-// ── GET / (list) ──────────────────────────────────────────────────────────
+// ── GET / — this cashier's shifts, latest first ───────────────────────────
 router.get('/', auth, (req, res) => {
-  const date = String(req.query?.date || '').trim();
-  let rows;
-  if (date) {
-    rows = db.prepare(
-      "SELECT * FROM attendant_shifts WHERE business_type = 'shop' AND shift_date = ? ORDER BY opened_at ASC"
-    ).all(date);
-  } else {
-    rows = db.prepare(
-      "SELECT * FROM attendant_shifts WHERE business_type = 'shop' ORDER BY opened_at DESC LIMIT 200"
-    ).all();
-  }
+  const rows = db.prepare(
+    "SELECT * FROM attendant_shifts WHERE business_type = 'shop' AND attendant_user_id = ? ORDER BY opened_at DESC LIMIT 200"
+  ).all(req.user.id);
+  res.json({ shifts: rows });
+});
+
+// ── GET /all — every cashier's shifts with counts, for Report by Shift ────
+router.get('/all', auth, (req, res) => {
+  const from = String(req.query?.from || '').trim();
+  const to   = String(req.query?.to   || '').trim();
+  const where = ["s.business_type = 'shop'"];
+  const args  = [];
+  if (from) { where.push('DATE(s.opened_at) >= ?'); args.push(from); }
+  if (to)   { where.push('DATE(s.opened_at) <= ?'); args.push(to); }
+  const rows = db.prepare(`
+    SELECT
+      s.*,
+      u.first_name || ' ' || u.last_name AS cashier_name,
+      COALESCE(x.sales_count, 0) AS sales_count,
+      COALESCE(x.sales_total, 0) AS sales_total
+    FROM attendant_shifts s
+    LEFT JOIN users u ON u.id = s.attendant_user_id
+    LEFT JOIN (
+      SELECT shift_id, COUNT(*) AS sales_count, SUM(total_amount) AS sales_total
+      FROM orders
+      WHERE shift_id IS NOT NULL AND (deleted_at IS NULL OR deleted_at = '')
+      GROUP BY shift_id
+    ) x ON x.shift_id = s.id
+    WHERE ${where.join(' AND ')}
+    ORDER BY s.opened_at DESC
+    LIMIT 500
+  `).all(...args);
   res.json({ shifts: rows });
 });
 

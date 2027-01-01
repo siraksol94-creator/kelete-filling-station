@@ -771,11 +771,14 @@ export const deleteFxRate = (id) => api.delete(`/fx-rates/${id}`);
 export const getLiveFxRate = () => api.get('/fx-rates/live');
 export const getLiveFxRateHistory = (days = 7) => api.get('/fx-rates/live-history', { params: { days } });
 
-// Shop shifts (Cash Report Open/Close Shift)
+// Shop shifts (Cash Report Open/Close Shift). A shift is just a time
+// window with the cashier stamped on it — no cash, no variance (that
+// lives on Cash Report, which groups by shift_id).
 export const getCurrentShopShift = () => api.get('/shop-shifts/current');
-export const openShopShift = (shift_type) => api.post('/shop-shifts/open', { shift_type });
-export const closeShopShift = (id, cash_declared, notes) => api.post(`/shop-shifts/${id}/close`, { cash_declared, notes });
-export const listShopShifts = (date) => api.get('/shop-shifts', { params: date ? { date } : {} });
+export const openShopShift = () => api.post('/shop-shifts/open');
+export const closeShopShift = (id) => api.post(`/shop-shifts/${id}/close`);
+export const listMyShopShifts = () => api.get('/shop-shifts');
+export const listAllShopShifts = (params = {}) => api.get('/shop-shifts/all', { params });
 
 // Users
 export const getUsers = () => api.get('/users');
