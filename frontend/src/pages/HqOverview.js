@@ -144,7 +144,15 @@ export default function HqOverview() {
                     <>
                       <div className="tiles-2up" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 10 }}>
                         <Metric label="MTD" value={fmtMoney(b.mtd.revenue)} sub={`${b.mtd.orders} orders`} />
-                        <Metric label="Stock Value" value={fmtMoney(b.stock_value)} />
+                        {/* Fuel stations split: fuel in tanks + lubricants/other; shops keep one tile. */}
+                        {kindOfBranch(b) === 'fuel' ? (
+                          <>
+                            <Metric label="Fuel in Tanks" value={fmtMoney(b.fuel_stock_value)} />
+                            <Metric label="Lubricants & Other" value={fmtMoney(b.shop_stock_value != null ? b.shop_stock_value : b.stock_value)} />
+                          </>
+                        ) : (
+                          <Metric label="Stock Value" value={fmtMoney(b.shop_stock_value != null ? b.shop_stock_value : b.stock_value)} />
+                        )}
                         {b.workflow_mode === 'three_station' && (
                           <>
                             <Metric label="Awaiting Payment"  value={fmtInt(b.pending_payment)}   warn={b.pending_payment > 0} />

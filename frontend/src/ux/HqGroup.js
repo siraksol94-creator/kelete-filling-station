@@ -165,7 +165,7 @@ export function GroupHero({ rollup, branches = [], today }) {
         <Card icon={<FiPackage />} title="Held in stock and owed" className="k-span-3">
           <dl className="k-hq-held">
             <div><dt>Fuel in tanks, at cost</dt><dd>{K0(rollup.fuel_stock_value)}</dd></div>
-            <div><dt>Stock (not fuel), at cost</dt><dd>{K0(rollup.stock_value)}</dd></div>
+            <div><dt>Stock (not fuel), at cost</dt><dd>{K0(rollup.shop_stock_value != null ? rollup.shop_stock_value : rollup.stock_value)}</dd></div>
             <div><dt>Owed by customers</dt><dd className={rollup.ar_outstanding > 0.001 ? 'k-warn-text' : ''}>{K0(rollup.ar_outstanding)}</dd></div>
           </dl>
         </Card>
@@ -286,7 +286,14 @@ export function BranchTile({ b }) {
             <div><dt>Awaiting dispatch</dt><dd className={b.awaiting_dispatch > 0 ? 'k-warn-text' : ''}>{b.awaiting_dispatch}</dd></div>
           </>
         )}
-        <div><dt>{kind === 'fuel' ? 'Lubricants & other stock' : 'Shop stock'}</dt><dd>{K0(b.stock_value)}</dd></div>
+        {kind === 'fuel' ? (
+          <>
+            <div><dt>Fuel in tanks</dt><dd>{K0(b.fuel_stock_value)}</dd></div>
+            <div><dt>Lubricants &amp; other</dt><dd>{K0(b.shop_stock_value != null ? b.shop_stock_value : b.stock_value)}</dd></div>
+          </>
+        ) : (
+          <div><dt>Shop stock</dt><dd>{K0(b.shop_stock_value != null ? b.shop_stock_value : b.stock_value)}</dd></div>
+        )}
         <div><dt>Low stock</dt><dd className={b.stock_low_count > 0 ? 'k-warn-text' : ''}>{b.stock_low_count}</dd></div>
         <div><dt>Owed (AR)</dt><dd className={b.ar_outstanding > 0.001 ? 'k-warn-text' : ''}>{K0(b.ar_outstanding)}</dd></div>
       </dl>

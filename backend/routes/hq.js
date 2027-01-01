@@ -235,6 +235,8 @@ router.get('/overview', hqAuth, requirePagePerm('HQOverview'), (req, res) => {
     }
 
     // Roll-up — sum across all branches (ignores ones that errored).
+    // stock_value is the combined figure (shop + fuel in tanks); the split
+    // parts also roll up so the UI can show them side-by-side.
     const rollup = branches.reduce((acc, b) => {
       if (b.error) return acc;
       acc.today_revenue   += b.today.revenue;
@@ -243,11 +245,15 @@ router.get('/overview', hqAuth, requirePagePerm('HQOverview'), (req, res) => {
       acc.mtd_orders      += b.mtd.orders;
       acc.pending_payment += b.pending_payment;
       acc.awaiting_dispatch += b.awaiting_dispatch;
-      acc.stock_value     += b.stock_value;
-      acc.ar_outstanding  += b.ar_outstanding;
+      acc.stock_value       += b.stock_value;
+      acc.shop_stock_value  += Number(b.shop_stock_value) || 0;
+      acc.fuel_stock_value  += Number(b.fuel_stock_value) || 0;
+      acc.ar_outstanding    += b.ar_outstanding;
       return acc;
     }, { today_revenue:0, today_orders:0, mtd_revenue:0, mtd_orders:0,
-         pending_payment:0, awaiting_dispatch:0, stock_value:0, ar_outstanding:0 });
+         pending_payment:0, awaiting_dispatch:0,
+         stock_value:0, shop_stock_value:0, fuel_stock_value:0,
+         ar_outstanding:0 });
 
     // UX-4 — group takings (fuel + shop), litres, tanks and the week.
     const week = new Map();
