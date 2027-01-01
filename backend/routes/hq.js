@@ -169,12 +169,16 @@ router.get('/overview', hqAuth, requirePagePerm('HQOverview'), (req, res) => {
           try { return String(db.prepare('SELECT business_type FROM business_settings ORDER BY id ASC LIMIT 1').get()?.business_type || '').toLowerCase() === 'grocery' ? 'fuel' : 'shop'; }
           catch (_) { return 'shop'; }
         })();
+        // sold_at may be the code ('shop'/'fuel') or the display label saved by
+        // an older write path ('Shops' / 'Fuel stations'). LIKE '<kind>%'
+        // catches both spellings without rewriting the data. 'both' does NOT
+        // match either side, which is the right behaviour.
         const stockLowCount = tryGet(db, `
           SELECT COUNT(*) AS n
             FROM products
            WHERE deleted_at IS NULL AND current_stock <= min_stock
              AND COALESCE(category_id, 0) NOT IN (SELECT id FROM categories WHERE is_fuel = 1
-                                                   OR LOWER(COALESCE(sold_at, '')) = ?)
+                                                   OR LOWER(COALESCE(sold_at, '')) LIKE ? || '%')
         `, [otherSide])?.n || 0;
 
         // Outstanding AR — credit sales that haven't been collected.

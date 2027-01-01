@@ -53,10 +53,12 @@ router.get('/', auth, readOnlyGuard, (req, res) => {
     const lowStock = db.prepare(
       // 2026-12-09 — fuel items are stocked in the tanks (Tanks screen), not on a shelf
       // and not the other kind of branch's items (HQ's catalogue holds them here at 0)
+      // LIKE '<kind>%' matches both the code ('shop'/'fuel') and the display
+      // label ('Shops'/'Fuel stations') that older writers may have saved.
       `SELECT p.name, p.current_stock, p.unit, p.min_stock FROM products p
        WHERE p.current_stock <= p.min_stock AND p.tenant_id = ?
          AND COALESCE(p.category_id, 0) NOT IN (SELECT id FROM categories WHERE is_fuel = 1
-                                                 OR LOWER(COALESCE(sold_at, '')) = ?)
+                                                 OR LOWER(COALESCE(sold_at, '')) LIKE ? || '%')
        ORDER BY p.current_stock ASC LIMIT 5`
     ).all(tenantId, (() => {
       try { return String(db.prepare('SELECT business_type FROM business_settings ORDER BY id ASC LIMIT 1').get()?.business_type || '').toLowerCase() === 'grocery' ? 'fuel' : 'shop'; }
