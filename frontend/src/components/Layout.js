@@ -15,7 +15,7 @@ import { isTerminal58 } from '../utils/receipt58';
 import { FiGrid, FiShoppingCart, FiPackage, FiFileText, FiDollarSign, FiUsers, FiSettings,
          FiChevronDown, FiLogOut, FiSearch, FiBell, FiMenu, FiDownload, FiUpload, FiList,
          FiBook, FiCreditCard, FiClipboard, FiUser, FiUserPlus, FiSliders, FiGlobe, FiCloud, FiTool,
-         FiCornerDownLeft, FiCornerUpLeft, FiTrendingUp, FiTrendingDown, FiAlertTriangle, FiCheckCircle, FiTag, FiRefreshCw, FiTruck, FiInbox, FiSend, FiDownloadCloud, FiHardDrive, FiLock, FiMessageSquare, FiActivity, FiX } from 'react-icons/fi';
+         FiCornerDownLeft, FiCornerUpLeft, FiTrendingUp, FiTrendingDown, FiAlertTriangle, FiCheckCircle, FiTag, FiRefreshCw, FiTruck, FiInbox, FiSend, FiDownloadCloud, FiHardDrive, FiLock, FiMessageSquare, FiActivity, FiClock, FiX } from 'react-icons/fi';
 import ChangePasswordModal from './ChangePasswordModal';
 // UX-6 — Find a screen, recently used screens, keyboard use of the menu.
 import MenuFinder, { useMenuKeyboard } from '../ux/MenuFinder';
@@ -1058,6 +1058,11 @@ const Layout = () => {
                   {!hq && hasPageAccess('CashReport') && (
                     <div className={`nav-item ${isActive('/pos/cash-report') ? 'active' : ''}`} onClick={() => navigate('/pos/cash-report')}>
                       <FiDollarSign className="nav-icon" /> <span>{t('cashReport')}</span>
+                    </div>
+                  )}
+                  {!hq && hasPageAccess('ShiftsReport') && (
+                    <div className={`nav-item ${isActive('/pos/shifts-report') ? 'active' : ''}`} onClick={() => navigate('/pos/shifts-report')}>
+                      <FiClock className="nav-icon" /> <span>Report by Shift</span>
                     </div>
                   )}
                   {!hq && hasPageAccess('SalesBinCard') && (

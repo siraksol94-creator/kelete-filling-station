@@ -106,6 +106,7 @@ const OneCardSales = lazyPage(() => import('./pages/OneCardSales'));
 const DiscountSales = lazyPage(() => import('./pages/DiscountSales'));
 const InternalUse = lazyPage(() => import('./pages/InternalUse'));
 const RttReturns = lazyPage(() => import('./pages/RttReturns'));
+const ShiftsReport = lazyPage(() => import('./pages/ShiftsReport'));
 const FuelCashReport = lazyPage(() => import('./pages/FuelCashReport'));
 // FuelPOS removed — fuel sales happen at shift close, not per-transaction
 
@@ -177,6 +178,7 @@ const broaderPerms = ['Sales','Stock','GRN','SIV','Accounting','Suppliers','Cust
 const CUSTOM_PRIORITY = [
   { page: 'POS',              path: '/pos' },
   // A fuel attendant (no till) starts on the first fuel page they have.
+  { page: 'ShiftsReport',     path: '/pos/shifts-report' },
   { page: 'FuelShifts',       path: '/fuel/shifts' },
   { page: 'CreditSales',      path: '/fuel/credit-sales' },
   { page: 'FleetCustomers',   path: '/fuel/fleet' },
@@ -492,6 +494,7 @@ function AppRoutes() {
         <Route path="fuel/discount-sales" element={<PermRoute perms={['FuelDiscount', 'FuelDiscount:View', 'FuelDiscount:Add', 'FuelDiscount:Edit', 'FuelDiscount:Delete']}><DiscountSales /></PermRoute>} />
         <Route path="fuel/internal-use"   element={<PermRoute perms={['FuelInternal', 'FuelInternal:View', 'FuelInternal:Add', 'FuelInternal:Edit', 'FuelInternal:Delete']}><InternalUse /></PermRoute>} />
         <Route path="fuel/rtt-returns"    element={<PermRoute perms={['FuelRtt', 'FuelRtt:View', 'FuelRtt:Add', 'FuelRtt:Edit', 'FuelRtt:Delete']}><RttReturns /></PermRoute>} />
+        <Route path="pos/shifts-report"   element={<PermRoute perms={['ShiftsReport', 'ShiftsReport:View']}><ShiftsReport /></PermRoute>} />
         <Route path="fuel/cash-report"   element={<PermRoute perms={['FuelCashReport', 'FuelCashReport:View', 'FuelCashReport:Add', 'FuelCashReport:Edit', 'FuelCashReport:Delete']}><FuelCashReport /></PermRoute>} />
         {/* Tank Dips and Tank Ledger URLs are bookmarkable but render
             the Tanks page (which detects the path and opens the right tab). */}
