@@ -2677,8 +2677,10 @@ const CashReport = () => {
       {/* ── Open Shift modal ───────────────────────────────────────────── */}
       {openShiftModal && (
         <Portal>
-          <div className="k-modal-backdrop" onClick={() => !shiftBusy && setOpenShiftModal(null)}>
-            <div className="k-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 380 }}>
+          <div onClick={() => !shiftBusy && setOpenShiftModal(null)}
+            style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000, padding: 16 }}>
+            <div onClick={e => e.stopPropagation()}
+              style={{ background: '#fff', borderRadius: 12, padding: 22, maxWidth: 380, width: '100%', boxShadow: '0 20px 40px rgba(0,0,0,0.25)' }}>
               <h3 style={{ margin: '0 0 10px', fontSize: 18 }}>Open Shift</h3>
               <p style={{ margin: '0 0 14px', fontSize: 13, color: '#475569' }}>Pick the shift you are starting. Sales from now will be tagged to it until you close.</p>
               <div style={{ display: 'flex', gap: 10, marginBottom: 16 }}>
@@ -2714,8 +2716,10 @@ const CashReport = () => {
       {/* ── Close Shift modal ──────────────────────────────────────────── */}
       {closeShiftModal && shopShift && (
         <Portal>
-          <div className="k-modal-backdrop" onClick={() => !shiftBusy && setCloseShiftModal(null)}>
-            <div className="k-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 400 }}>
+          <div onClick={() => !shiftBusy && setCloseShiftModal(null)}
+            style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000, padding: 16 }}>
+            <div onClick={e => e.stopPropagation()}
+              style={{ background: '#fff', borderRadius: 12, padding: 22, maxWidth: 400, width: '100%', boxShadow: '0 20px 40px rgba(0,0,0,0.25)' }}>
               <h3 style={{ margin: '0 0 10px', fontSize: 18 }}>Close Shift</h3>
               <p style={{ margin: '0 0 14px', fontSize: 13, color: '#475569' }}>
                 Count the drawer cash and type the amount. Expected cash and variance will be computed from sales.
