@@ -401,12 +401,7 @@ export function TicketsPage({ method }) {
 
                 {/* Lines — one row per vehicle being fuelled on this save. */}
                 <div style={{ gridColumn: '1 / -1' }}>
-                  <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 4 }}>
-                    <div style={{ fontWeight: 700, color: '#334155' }}>Vehicles on this ticket</div>
-                    <button type="button" onClick={addLine} className="k-fc-btn-ghost" style={{ padding: '4px 10px', fontSize: 12 }}>
-                      <FiPlus /> Add vehicle
-                    </button>
-                  </div>
+                  <div style={{ fontWeight: 700, color: '#334155', marginTop: 4 }}>Vehicles on this ticket</div>
                   <div style={{ display: 'grid', gap: 8, marginTop: 6 }}>
                     {form.lines.map((ln, i) => (
                       <LineRow key={i} index={i} line={ln} grades={grades} isDiscount={isDiscount}
@@ -418,6 +413,9 @@ export function TicketsPage({ method }) {
                       />
                     ))}
                   </div>
+                  <button type="button" onClick={addLine} className="k-fc-btn-ghost" style={{ marginTop: 8, padding: '8px 14px', fontSize: 13, fontWeight: 600, width: '100%', justifyContent: 'center' }}>
+                    <FiPlus /> Add another vehicle
+                  </button>
                 </div>
 
                 {(() => {
