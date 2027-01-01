@@ -939,26 +939,22 @@ const Layout = () => {
                     {badges.fuel_deliveries_pending > 0 && <SidebarBadge n={badges.fuel_deliveries_pending} />}
                   </div>
                   )}
-                  {!hq && hasPageAccess('TankDips') && (
-                  <div className={`nav-item ${isActive('/fuel/tank-dips') ? 'active' : ''}`} onClick={() => navigate('/fuel/tank-dips')}>
-                    <FiHardDrive className="nav-icon" /> <span>Tank Dips</span>
-                  </div>
-                  )}
-                  {!hq && hasPageAccess('TankLedger') && (
-                  <div className={`nav-item ${isActive('/fuel/tank-ledger') ? 'active' : ''}`} onClick={() => navigate('/fuel/tank-ledger')}>
-                    <FiHardDrive className="nav-icon" /> <span>Tank Ledger</span>
-                  </div>
-                  )}
-                  {!hq && hasPageAccess('FuelBinCard') && (
-                  <div className={`nav-item ${isActive('/fuel/bin-card') ? 'active' : ''}`} onClick={() => navigate('/fuel/bin-card')}>
-                    <FiHardDrive className="nav-icon" /> <span>Fuel Bin Card</span>
-                  </div>
-                  )}
-                  {!hq && hasPageAccess('TankConfig') && (
-                  <div className={`nav-item ${isActive('/fuel/tanks') ? 'active' : ''}`} onClick={() => navigate('/fuel/tanks')}>
-                    <FiHardDrive className="nav-icon" /> <span>Tanks Setup</span>
-                  </div>
-                  )}
+                  {/* One "Tanks" entry for all 4 tank pages — the page has tabs
+                      inside for Tanks / Tank Dips / Tank Ledger / Fuel Bin Card,
+                      and each tab gates itself by its own permission. Sidebar
+                      lands the user on the first tab they have access to. */}
+                  {!hq && (hasPageAccess('TankDips') || hasPageAccess('TankLedger') || hasPageAccess('FuelBinCard') || hasPageAccess('TankConfig')) && (() => {
+                    const tanksHref = hasPageAccess('TankDips') ? '/fuel/tank-dips'
+                      : hasPageAccess('TankLedger') ? '/fuel/tank-ledger'
+                      : hasPageAccess('FuelBinCard') ? '/fuel/bin-card'
+                      : '/fuel/tanks';
+                    const onAnyTank = ['/fuel/tank-dips', '/fuel/tank-ledger', '/fuel/bin-card', '/fuel/tanks'].some(p => isActive(p));
+                    return (
+                      <div className={`nav-item ${onAnyTank ? 'active' : ''}`} onClick={() => navigate(tanksHref)}>
+                        <FiHardDrive className="nav-icon" /> <span>Tanks</span>
+                      </div>
+                    );
+                  })()}
                   {!hq && ['Administrator', 'Manager', 'Supervisor'].includes(user?.role) && hasPageAccess('FuelPumps') && (
                   <div className={`nav-item ${isActive('/fuel/pumps') ? 'active' : ''}`} onClick={() => navigate('/fuel/pumps')}>
                     <FiSliders className="nav-icon" /> <span>Pumps &amp; Nozzles</span>
