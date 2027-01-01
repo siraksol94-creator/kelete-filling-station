@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import NumberField from '../ux/NumberField';
-import { FiActivity, FiRefreshCw, FiCheckCircle, FiClock, FiEdit2, FiLock } from 'react-icons/fi';
-import { getTankDips, saveTankDip } from '../services/fuelApi';
+import { FiActivity, FiRefreshCw, FiCheckCircle, FiEdit2, FiLock, FiTrash2 } from 'react-icons/fi';
+import { getTankDips, saveTankDip, deleteTankDip } from '../services/fuelApi';
 import { useAuth } from '../context/AuthContext';
 import { S } from './fuelStyles';
 import { businessToday } from '../utils/businessDate';
@@ -72,6 +72,21 @@ export default function TankDips({ embedded = false } = {}) {
     setLoaded(true);
   };
   useEffect(() => { load(); setUnlocked(new Set()); /* eslint-disable-next-line */ }, [date, shiftType]);
+
+  const removeDip = async (row) => {
+    const key = rowKey(row);
+    const ids = (row.dip_rows || []).map(d => d.dip_id).filter(Boolean);
+    if (!ids.length) return;
+    if (!window.confirm(`Delete the saved dip for ${row.tank_code}? The ledger adjustment will be reversed.`)) return;
+    setSaving(key); setMsg('');
+    try {
+      for (const id of ids) await deleteTankDip(id);
+      await load();
+      setUnlocked(prev => { const next = new Set(prev); next.delete(key); return next; });
+      setMsg(`Dip deleted for ${row.tank_code}.`);
+    } catch (e) { setMsg('Delete failed: ' + (e.response?.data?.error || e.message)); }
+    finally { setSaving(null); }
+  };
 
   const save = async (row) => {
     const key = rowKey(row);
@@ -166,17 +181,19 @@ export default function TankDips({ embedded = false } = {}) {
               const measured = Number(ip.measured);
               const liveVariance = isFinite(measured) && ip.measured !== '' ? (measured - Number(row.book_volume || 0)) : null;
               const band = liveVariance == null ? null : dipBand(liveVariance, row.book_volume);
-              // An approved shift is final — the row shows Posted ✓ and nothing
-              // on this page can change it (reverse the approval on Fuel Cash
-              // Report first). A saved-but-not-approved dip locks behind an
-              // admin password: the Edit button unlocks the row for this session.
-              const posted = (row.posted_count === row.member_count && row.member_count > 0)
-                || (shiftApproved && row.dip_rows.length > 0);
+              // Two states share the "can't type here" lock:
+              //   approved — shift was approved on Fuel Cash Report → hard
+              //              Locked, no Edit/Delete (reverse the approval first).
+              //   saved    — dip row exists but shift not approved → soft
+              //              locked behind the admin-password unlock, with
+              //              Edit + Delete buttons shown next to the Posted pill.
               const hasSavedDip = row.dip_rows.length > 0;
+              const approved = shiftApproved && hasSavedDip;
+              const saved = hasSavedDip && !approved;
               const isUnlocked = unlocked.has(key);
-              const locked = posted || (hasSavedDip && !isUnlocked);
+              const locked = approved || (saved && !isUnlocked);
               return (
-                <tr key={key} style={{ borderBottom: '1px solid #f1f5f9', background: posted ? '#f8fafc' : (locked ? '#fafafa' : '#fff') }}>
+                <tr key={key} style={{ borderBottom: '1px solid #f1f5f9', background: approved ? '#f8fafc' : (locked ? '#fafafa' : '#fff') }}>
                   <td style={{ ...S.td, whiteSpace: 'nowrap' }}>
                     <strong>{row.tank_code}</strong>
                     <div style={{ color: '#64748b', fontSize: 11, marginTop: 2 }}>{row.tank_name}</div>
@@ -216,30 +233,35 @@ export default function TankDips({ embedded = false } = {}) {
                   </td>
                   <td style={S.td}>{row.taken_by_name || '-'}</td>
                   <td style={S.td}>
-                    {posted ? (
+                    {approved ? (
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <span style={{ ...S.pill('#64748b'), display: 'inline-flex', alignItems: 'center', gap: 4 }} title="Shift approved on Fuel Cash Report — reverse the approval to edit or delete">
+                          <FiLock size={12} /> Locked
+                        </span>
+                      </div>
+                    ) : saved && !isUnlocked ? (
+                      // Saved dip, shift not yet approved → Posted pill + Edit/Delete.
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                         <span style={{ ...S.pill('#16a34a'), display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           <FiCheckCircle size={12} /> Posted
                         </span>
-                        <span title="Shift approved — reverse the approval on Fuel Cash Report to edit" style={{ color: '#94a3b8', display: 'inline-flex', alignItems: 'center' }}>
-                          <FiLock size={12} />
-                        </span>
-                      </div>
-                    ) : locked ? (
-                      // Saved dip, shift not yet approved → Edit (admin password) to unlock.
-                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                         <button onClick={() => setEditPrompt(key)} style={{ ...S.btnSecondary, padding: '6px 10px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           <FiEdit2 size={12} /> Edit
                         </button>
-                        <span style={{ fontSize: 10, padding: '3px 7px', borderRadius: 10, background: '#fffbeb', color: '#92400e', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3, whiteSpace: 'nowrap' }}>
-                          <FiClock size={11} /> Pending day approval
-                        </span>
+                        <button onClick={() => removeDip(row)} disabled={saving === key} style={{ ...S.btnSecondary, padding: '6px 10px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4, color: '#b91c1c', borderColor: '#fecaca' }}>
+                          <FiTrash2 size={12} /> Delete
+                        </button>
                       </div>
                     ) : (
-                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                         <button onClick={() => save(row)} disabled={saving === key || !!fieldError(ip.measured)} style={{ ...S.btnPrimary, padding: '6px 10px', fontSize: 12 }}>
                           {saving === key ? 'Saving…' : (hasSavedDip ? 'Update' : 'Save')}
                         </button>
+                        {saved && (
+                          <button onClick={() => removeDip(row)} disabled={saving === key} style={{ ...S.btnSecondary, padding: '6px 10px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4, color: '#b91c1c', borderColor: '#fecaca' }}>
+                            <FiTrash2 size={12} /> Delete
+                          </button>
+                        )}
                         {hasSavedDip && (
                           <span style={{ fontSize: 10, padding: '3px 7px', borderRadius: 10, background: '#eff6ff', color: '#1e40af', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3, whiteSpace: 'nowrap' }}>
                             Unlocked

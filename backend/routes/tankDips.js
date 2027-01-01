@@ -329,14 +329,35 @@ router.post('/:id/post-adjustment', auth, (req, res) => {
   try { res.json(tx()); } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
+// Delete a dip. If the shift is already approved on Fuel Cash Report, refuse
+// (approval must be reversed first). Otherwise, if the dip has a posted
+// ledger adjustment, write a reversal so tank.current_volume returns to the
+// pre-dip book value, then drop the tank_dips row. Audit trail stays in
+// tank_movements (adjustment + reversal both remain).
 router.delete('/:id', auth, (req, res) => {
-  try {
-    const dip = db.prepare('SELECT posted_adjustment_id FROM tank_dips WHERE id = ?').get(req.params.id);
-    if (!dip) return res.status(404).json({ error: 'Not found' });
-    if (dip.posted_adjustment_id) return res.status(400).json({ error: 'Posted dip — cannot delete' });
+  const tx = db.transaction(() => {
+    const dip = db.prepare('SELECT * FROM tank_dips WHERE id = ?').get(req.params.id);
+    if (!dip) { const err = new Error('Not found'); err.status = 404; throw err; }
+    // Block if the shift it belongs to has been approved.
+    const approved = db.prepare(`
+      SELECT 1 FROM fuel_shift_approvals
+       WHERE approval_date = DATE(?) AND shift_type = ?
+       LIMIT 1
+    `).get(dip.dip_date, dip.shift_type);
+    if (approved) { const err = new Error('Shift is approved — reverse the approval on Fuel Cash Report first'); err.status = 400; throw err; }
+    if (dip.posted_adjustment_id && Number(dip.variance)) {
+      recordTankMovement(db, {
+        tank_id: dip.tank_id, litres: -Number(dip.variance), type: 'reversal',
+        ref_table: 'tank_dips', ref_id: dip.id,
+        notes: `Dip delete ${dip.dip_date}${dip.shift_type ? ' ' + dip.shift_type : ''}: reversing variance ${dip.variance} L`,
+        created_by: req.user?.id || null,
+        movement_date: dip.dip_date,
+      });
+    }
     db.prepare('DELETE FROM tank_dips WHERE id = ?').run(req.params.id);
-    res.json({ message: 'Deleted' });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  try { tx(); res.json({ message: 'Deleted' }); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 
 module.exports = router;
