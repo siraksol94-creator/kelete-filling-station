@@ -1,6 +1,6 @@
 import safeHtml from '../utils/safeHtml'; // SEC-2: print HTML can't run code
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { getOrders, getOrder, reverseOrder, reverseOrderItem, getSettings, getOrderProductSummary, getProductBreakdown, printReport, printReceipt, getSalesCashiers, getCategories, getMainCategories, createDebitNote, getOrderDebitNotes, retryOrderZra, markCnPrinted, isHqHost } from '../services/api';
+import { getOrders, getOrder, reverseOrder, reverseOrderItem, getSettings, getOrderProductSummary, getProductBreakdown, printReport, printReceipt, getSalesCashiers, getCategories, getMainCategories, createDebitNote, getOrderDebitNotes, retryOrderZra, markCnPrinted, isHqHost, listAllShopShifts } from '../services/api';
 import { branchKind } from '../ux/branchType';
 import { soldAtFits } from '../ux/itemRules';
 import ExportButtons from '../components/ExportButtons';
@@ -68,6 +68,11 @@ const SalesReport = () => {
   const [dateFrom, setDateFrom] = useState(today);
   const [dateTo, setDateTo] = useState(today);
   const [userFilter, setUserFilter] = useState('all');
+  // 2027-01-01 — shift filter. Defaults to 'all'; picking a shift narrows
+  // the report to orders stamped with that shift_id, regardless of day
+  // (handles cashiers working across midnight cleanly).
+  const [shiftFilter, setShiftFilter] = useState('all');
+  const [shiftsList, setShiftsList] = useState([]);
   const [users, setUsers] = useState([]); // [{ created_by, full_name }]
   const [viewOrder, setViewOrder] = useState(null);
   const [viewLoading, setViewLoading] = useState(false);
@@ -192,9 +197,16 @@ const SalesReport = () => {
 
   useEffect(() => {
     setUserFilter('all');
+    setShiftFilter('all');
     getSalesCashiers(null, dateFrom, dateTo)
       .then(r => setUsers(r.data || []))
       .catch(() => setUsers([]));
+    // 2027-01-01 — load shop shifts that overlap the chosen range so the
+    // picker shows every shift a cashier could have run. Silent on tenants
+    // that don't expose the endpoint (fuel-only).
+    listAllShopShifts({ from: dateFrom, to: dateTo })
+      .then(r => setShiftsList(r.data?.shifts || []))
+      .catch(() => setShiftsList([]));
   }, [dateFrom, dateTo]);
 
   // 2026-09-01 — was gated on activeTab === 'byItem'. Excel and CSV are now
@@ -241,6 +253,9 @@ const SalesReport = () => {
     if (dateFrom && orderLocalDate < dateFrom) return false;
     if (dateTo && orderLocalDate > dateTo) return false;
     if (userFilter !== 'all' && String(o.created_by) !== String(userFilter)) return false;
+    // 2027-01-01 — shift filter (shop). Orders carry shift_id when made
+    // inside a shop-shift; picking a shift narrows to that window.
+    if (shiftFilter !== 'all' && String(o.shift_id || '') !== String(shiftFilter)) return false;
     return true;
   });
 
@@ -1887,6 +1902,25 @@ const SalesReport = () => {
                       {users.map(u => (
                         <option key={u.id} value={u.id}>{u.first_name} {u.last_name}</option>
                       ))}
+                    </select>
+                  </label>
+                )}
+                {shiftsList.length > 0 && (
+                  <label>Shift
+                    <select value={shiftFilter} onChange={e => setShiftFilter(e.target.value)}>
+                      <option value="all">All shifts</option>
+                      {shiftsList.map(s => {
+                        const open = s.opened_at ? new Date(s.opened_at + (s.opened_at.endsWith('Z') ? '' : 'Z')) : null;
+                        const close = s.closed_at ? new Date(s.closed_at + (s.closed_at.endsWith('Z') ? '' : 'Z')) : null;
+                        const fmt = (d) => d ? `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}` : '…';
+                        const day = open ? `${open.getFullYear()}-${String(open.getMonth()+1).padStart(2,'0')}-${String(open.getDate()).padStart(2,'0')}` : '';
+                        const who = s.cashier_name || s.user_name || s.full_name || `user #${s.attendant_user_id || s.user_id || ''}`;
+                        return (
+                          <option key={s.id} value={s.id}>
+                            #{s.id} · {who} · {day} {fmt(open)}–{fmt(close)}{s.status === 'Open' ? ' (open)' : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                   </label>
                 )}
